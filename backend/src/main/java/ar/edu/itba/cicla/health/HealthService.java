@@ -19,7 +19,10 @@ public class HealthService {
 
     public HealthResponse check() {
         try {
-            Integer result = jdbcTemplate.queryForObject("SELECT 1", Integer.class);
+            Integer result = jdbcTemplate.queryForObject(
+                    "SELECT id FROM database_status WHERE id = 1",
+                    Integer.class
+            );
             return Integer.valueOf(1).equals(result) ? HealthResponse.up() : HealthResponse.databaseDown();
         } catch (RuntimeException exception) {
             Throwable rootCause = rootCause(exception);

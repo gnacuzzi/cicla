@@ -7,8 +7,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class HealthServiceTest {
 
+    private static final String DATABASE_STATUS_QUERY = "SELECT id FROM database_status WHERE id = 1";
+
     @Test
-    void returnsUpWhenDatabaseResponds() {
+    void returnsUpWhenMigratedDatabaseStatusResponds() {
         HealthService healthService = new HealthService(new QueryResultJdbcTemplate(1));
 
         HealthResponse response = healthService.check();
@@ -38,6 +40,7 @@ class HealthServiceTest {
 
         @Override
         public <T> T queryForObject(String sql, Class<T> requiredType) {
+            assertThat(sql).isEqualTo(DATABASE_STATUS_QUERY);
             return requiredType.cast(result);
         }
     }

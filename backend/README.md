@@ -51,3 +51,15 @@ These values can be overridden with:
 cd backend
 ./mvnw test
 ```
+
+## Database migrations
+
+Database schema changes are managed with Flyway and run automatically when the backend starts.
+The first migration creates a technical `database_status` table used by the health endpoint.
+
+To inspect the applied migrations:
+
+```bash
+docker exec cicla-postgres psql -U cicla -d cicla -c "select * from flyway_schema_history;"
+docker exec cicla-postgres psql -U cicla -d cicla -c "select * from database_status;"
+```
