@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: cicla-postgres
+    environment:
+      POSTGRES_DB: cicla
+      POSTGRES_USER: cicla
+      POSTGRES_PASSWORD: cicla
+    ports:
+      - "55432:5432"
+    volumes:
+      - cicla_postgres_data:/var/lib/postgresql/data
+
+volumes:
+  cicla_postgres_data:
