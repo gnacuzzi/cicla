@@ -9,6 +9,8 @@ Flutter application for Cicla.
 
 ## Run locally
 
+Example local values are provided in `.env.example`.
+
 From this directory:
 
 ```bash
@@ -25,6 +27,9 @@ Use the backend URL that matches the target where the app is running:
 - iOS Simulator: `http://127.0.0.1:8080`
 - Android emulator: `http://10.0.2.2:8080`
 - Physical phone: use the computer IP in the same Wi-Fi network, for example `http://192.168.x.x:8080`
+
+Do not commit real environment files or credentials. Pass local values with `--dart-define`
+or the configuration mechanism used by the target environment.
 
 For Android emulator:
 

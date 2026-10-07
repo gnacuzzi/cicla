@@ -33,6 +33,8 @@ Expected response when the application and database are available:
 
 ## Configuration
 
+Example local values are provided in `.env.example`.
+
 The default local database connection is:
 
 - URL: `jdbc:postgresql://127.0.0.1:55432/cicla`
@@ -44,6 +46,9 @@ These values can be overridden with:
 - `SPRING_DATASOURCE_URL`
 - `SPRING_DATASOURCE_USERNAME`
 - `SPRING_DATASOURCE_PASSWORD`
+
+Do not commit real environment files or credentials. Use local environment variables or
+deployment secrets for non-local values.
 
 ## Tests
 
