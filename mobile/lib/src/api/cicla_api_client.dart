@@ -14,7 +14,7 @@ class CiclaApiClient {
   Future<BackendHealth> getHealth() async {
     final response = await _httpClient.get(config.healthUri);
 
-    if (response.statusCode != 200) {
+    if (response.statusCode != 200 && response.statusCode != 503) {
       throw CiclaApiException(
         'Backend health check failed with status ${response.statusCode}',
       );

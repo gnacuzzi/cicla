@@ -57,6 +57,26 @@ GET /api/health
 
 and shows whether the backend and database are available.
 
+## DEV04 verification
+
+This diagnostic checks the full local connection:
+
+```text
+Flutter -> Spring Boot -> PostgreSQL
+```
+
+The backend health endpoint queries the `database_status` table in PostgreSQL.
+When everything is available, the app should show:
+
+```text
+Backend conectado
+Aplicación: UP
+Base de datos: UP
+```
+
+If the backend responds but PostgreSQL is not available, the same screen should show the
+database as `DOWN` instead of treating the backend as completely unavailable.
+
 ## Checks
 
 ```bash

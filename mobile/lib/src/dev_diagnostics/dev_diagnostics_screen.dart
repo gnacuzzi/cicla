@@ -112,7 +112,9 @@ class _DiagnosticsContent extends StatelessWidget {
 
     return _StatusPanel(
       icon: isReady ? Icons.check_circle_outline : Icons.warning_amber_rounded,
-      title: isReady ? 'Backend conectado' : 'Backend con advertencias',
+      title: isReady
+          ? 'Backend conectado'
+          : 'Backend conectado, DB con problema',
       detail:
           'Aplicación: ${health.application}\nBase de datos: ${health.database}',
       color: isReady ? const Color(0xFF187A4D) : const Color(0xFF9A6500),
