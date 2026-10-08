@@ -49,4 +49,38 @@ void main() {
 
     expect(client.getHealth(), throwsA(isA<CiclaApiException>()));
   });
+
+  test('creates period with selected start date', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/periods');
+        expect(request.body, '{"startDate":"2026-10-07"}');
+
+        return http.Response(
+          '{"id":12,"patientId":1,"startDate":"2026-10-07"}',
+          201,
+        );
+      }),
+    );
+
+    final period = await client.createPeriod(DateTime(2026, 10, 7));
+
+    expect(period.id, 12);
+    expect(period.patientId, 1);
+    expect(period.startDate, '2026-10-07');
+  });
+
+  test('throws when period creation fails', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((_) async => http.Response('Bad request', 400)),
+    );
+
+    expect(
+      client.createPeriod(DateTime(2026, 10, 7)),
+      throwsA(isA<CiclaApiException>()),
+    );
+  });
 }

@@ -82,6 +82,13 @@ La primera pantalla muestra un diagnostico de desarrollo de la conexion:
 Flutter -> Spring Boot -> PostgreSQL
 ```
 
+Tambien permite registrar una fecha de inicio de periodo para la paciente demo local.
+La API usada por esa pantalla es:
+
+```text
+POST /api/periods
+```
+
 ## Checks
 
 Backend:

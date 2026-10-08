@@ -82,6 +82,16 @@ Base de datos: UP
 If the backend responds but PostgreSQL is not available, the same screen should show the
 database as `DOWN` instead of treating the backend as completely unavailable.
 
+## Period registration
+
+The same development screen includes the first periods feature:
+
+```text
+HU03.1: register that a period started on a selected date.
+```
+
+For now it stores the date for the local demo patient created by the backend migrations.
+
 ## Checks
 
 ```bash

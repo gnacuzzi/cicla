@@ -13,4 +13,6 @@ class AppConfig {
   final String apiBaseUrl;
 
   Uri get healthUri => Uri.parse('$apiBaseUrl/api/health');
+
+  Uri get periodsUri => Uri.parse('$apiBaseUrl/api/periods');
 }

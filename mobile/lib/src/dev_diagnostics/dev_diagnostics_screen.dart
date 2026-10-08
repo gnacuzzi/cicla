@@ -19,6 +19,10 @@ class DevDiagnosticsScreen extends StatefulWidget {
 
 class _DevDiagnosticsScreenState extends State<DevDiagnosticsScreen> {
   Future<BackendHealth>? _healthFuture;
+  DateTime _selectedStartDate = DateUtils.dateOnly(DateTime.now());
+  PeriodRegistration? _createdPeriod;
+  String? _periodError;
+  bool _isSavingPeriod = false;
 
   @override
   void initState() {
@@ -30,6 +34,60 @@ class _DevDiagnosticsScreenState extends State<DevDiagnosticsScreen> {
     setState(() {
       _healthFuture = widget.apiClient.getHealth();
     });
+  }
+
+  Future<void> _pickStartDate() async {
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: _selectedStartDate,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+
+    if (pickedDate == null) {
+      return;
+    }
+
+    setState(() {
+      _selectedStartDate = DateUtils.dateOnly(pickedDate);
+      _createdPeriod = null;
+      _periodError = null;
+    });
+  }
+
+  Future<void> _savePeriod() async {
+    setState(() {
+      _isSavingPeriod = true;
+      _createdPeriod = null;
+      _periodError = null;
+    });
+
+    try {
+      final createdPeriod = await widget.apiClient.createPeriod(
+        _selectedStartDate,
+      );
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _createdPeriod = createdPeriod;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _periodError = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSavingPeriod = false;
+        });
+      }
+    }
   }
 
   @override
@@ -45,8 +103,7 @@ class _DevDiagnosticsScreenState extends State<DevDiagnosticsScreen> {
               final isLoading =
                   snapshot.connectionState == ConnectionState.waiting;
 
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              return ListView(
                 children: [
                   Text(
                     'Diagnóstico de desarrollo',
@@ -59,12 +116,17 @@ class _DevDiagnosticsScreenState extends State<DevDiagnosticsScreen> {
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 24),
-                  Expanded(
-                    child: _DiagnosticsContent(
-                      snapshot: snapshot,
-                      isLoading: isLoading,
-                    ),
+                  _DiagnosticsContent(snapshot: snapshot, isLoading: isLoading),
+                  const SizedBox(height: 16),
+                  _PeriodRegistrationPanel(
+                    selectedStartDate: _selectedStartDate,
+                    createdPeriod: _createdPeriod,
+                    error: _periodError,
+                    isSaving: _isSavingPeriod,
+                    onPickDate: _pickStartDate,
+                    onSave: _savePeriod,
                   ),
+                  const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
@@ -78,6 +140,85 @@ class _DevDiagnosticsScreenState extends State<DevDiagnosticsScreen> {
             },
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PeriodRegistrationPanel extends StatelessWidget {
+  const _PeriodRegistrationPanel({
+    required this.selectedStartDate,
+    required this.createdPeriod,
+    required this.error,
+    required this.isSaving,
+    required this.onPickDate,
+    required this.onSave,
+  });
+
+  final DateTime selectedStartDate;
+  final PeriodRegistration? createdPeriod;
+  final String? error;
+  final bool isSaving;
+  final VoidCallback onPickDate;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Theme.of(context).dividerColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Registrar inicio de período',
+            style: Theme.of(context).textTheme.titleLarge
+                ?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          Text('Fecha de inicio: ${_formatDate(selectedStartDate)}'),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              OutlinedButton.icon(
+                onPressed: isSaving ? null : onPickDate,
+                icon: const Icon(Icons.calendar_today_outlined),
+                label: const Text('Cambiar fecha'),
+              ),
+              FilledButton.icon(
+                onPressed: isSaving ? null : onSave,
+                icon: isSaving
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save_outlined),
+                label: const Text('Guardar período'),
+              ),
+            ],
+          ),
+          if (createdPeriod != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Período guardado: ${createdPeriod!.startDate}',
+              style: TextStyle(color: Theme.of(context).colorScheme.primary),
+            ),
+          ],
+          if (error != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              'No se pudo guardar el período',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -120,6 +261,13 @@ class _DiagnosticsContent extends StatelessWidget {
       color: isReady ? const Color(0xFF187A4D) : const Color(0xFF9A6500),
     );
   }
+}
+
+String _formatDate(DateTime date) {
+  final year = date.year.toString().padLeft(4, '0');
+  final month = date.month.toString().padLeft(2, '0');
+  final day = date.day.toString().padLeft(2, '0');
+  return '$year-$month-$day';
 }
 
 class _StatusPanel extends StatelessWidget {

@@ -57,6 +57,19 @@ cd backend
 ./mvnw test
 ```
 
+## Periods API
+
+The first period feature uses a demo local patient with `id = 1` until authentication
+is implemented.
+
+Register a period start date:
+
+```bash
+curl -X POST http://localhost:8080/api/periods \
+  -H "Content-Type: application/json" \
+  -d '{"startDate":"2026-10-07"}'
+```
+
 ## Database migrations
 
 Database schema changes are managed with Flyway and run automatically when the backend starts.

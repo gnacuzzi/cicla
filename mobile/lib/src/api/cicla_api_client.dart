@@ -24,6 +24,31 @@ class CiclaApiClient {
       jsonDecode(response.body) as Map<String, dynamic>,
     );
   }
+
+  Future<PeriodRegistration> createPeriod(DateTime startDate) async {
+    final response = await _httpClient.post(
+      config.periodsUri,
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'startDate': _formatDate(startDate)}),
+    );
+
+    if (response.statusCode != 201) {
+      throw CiclaApiException(
+        'Period registration failed with status ${response.statusCode}',
+      );
+    }
+
+    return PeriodRegistration.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+}
+
+String _formatDate(DateTime date) {
+  final year = date.year.toString().padLeft(4, '0');
+  final month = date.month.toString().padLeft(2, '0');
+  final day = date.day.toString().padLeft(2, '0');
+  return '$year-$month-$day';
 }
 
 class BackendHealth {
@@ -42,6 +67,26 @@ class BackendHealth {
       status: json['status'] as String? ?? 'UNKNOWN',
       application: json['application'] as String? ?? 'UNKNOWN',
       database: json['database'] as String? ?? 'UNKNOWN',
+    );
+  }
+}
+
+class PeriodRegistration {
+  const PeriodRegistration({
+    required this.id,
+    required this.patientId,
+    required this.startDate,
+  });
+
+  final int id;
+  final int patientId;
+  final String startDate;
+
+  factory PeriodRegistration.fromJson(Map<String, dynamic> json) {
+    return PeriodRegistration(
+      id: json['id'] as int,
+      patientId: json['patientId'] as int,
+      startDate: json['startDate'] as String,
     );
   }
 }

@@ -18,6 +18,7 @@ void main() {
     expect(find.text('Diagnóstico de desarrollo'), findsOneWidget);
     expect(find.text('Backend conectado'), findsOneWidget);
     expect(find.textContaining('Base de datos: UP'), findsOneWidget);
+    expect(find.text('Registrar inicio de período'), findsOneWidget);
   });
 
   testWidgets('shows database warning when backend returns health down', (
@@ -36,6 +37,40 @@ void main() {
     expect(find.textContaining('Aplicación: UP'), findsOneWidget);
     expect(find.textContaining('Base de datos: DOWN'), findsOneWidget);
   });
+
+  testWidgets('saves selected period start date', (tester) async {
+    await tester.pumpWidget(
+      CiclaApp(
+        config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+        apiClient: _SuccessfulApiClient(),
+      ),
+    );
+
+    await tester.pump();
+    await tester.ensureVisible(find.text('Guardar período'));
+    await tester.tap(find.text('Guardar período'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Período guardado: 2026-10-07'), findsOneWidget);
+  });
+
+  testWidgets('shows period registration error', (tester) async {
+    await tester.pumpWidget(
+      CiclaApp(
+        config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+        apiClient: _PeriodErrorApiClient(),
+      ),
+    );
+
+    await tester.pump();
+    await tester.ensureVisible(find.text('Guardar período'));
+    await tester.tap(find.text('Guardar período'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('No se pudo guardar el período'), findsOneWidget);
+  });
 }
 
 class _SuccessfulApiClient extends CiclaApiClient {
@@ -45,6 +80,15 @@ class _SuccessfulApiClient extends CiclaApiClient {
   @override
   Future<BackendHealth> getHealth() async {
     return const BackendHealth(status: 'UP', application: 'UP', database: 'UP');
+  }
+
+  @override
+  Future<PeriodRegistration> createPeriod(DateTime startDate) async {
+    return const PeriodRegistration(
+      id: 12,
+      patientId: 1,
+      startDate: '2026-10-07',
+    );
   }
 }
 
@@ -59,5 +103,20 @@ class _DatabaseDownApiClient extends CiclaApiClient {
       application: 'UP',
       database: 'DOWN',
     );
+  }
+}
+
+class _PeriodErrorApiClient extends CiclaApiClient {
+  _PeriodErrorApiClient()
+    : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
+
+  @override
+  Future<BackendHealth> getHealth() async {
+    return const BackendHealth(status: 'UP', application: 'UP', database: 'UP');
+  }
+
+  @override
+  Future<PeriodRegistration> createPeriod(DateTime startDate) async {
+    throw const CiclaApiException('Period registration failed');
   }
 }
