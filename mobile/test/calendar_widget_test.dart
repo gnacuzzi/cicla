@@ -45,6 +45,29 @@ Future<void> tapDay(WidgetTester tester, String date) async {
 }
 
 void main() {
+  testWidgets('opens complete history from calendar and reloads on return', (
+    tester,
+  ) async {
+    final api = _CalendarApi(
+      periods: [
+        const PeriodRegistration(id: 1, patientId: 1, startDate: '2026-09-28'),
+      ],
+    );
+    await showCalendar(tester, api);
+    await tester.tap(find.byTooltip('Historial de períodos'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 período registrado'), findsOneWidget);
+    expect(find.text('2 de octubre de 2026'), findsOneWidget);
+    api.periods = [
+      const PeriodRegistration(id: 2, patientId: 1, startDate: '2026-10-07'),
+    ];
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tapDay(tester, '2026-10-09');
+    expect(find.text('Período'), findsOneWidget);
+    expect(api.savedDates, isEmpty);
+  });
+
   testWidgets('loads all five assigned days across a year boundary', (
     tester,
   ) async {
@@ -171,7 +194,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.savedDates, [DateTime(2024, 2, 29)]);
     await tapDay(tester, '2024-02-29');
-    expect(find.text('Un inicio registrado.'), findsOneWidget);
+    expect(find.text('Período'), findsOneWidget);
     expect(find.text('Confirmar inicio'), findsNothing);
   });
 
@@ -202,7 +225,7 @@ void main() {
       );
       await showCalendar(tester, api);
       await tapDay(tester, '2026-10-07');
-      expect(find.text('Un inicio registrado.'), findsOneWidget);
+      expect(find.text('Período'), findsOneWidget);
       await tester.tap(find.text('Listo'));
       await tester.pumpAndSettle();
       expect(api.savedDates, isEmpty);

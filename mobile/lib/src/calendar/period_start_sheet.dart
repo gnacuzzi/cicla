@@ -97,21 +97,21 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
             ),
             Text(
               widget.isRegistered
-                  ? 'Un inicio registrado.'
+                  ? 'Período'
                   : 'Un nuevo comienzo.',
               style: editorialStyle.copyWith(fontSize: 31, letterSpacing: -1),
             ),
-            const SizedBox(height: 12),
-            Text(
-              widget.isRegistered
-                  ? 'Este día forma parte de un período que ya registraste.'
-                  : '¿Comenzó tu período este día? Asignaremos inicialmente cinco días desde esta fecha.',
-              style: const TextStyle(
-                fontSize: 14,
-                height: 1.6,
-                color: CiclaColors.muted,
+            if (!widget.isRegistered) ...[
+              const SizedBox(height: 12),
+              const Text(
+                '¿Comenzó tu período este día? Asignaremos inicialmente cinco días desde esta fecha.',
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.6,
+                  color: CiclaColors.muted,
+                ),
               ),
-            ),
+            ],
             const SizedBox(height: 24),
             Container(
               width: double.infinity,

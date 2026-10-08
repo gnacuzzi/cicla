@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../config/app_config.dart';
 import '../dev_diagnostics/dev_diagnostics_screen.dart';
+import '../history/period_history_screen.dart';
 import '../theme/cicla_theme.dart';
 import 'calendar_dates.dart';
 import 'period_start_sheet.dart';
@@ -30,6 +31,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
   late DateTime _month;
   late DateTime _selected;
   final Set<DateTime> _periodStarts = {};
+  final Map<int, PeriodRegistration> _periods = {};
   final Map<DateTime, PeriodRegistration> _periodsByDay = {};
   bool _loading = true;
   bool _loadFailed = false;
@@ -54,6 +56,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
       if (!mounted) return;
       setState(() {
         _periodStarts.clear();
+        _periods.clear();
         _periodsByDay.clear();
         for (final period in periods) {
           _addPeriod(period);
@@ -67,6 +70,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
   }
 
   void _addPeriod(PeriodRegistration period) {
+    _periods[period.id] = period;
     _periodStarts.add(DateUtils.dateOnly(period.start));
     for (final date in period.menstruationDates) {
       final previous = _periodsByDay[date];
@@ -85,6 +89,15 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
       _month = DateTime(_today.year, _today.month);
       _selected = _today;
     });
+  }
+
+  Future<void> _openHistory() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PeriodHistoryScreen(apiClient: widget.apiClient),
+      ),
+    );
+    if (mounted) await _loadPeriods();
   }
 
   Future<void> _openDay(DateTime day) async {
@@ -111,8 +124,11 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Inicio de período guardado · ${dateLabel(day)}'),
-          backgroundColor: CiclaColors.success,
+          content: Text(
+            'Inicio de período guardado · ${dateLabel(day)}',
+            style: const TextStyle(color: CiclaColors.text),
+          ),
+          backgroundColor: CiclaColors.blush,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
@@ -124,7 +140,11 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final history = _periodStarts.toList()..sort((a, b) => b.compareTo(a));
+    final history = _periods.values.toList()
+      ..sort((a, b) {
+        final byDate = b.start.compareTo(a.start);
+        return byDate == 0 ? b.id.compareTo(a.id) : byDate;
+      });
     final monthName = monthNames[_month.month - 1];
     return Scaffold(
       body: SafeArea(
@@ -149,6 +169,11 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                           letterSpacing: -1.8,
                         ),
                       ),
+                    ),
+                    IconButton(
+                      tooltip: 'Historial de períodos',
+                      onPressed: _openHistory,
+                      icon: const Icon(Icons.history_rounded),
                     ),
                     IconButton(
                       tooltip: 'Diagnóstico de desarrollo',
@@ -365,13 +390,6 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                       ),
                     ],
                   ),
-                ] else ...[
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Tocá un día para registrar el inicio de tu período.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11, color: CiclaColors.muted),
-                  ),
                 ],
                 const SizedBox(height: 20),
                 FilledButton.icon(
@@ -381,59 +399,25 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                   icon: const Icon(Icons.add_rounded, size: 20),
                   label: const Text('Registrar inicio de período'),
                 ),
-                const SizedBox(height: 22),
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: CiclaColors.blush,
-                    borderRadius: BorderRadius.circular(22),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(Icons.spa_outlined, size: 25),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Un día a la vez.',
-                              style: editorialStyle.copyWith(fontSize: 21),
-                            ),
-                            const SizedBox(height: 6),
-                            const Text(
-                              'No hay dos ciclos iguales. Este espacio es para conocer el tuyo, a tu ritmo.',
-                              style: TextStyle(fontSize: 12, height: 1.6),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
                 if (history.isNotEmpty) ...[
                   const SizedBox(height: 26),
                   Row(
                     children: [
                       Expanded(
                         child: Text(
-                          'Tus últimos registros',
+                          'Tus últimos períodos',
                           style: editorialStyle.copyWith(fontSize: 23),
                         ),
                       ),
                       const SizedBox(width: 12),
-                      Text(
-                        '${history.length}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: CiclaColors.muted,
-                        ),
+                      TextButton(
+                        onPressed: _openHistory,
+                        child: const Text('Ver todos'),
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  for (final date in history.take(3))
+                  for (final period in history.take(3))
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: const CircleAvatar(
@@ -445,21 +429,21 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                         ),
                       ),
                       title: Text(
-                        dateLabel(date),
+                        dateLabel(period.start),
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      subtitle: const Text(
-                        'Inicio de período',
-                        style: TextStyle(
+                      subtitle: Text(
+                        '${period.durationDays} días · hasta el ${dateLabel(period.end)}',
+                        style: const TextStyle(
                           fontSize: 11,
                           color: CiclaColors.muted,
                         ),
                       ),
                       trailing: const Icon(Icons.north_east_rounded, size: 17),
-                      onTap: () => _openDay(date),
+                      onTap: _openHistory,
                     ),
                 ],
               ],
