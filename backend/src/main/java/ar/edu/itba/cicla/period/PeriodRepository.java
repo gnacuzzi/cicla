@@ -21,22 +21,23 @@ public class PeriodRepository {
 
     public List<PeriodResponse> findByPatientId(long patientId) {
         return jdbcTemplate.query(
-                "SELECT id, patient_id, start_date FROM menstrual_periods WHERE patient_id = ? ORDER BY start_date DESC, id DESC",
-                (rs, rowNum) -> new PeriodResponse(rs.getLong("id"), rs.getLong("patient_id"), rs.getDate("start_date").toLocalDate().toString()),
+                "SELECT id, patient_id, start_date, duration_days FROM menstrual_periods WHERE patient_id = ? ORDER BY start_date DESC, id DESC",
+                (rs, rowNum) -> new PeriodResponse(rs.getLong("id"), rs.getLong("patient_id"), rs.getDate("start_date").toLocalDate().toString(), rs.getInt("duration_days")),
                 patientId
         );
     }
 
-    public PeriodResponse create(long patientId, LocalDate startDate) {
+    public PeriodResponse create(long patientId, LocalDate startDate, int durationDays) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
 
         jdbcTemplate.update(connection -> {
             PreparedStatement statement = connection.prepareStatement(
-                    "INSERT INTO menstrual_periods (patient_id, start_date) VALUES (?, ?)",
+                    "INSERT INTO menstrual_periods (patient_id, start_date, duration_days) VALUES (?, ?, ?)",
                     new String[]{"id"}
             );
             statement.setLong(1, patientId);
             statement.setDate(2, Date.valueOf(startDate));
+            statement.setInt(3, durationDays);
             return statement;
         }, keyHolder);
 
@@ -45,6 +46,6 @@ public class PeriodRepository {
             throw new IllegalStateException("Period id was not generated");
         }
 
-        return new PeriodResponse(key.longValue(), patientId, startDate.toString());
+        return new PeriodResponse(key.longValue(), patientId, startDate.toString(), durationDays);
     }
 }

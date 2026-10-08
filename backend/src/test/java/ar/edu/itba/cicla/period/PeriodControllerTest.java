@@ -21,14 +21,16 @@ class PeriodControllerTest {
             @Override
             public List<PeriodResponse> findByPatientId(long patientId) {
                 assertEquals(1L, patientId);
-                return List.of(new PeriodResponse(7L, patientId, "2026-10-07"));
+                return List.of(new PeriodResponse(7L, patientId, "2026-10-07", 5));
             }
         };
         mockMvc(repository).perform(get("/api/periods"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(7))
                 .andExpect(jsonPath("$[0].patientId").value(1))
-                .andExpect(jsonPath("$[0].startDate").value("2026-10-07"));
+                .andExpect(jsonPath("$[0].startDate").value("2026-10-07"))
+                .andExpect(jsonPath("$[0].durationDays").value(5))
+                .andExpect(jsonPath("$[0].endDate").value("2026-10-11"));
     }
 
     @Test
@@ -48,8 +50,9 @@ class PeriodControllerTest {
     void createsPeriodForDemoPatient() throws Exception {
         PeriodRepository repository = new PeriodRepository(null) {
             @Override
-            public PeriodResponse create(long patientId, LocalDate startDate) {
-                return new PeriodResponse(7L, patientId, startDate.toString());
+            public PeriodResponse create(long patientId, LocalDate startDate, int durationDays) {
+                assertEquals(5, durationDays);
+                return new PeriodResponse(7L, patientId, startDate.toString(), durationDays);
             }
         };
         MockMvc mockMvc = mockMvc(repository);
@@ -60,7 +63,9 @@ class PeriodControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(7))
                 .andExpect(jsonPath("$.patientId").value(1))
-                .andExpect(jsonPath("$.startDate").value("2026-10-07"));
+                .andExpect(jsonPath("$.startDate").value("2026-10-07"))
+                .andExpect(jsonPath("$.durationDays").value(5))
+                .andExpect(jsonPath("$.endDate").value("2026-10-11"));
     }
 
     @Test

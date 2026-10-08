@@ -45,6 +45,81 @@ Future<void> tapDay(WidgetTester tester, String date) async {
 }
 
 void main() {
+  testWidgets('loads all five assigned days across a year boundary', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final api = _CalendarApi(
+      periods: [
+        const PeriodRegistration(
+          id: 1,
+          patientId: 1,
+          startDate: '2026-12-30',
+          durationDays: 5,
+        ),
+      ],
+    );
+    await showCalendar(tester, api, today: DateTime(2027, 1, 1));
+    for (final date in [
+      '2026-12-30',
+      '2026-12-31',
+      '2027-01-01',
+      '2027-01-02',
+      '2027-01-03',
+    ]) {
+      expect(
+        tester.getSemantics(find.byKey(Key('day-$date'))).label,
+        contains('período registrado'),
+      );
+    }
+    expect(
+      tester.getSemantics(find.byKey(const Key('day-2027-01-04'))).label,
+      isNot(contains('período registrado')),
+    );
+    semantics.dispose();
+    await tapDay(tester, '2027-01-02');
+    expect(find.text('Duración asignada: 5 días'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('registration-date'))).data,
+      '30 de diciembre de 2026',
+    );
+    expect(
+      find.text('Hasta el 3 de enero de 2027, inclusive.'),
+      findsOneWidget,
+    );
+    expect(find.text('Confirmar inicio'), findsNothing);
+    expect(api.savedDates, isEmpty);
+  });
+
+  testWidgets(
+    'one confirmation marks five days without separate daily requests',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final api = _CalendarApi();
+      await showCalendar(tester, api);
+      await tapDay(tester, '2026-10-07');
+      expect(find.text('Duración asignada: 5 días'), findsOneWidget);
+      await tester.tap(find.text('Confirmar inicio'));
+      await tester.pumpAndSettle();
+      expect(api.saveCalls, 1);
+      for (var day = 7; day <= 11; day++) {
+        final key = Key('day-2026-10-${day.toString().padLeft(2, '0')}');
+        expect(
+          tester.getSemantics(find.byKey(key)).label,
+          contains('período registrado'),
+        );
+      }
+      expect(
+        tester.getSemantics(find.byKey(const Key('day-2026-10-12'))).label,
+        isNot(contains('período registrado')),
+      );
+      semantics.dispose();
+      await tapDay(tester, '2026-10-09');
+      expect(find.text('Confirmar inicio'), findsNothing);
+      expect(api.saveCalls, 1);
+    },
+  );
+
   testWidgets(
     'opens the calendar as the app home and keeps diagnostics accessible',
     (tester) async {

@@ -92,17 +92,32 @@ class PeriodRegistration {
     required this.id,
     required this.patientId,
     required this.startDate,
+    this.durationDays = 5,
   });
 
   final int id;
   final int patientId;
   final String startDate;
+  final int durationDays;
+
+  DateTime get start => DateTime.parse(startDate);
+
+  DateTime get end =>
+      DateTime(start.year, start.month, start.day + durationDays - 1);
+
+  Iterable<DateTime> get menstruationDates sync* {
+    final first = start;
+    for (var offset = 0; offset < durationDays; offset++) {
+      yield DateTime(first.year, first.month, first.day + offset);
+    }
+  }
 
   factory PeriodRegistration.fromJson(Map<String, dynamic> json) {
     return PeriodRegistration(
       id: json['id'] as int,
       patientId: json['patientId'] as int,
       startDate: json['startDate'] as String,
+      durationDays: json['durationDays'] as int? ?? 5,
     );
   }
 }

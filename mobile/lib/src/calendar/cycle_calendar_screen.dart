@@ -30,6 +30,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
   late DateTime _month;
   late DateTime _selected;
   final Set<DateTime> _periodStarts = {};
+  final Map<DateTime, PeriodRegistration> _periodsByDay = {};
   bool _loading = true;
   bool _loadFailed = false;
   double _dragDistance = 0;
@@ -52,16 +53,26 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
       final periods = await widget.apiClient.getPeriods();
       if (!mounted) return;
       setState(() {
-        _periodStarts
-          ..clear()
-          ..addAll(
-            periods.map((p) => DateUtils.dateOnly(DateTime.parse(p.startDate))),
-          );
+        _periodStarts.clear();
+        _periodsByDay.clear();
+        for (final period in periods) {
+          _addPeriod(period);
+        }
       });
     } catch (_) {
       if (mounted) setState(() => _loadFailed = true);
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _addPeriod(PeriodRegistration period) {
+    _periodStarts.add(DateUtils.dateOnly(period.start));
+    for (final date in period.menstruationDates) {
+      final previous = _periodsByDay[date];
+      if (previous == null || !period.start.isBefore(previous.start)) {
+        _periodsByDay[date] = period;
+      }
     }
   }
 
@@ -88,15 +99,11 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
       useSafeArea: true,
       builder: (context) => PeriodStartSheet(
         date: day,
-        isRegistered: _periodStarts.contains(day),
+        registration: _periodsByDay[day],
         onSave: () async {
           final registration = await widget.apiClient.createPeriod(day);
           if (mounted) {
-            setState(
-              () => _periodStarts.add(
-                DateUtils.dateOnly(DateTime.parse(registration.startDate)),
-              ),
-            );
+            setState(() => _addPeriod(registration));
           }
         },
       ),
@@ -278,6 +285,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                             today: _today,
                             selected: _selected,
                             periodStarts: _periodStarts,
+                            menstruationDays: _periodsByDay.keys.toSet(),
                             onDayTap: _loading || _loadFailed ? null : _openDay,
                           ),
                         ),
@@ -293,7 +301,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                         children: [
                           const _Legend(
                             color: CiclaColors.menstruation,
-                            label: 'Inicio registrado',
+                            label: 'Período registrado',
                           ),
                           const _Legend(
                             color: CiclaColors.primary,
@@ -469,6 +477,7 @@ class _CalendarGrid extends StatelessWidget {
     required this.today,
     required this.selected,
     required this.periodStarts,
+    required this.menstruationDays,
     required this.onDayTap,
   });
 
@@ -476,6 +485,7 @@ class _CalendarGrid extends StatelessWidget {
   final DateTime today;
   final DateTime selected;
   final Set<DateTime> periodStarts;
+  final Set<DateTime> menstruationDays;
   final ValueChanged<DateTime>? onDayTap;
 
   @override
@@ -496,12 +506,17 @@ class _CalendarGrid extends StatelessWidget {
       itemBuilder: (context, index) {
         final date = DateTime(month.year, month.month, 1 - offset + index);
         final inMonth = date.month == month.month;
-        final registered = periodStarts.contains(date);
+        final registered = menstruationDays.contains(date);
+        final isStart = periodStarts.contains(date);
         final isToday = date == today;
         final isSelected = date == selected;
         return Semantics(
           label:
-              '${dateLabel(date)}${isToday ? ', hoy' : ''}${registered ? ', inicio de período registrado' : ''}',
+              '${dateLabel(date)}${isToday ? ', hoy' : ''}${isStart
+                  ? ', inicio de período registrado'
+                  : registered
+                  ? ', día de período registrado'
+                  : ''}',
           button: true,
           selected: isSelected,
           enabled: onDayTap != null,

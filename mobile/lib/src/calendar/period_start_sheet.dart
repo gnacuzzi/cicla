@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../api/cicla_api_client.dart';
 import '../theme/cicla_theme.dart';
 import 'calendar_dates.dart';
 
@@ -7,12 +8,17 @@ class PeriodStartSheet extends StatefulWidget {
   const PeriodStartSheet({
     super.key,
     required this.date,
-    required this.isRegistered,
+    this.registration,
     required this.onSave,
   });
 
   final DateTime date;
-  final bool isRegistered;
+  final PeriodRegistration? registration;
+  bool get isRegistered => registration != null;
+  DateTime get start => registration?.start ?? date;
+  int get durationDays => registration?.durationDays ?? 5;
+  DateTime get end =>
+      DateTime(start.year, start.month, start.day + durationDays - 1);
   final Future<void> Function() onSave;
 
   @override
@@ -98,8 +104,8 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
             const SizedBox(height: 12),
             Text(
               widget.isRegistered
-                  ? 'Ya guardaste el inicio de tu período en esta fecha.'
-                  : '¿Comenzó tu período este día? Guardá la fecha en tu calendario.',
+                  ? 'Este día forma parte de un período que ya registraste.'
+                  : '¿Comenzó tu período este día? Asignaremos inicialmente cinco días desde esta fecha.',
               style: const TextStyle(
                 fontSize: 14,
                 height: 1.6,
@@ -135,7 +141,7 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          dateLabel(widget.date),
+                          dateLabel(widget.start),
                           key: const Key('registration-date'),
                           style: const TextStyle(
                             fontSize: 16,
@@ -152,6 +158,20 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
                       size: 22,
                     ),
                 ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Duración asignada: ${widget.durationDays} días',
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Hasta el ${dateLabel(widget.end)}, inclusive.',
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                color: CiclaColors.muted,
               ),
             ),
             if (_failed) ...[

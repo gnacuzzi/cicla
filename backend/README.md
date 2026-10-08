@@ -76,7 +76,12 @@ Load saved starts for the calendar (ordered by date, newest first):
 curl http://localhost:8080/api/periods
 ```
 
-This returns an array with `id`, `patientId`, and `startDate` for each registration.
+This returns an array with `id`, `patientId`, `startDate`, `durationDays`, and `endDate`
+for each registration. HU03.2 assigns five days automatically when creating a period;
+the end date includes the start date (October 8 through October 12, for example).
+The request still only needs `startDate`; duration is assigned by the backend.
+
+Migration V3 adds the persisted duration and gives existing registrations five days.
 
 ## Database migrations
 

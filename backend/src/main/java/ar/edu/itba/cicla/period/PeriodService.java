@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 public class PeriodService {
 
     private static final long DEMO_PATIENT_ID = 1L;
+    private static final int DEFAULT_DURATION_DAYS = 5;
 
     private final PeriodRepository periodRepository;
 
@@ -25,6 +26,6 @@ public class PeriodService {
             throw new IllegalArgumentException("startDate is required");
         }
 
-        return periodRepository.create(DEMO_PATIENT_ID, startDate);
+        return periodRepository.create(DEMO_PATIENT_ID, startDate, DEFAULT_DURATION_DAYS);
     }
 }

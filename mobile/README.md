@@ -88,9 +88,9 @@ The backend allows local CORS requests from `localhost` and `127.0.0.1` so the F
 diagnostic can call the API when running in Chrome.
 
 The first screen is the Cicla calendar. Navigate months with the arrows or a horizontal
-swipe, then tap a day to confirm a period start. Saved starts appear in terracotta and
-are loaded from `GET /api/periods` when the app opens. The outlined day is today; the
-sage highlight marks the selected date. This screen does not display predicted phases.
+swipe, then tap a day to confirm a period start. The assigned menstruation days are
+highlighted and loaded from `GET /api/periods` when the app opens. The outlined day is
+today. This screen does not display predicted cycle phases.
 
 The slider icon in the header opens the development diagnostic, which calls:
 
@@ -129,8 +129,11 @@ HU03.1: register that a period started on a selected date.
 ```
 
 For now it stores the date for the local demo patient created by the backend migrations.
-Tapping an already saved date shows its existing registration rather than offering to
-save it again. Registration also remains available in the development diagnostic.
+HU03.2 assigns an initial duration of five days, including the start date. The calendar
+marks all assigned days, including when a period crosses a month or year boundary.
+Tapping any day in that range shows its saved start, duration, and inclusive end date
+rather than offering another daily registration. Registration also remains available
+in the development diagnostic.
 
 ## Checks
 

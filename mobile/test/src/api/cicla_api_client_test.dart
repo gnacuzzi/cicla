@@ -12,13 +12,15 @@ void main() {
         expect(request.method, 'GET');
         expect(request.url.path, '/api/periods');
         return http.Response(
-          '[{"id":12,"patientId":1,"startDate":"2026-10-07"}]',
+          '[{"id":12,"patientId":1,"startDate":"2026-10-07","durationDays":7,"endDate":"2026-10-13"}]',
           200,
         );
       }),
     );
     final periods = await client.getPeriods();
     expect(periods.single.startDate, '2026-10-07');
+    expect(periods.single.durationDays, 7);
+    expect(periods.single.end, DateTime(2026, 10, 13));
   });
 
   test('reports a failed history load instead of an empty calendar', () async {
@@ -83,7 +85,7 @@ void main() {
         expect(request.body, '{"startDate":"2026-10-07"}');
 
         return http.Response(
-          '{"id":12,"patientId":1,"startDate":"2026-10-07"}',
+          '{"id":12,"patientId":1,"startDate":"2026-10-07","durationDays":5,"endDate":"2026-10-11"}',
           201,
         );
       }),
@@ -94,6 +96,8 @@ void main() {
     expect(period.id, 12);
     expect(period.patientId, 1);
     expect(period.startDate, '2026-10-07');
+    expect(period.durationDays, 5);
+    expect(period.end, DateTime(2026, 10, 11));
   });
 
   test('throws when period creation fails', () async {
