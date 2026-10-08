@@ -45,6 +45,22 @@ Future<void> tapDay(WidgetTester tester, String date) async {
 }
 
 void main() {
+  testWidgets('opens symptom registration using the selected calendar date', (
+    tester,
+  ) async {
+    final api = _CalendarApi();
+    await showCalendar(tester, api);
+    await tapDay(tester, '2026-09-30');
+    await tester.tap(find.text('Ahora no'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Registrar síntoma'));
+    await tester.tap(find.text('Registrar síntoma'));
+    await tester.pumpAndSettle();
+    expect(find.text('30 de septiembre de 2026'), findsOneWidget);
+    expect(find.text('Guardar síntoma'), findsOneWidget);
+    expect(api.savedDates, isEmpty);
+  });
+
   testWidgets('opens complete history from calendar and reloads on return', (
     tester,
   ) async {
@@ -320,6 +336,9 @@ class _CalendarApi extends CiclaApiClient {
   bool loadFails = false;
   int saveCalls = 0;
   Completer<void>? pendingSave;
+
+  @override
+  Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async => [];
 
   @override
   Future<List<PeriodRegistration>> getPeriods() async {

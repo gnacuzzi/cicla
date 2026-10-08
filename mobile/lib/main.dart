@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'src/api/cicla_api_client.dart';
 import 'src/config/app_config.dart';
@@ -21,6 +22,9 @@ class CiclaApp extends StatelessWidget {
       title: 'Cicla',
       debugShowCheckedModeBanner: false,
       theme: buildCiclaTheme(),
+      locale: const Locale('es', 'AR'),
+      supportedLocales: const [Locale('es', 'AR')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: CycleCalendarScreen(
         config: config,
         apiClient: apiClient ?? CiclaApiClient(config: config),

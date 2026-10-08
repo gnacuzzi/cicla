@@ -1,0 +1,97 @@
+package ar.edu.itba.cicla.symptom;
+
+import java.time.LocalDate;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.fail;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class SymptomControllerTest {
+    @Test
+    void savesSymptomWithSelectedDateAndNormalizesWhitespace() throws Exception {
+        SymptomRepository repository = new SymptomRepository(null) {
+            @Override
+            public SymptomResponse create(long patientId, LocalDate date, String symptom) {
+                assertEquals(1L, patientId);
+                assertEquals(LocalDate.of(2024, 2, 29), date);
+                assertEquals("Dolor de cabeza", symptom);
+                return new SymptomResponse(9L, patientId, date.toString(), symptom);
+            }
+        };
+        mvc(repository).perform(post("/api/symptoms").contentType("application/json")
+                .content("{\"date\":\"2024-02-29\",\"symptom\":\"  Dolor de cabeza  \"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(9))
+                .andExpect(jsonPath("$.patientId").value(1))
+                .andExpect(jsonPath("$.date").value("2024-02-29"))
+                .andExpect(jsonPath("$.symptom").value("Dolor de cabeza"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "null", "{\"date\":\"2026-10-08\"}",
+            "{\"symptom\":\"Dolor\"}", "{\"date\":\"2026-10-08\",\"symptom\":\"  \"}",
+            "{\"date\":\"not-a-date\",\"symptom\":\"Dolor\"}"})
+    void rejectsIncompleteOrInvalidRequestsWithoutSaving(String json) throws Exception {
+        mvc(noWrites()).perform(post("/api/symptoms").contentType("application/json").content(json))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void rejectsSymptomsLongerThan100Characters() throws Exception {
+        mvc(noWrites()).perform(post("/api/symptoms").contentType("application/json")
+                .content("{\"date\":\"2026-10-08\",\"symptom\":\"" + "a".repeat(101) + "\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void filtersHistoryByPatientAndDate() throws Exception {
+        SymptomRepository repository = new SymptomRepository(null) {
+            @Override
+            public List<SymptomResponse> findByPatientId(long patientId, LocalDate date) {
+                assertEquals(1L, patientId);
+                assertEquals(LocalDate.of(2026, 10, 8), date);
+                return List.of(new SymptomResponse(9L, patientId, date.toString(), "Cansancio"));
+            }
+        };
+        mvc(repository).perform(get("/api/symptoms").param("date", "2026-10-08"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].symptom").value("Cansancio"));
+    }
+
+    @Test
+    void returnsEmptyHistoryAndAcceptsUnfilteredHistory() throws Exception {
+        SymptomRepository repository = new SymptomRepository(null) {
+            @Override
+            public List<SymptomResponse> findByPatientId(long patientId, LocalDate date) {
+                assertEquals(1L, patientId);
+                assertEquals(null, date);
+                return List.of();
+            }
+        };
+        mvc(repository).perform(get("/api/symptoms"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mvc(repository).perform(get("/api/symptoms").param("date", "bad"))
+                .andExpect(status().isBadRequest());
+    }
+
+    private SymptomRepository noWrites() {
+        return new SymptomRepository(null) {
+            @Override
+            public SymptomResponse create(long patientId, LocalDate date, String symptom) {
+                fail("Invalid request must not be persisted");
+                return null;
+            }
+        };
+    }
+
+    private MockMvc mvc(SymptomRepository repository) {
+        return MockMvcBuilders.standaloneSetup(new SymptomController(new SymptomService(repository))).build();
+    }
+}

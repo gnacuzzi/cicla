@@ -141,3 +141,26 @@ in the development diagnostic.
 flutter analyze
 flutter test
 ```
+
+## Register symptoms (HU04.1)
+
+From the calendar, choose **Registrar síntoma**. The form starts with the selected
+calendar date; tap the date to change it. Choose a predefined symptom and save.
+Choose **Otro** to enter a symptom not in the list (up to 100 characters). The screen lists saved symptoms for that date and allows retrying a
+failed load or save. A failed save preserves the entered text. Successful saves
+use the palette's baby pink confirmation.
+
+## Predefined symptoms (HU04.2)
+
+The symptom selector offers headache, abdominal pain, back pain, fatigue,
+bloating, nausea, breast tenderness, and mood changes. Its Spanish labels are
+maintained in `lib/src/symptoms/symptom_options.dart`. It saves one choice per
+registration through the existing symptoms API. Failed saves keep the selection;
+a successful save clears it for the next entry. Existing free-text records remain
+visible in the daily history.
+
+The selector orders symptoms by the number of successful registrations across
+all dates, using the saved backend history. Ties keep the original list order.
+Previously entered custom symptoms are offered again; **Otro** always stays
+last. The order updates after saving and is reconstructed when reopening the
+screen, so it does not depend on local device preferences.

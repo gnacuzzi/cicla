@@ -94,3 +94,22 @@ To inspect the applied migrations:
 docker exec cicla-postgres psql -U cicla -d cicla -c "select * from flyway_schema_history;"
 docker exec cicla-postgres psql -U cicla -d cicla -c "select * from database_status;"
 ```
+
+## Symptoms API (HU04.1)
+
+Symptoms use the same demo patient (`id = 1`) as periods. Each record stores a date
+and a symptom as free text (1–100 characters, trimmed). Several symptoms can be
+registered on the same date; a period is not required.
+
+```bash
+curl -X POST http://localhost:8080/api/symptoms \
+  -H "Content-Type: application/json" \
+  -d '{"date":"2026-10-08","symptom":"Dolor de cabeza"}'
+curl 'http://localhost:8080/api/symptoms?date=2026-10-08'
+curl http://localhost:8080/api/symptoms
+```
+
+POST returns `201` with `id`, `patientId`, `date`, and `symptom`. Missing/invalid
+dates, blank symptoms, or text longer than 100 characters return `400`.
+GET returns records newest first, optionally filtered by date. Migration V4 adds
+the symptoms table without changing saved periods.

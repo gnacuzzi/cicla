@@ -11,6 +11,45 @@ class CiclaApiClient {
   final AppConfig config;
   final http.Client _httpClient;
 
+  Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async {
+    final response = await _httpClient
+        .get(
+          config.symptomsUri.replace(
+            queryParameters: date == null ? null : {'date': _formatDate(date)},
+          ),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Symptom history failed with status ${response.statusCode}',
+      );
+    }
+    return (jsonDecode(response.body) as List<dynamic>)
+        .map(
+          (item) => SymptomRegistration.fromJson(item as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
+  Future<SymptomRegistration> createSymptom(
+    DateTime date,
+    String symptom,
+  ) async {
+    final response = await _httpClient.post(
+      config.symptomsUri,
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'date': _formatDate(date), 'symptom': symptom.trim()}),
+    );
+    if (response.statusCode != 201) {
+      throw CiclaApiException(
+        'Symptom registration failed with status ${response.statusCode}',
+      );
+    }
+    return SymptomRegistration.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
   Future<List<PeriodRegistration>> getPeriods() async {
     final response = await _httpClient
         .get(config.periodsUri)
@@ -120,6 +159,28 @@ class PeriodRegistration {
       durationDays: json['durationDays'] as int? ?? 5,
     );
   }
+}
+
+class SymptomRegistration {
+  const SymptomRegistration({
+    required this.id,
+    required this.patientId,
+    required this.date,
+    required this.symptom,
+  });
+
+  final int id;
+  final int patientId;
+  final String date;
+  final String symptom;
+
+  factory SymptomRegistration.fromJson(Map<String, dynamic> json) =>
+      SymptomRegistration(
+        id: json['id'] as int,
+        patientId: json['patientId'] as int,
+        date: json['date'] as String,
+        symptom: json['symptom'] as String,
+      );
 }
 
 class CiclaApiException implements Exception {

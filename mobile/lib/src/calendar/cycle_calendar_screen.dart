@@ -6,6 +6,7 @@ import '../api/cicla_api_client.dart';
 import '../config/app_config.dart';
 import '../dev_diagnostics/dev_diagnostics_screen.dart';
 import '../history/period_history_screen.dart';
+import '../symptoms/symptom_screen.dart';
 import '../theme/cicla_theme.dart';
 import 'calendar_dates.dart';
 import 'period_start_sheet.dart';
@@ -398,6 +399,25 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                       : () => _openDay(_selected),
                   icon: const Icon(Icons.add_rounded, size: 20),
                   label: const Text('Registrar inicio de período'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => SymptomScreen(
+                        apiClient: widget.apiClient,
+                        date: _selected,
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.spa_outlined, size: 20),
+                  label: const Text('Registrar síntoma'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 56),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                  ),
                 ),
                 if (history.isNotEmpty) ...[
                   const SizedBox(height: 26),
