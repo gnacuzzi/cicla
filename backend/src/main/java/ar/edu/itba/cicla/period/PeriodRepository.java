@@ -3,6 +3,7 @@ package ar.edu.itba.cicla.period;
 import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.time.LocalDate;
+import java.util.List;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -16,6 +17,14 @@ public class PeriodRepository {
 
     public PeriodRepository(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
+    }
+
+    public List<PeriodResponse> findByPatientId(long patientId) {
+        return jdbcTemplate.query(
+                "SELECT id, patient_id, start_date FROM menstrual_periods WHERE patient_id = ? ORDER BY start_date DESC, id DESC",
+                (rs, rowNum) -> new PeriodResponse(rs.getLong("id"), rs.getLong("patient_id"), rs.getDate("start_date").toLocalDate().toString()),
+                patientId
+        );
     }
 
     public PeriodResponse create(long patientId, LocalDate startDate) {

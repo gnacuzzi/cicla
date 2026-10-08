@@ -11,6 +11,22 @@ class CiclaApiClient {
   final AppConfig config;
   final http.Client _httpClient;
 
+  Future<List<PeriodRegistration>> getPeriods() async {
+    final response = await _httpClient
+        .get(config.periodsUri)
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Period history failed with status ${response.statusCode}',
+      );
+    }
+    return (jsonDecode(response.body) as List<dynamic>)
+        .map(
+          (item) => PeriodRegistration.fromJson(item as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
   Future<BackendHealth> getHealth() async {
     final response = await _httpClient.get(config.healthUri);
 

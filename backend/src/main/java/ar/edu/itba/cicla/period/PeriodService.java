@@ -1,6 +1,7 @@
 package ar.edu.itba.cicla.period;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import org.springframework.stereotype.Service;
 
@@ -13,6 +14,10 @@ public class PeriodService {
 
     public PeriodService(PeriodRepository periodRepository) {
         this.periodRepository = periodRepository;
+    }
+
+    public List<PeriodResponse> list() {
+        return periodRepository.findByPatientId(DEMO_PATIENT_ID);
     }
 
     public PeriodResponse create(LocalDate startDate) {

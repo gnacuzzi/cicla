@@ -70,23 +70,38 @@ Para Android emulator, usar:
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080
 ```
 
+Para un iPhone simulado en macOS, desde `mobile/`:
+
+```bash
+bash scripts/run_ios_simulator.sh
+```
+
+El script inicia un iPhone simulado, abre Device Hub (Xcode 27) o Simulator (Xcode anterior)
+y ejecuta Cicla con el backend en `http://127.0.0.1:8080`. PostgreSQL y el backend deben
+estar iniciados. No hace falta conectar un celular. Ver más detalles en `mobile/README.md`.
+
 Para un celular fisico, usar la IP de la computadora en la misma red Wi-Fi:
 
 ```bash
 flutter run --dart-define=API_BASE_URL=http://192.168.x.x:8080
 ```
 
-La primera pantalla muestra un diagnostico de desarrollo de la conexion:
+La primera pantalla muestra el calendario de Cicla: permite navegar entre meses y tocar
+un dia para registrar el inicio del periodo. Los inicios guardados se recuperan del backend
+al abrir la app y aparecen marcados en el calendario.
+
+El icono de ajustes en la cabecera abre el diagnostico de desarrollo de la conexion:
 
 ```text
 Flutter -> Spring Boot -> PostgreSQL
 ```
 
-Tambien permite registrar una fecha de inicio de periodo para la paciente demo local.
-La API usada por esa pantalla es:
+El calendario y el diagnostico permiten registrar una fecha de inicio de periodo para la
+paciente demo local. Las APIs de periodos son:
 
 ```text
 POST /api/periods
+GET /api/periods
 ```
 
 ## Checks

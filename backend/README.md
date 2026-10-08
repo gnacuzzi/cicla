@@ -70,6 +70,14 @@ curl -X POST http://localhost:8080/api/periods \
   -d '{"startDate":"2026-10-07"}'
 ```
 
+Load saved starts for the calendar (ordered by date, newest first):
+
+```bash
+curl http://localhost:8080/api/periods
+```
+
+This returns an array with `id`, `patientId`, and `startDate` for each registration.
+
 ## Database migrations
 
 Database schema changes are managed with Flyway and run automatically when the backend starts.

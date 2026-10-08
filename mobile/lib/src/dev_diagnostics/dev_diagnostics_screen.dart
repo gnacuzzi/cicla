@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../config/app_config.dart';
+import '../theme/cicla_theme.dart';
 
 class DevDiagnosticsScreen extends StatefulWidget {
   const DevDiagnosticsScreen({
@@ -197,7 +198,10 @@ class _PeriodRegistrationPanel extends StatelessWidget {
                 icon: isSaving
                     ? const SizedBox.square(
                         dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: CiclaColors.surface,
+                        ),
                       )
                     : const Icon(Icons.save_outlined),
                 label: const Text('Guardar período'),
@@ -208,7 +212,7 @@ class _PeriodRegistrationPanel extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               'Período guardado: ${createdPeriod!.startDate}',
-              style: TextStyle(color: Theme.of(context).colorScheme.primary),
+              style: const TextStyle(color: CiclaColors.success),
             ),
           ],
           if (error != null) ...[
@@ -258,7 +262,7 @@ class _DiagnosticsContent extends StatelessWidget {
           : 'Backend conectado, DB con problema',
       detail:
           'Aplicación: ${health.application}\nBase de datos: ${health.database}',
-      color: isReady ? const Color(0xFF187A4D) : const Color(0xFF9A6500),
+      color: isReady ? CiclaColors.success : CiclaColors.error,
     );
   }
 }

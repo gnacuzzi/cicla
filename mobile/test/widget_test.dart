@@ -1,4 +1,6 @@
-import 'package:cicla_mobile/main.dart';
+import 'package:flutter/material.dart';
+import 'package:cicla_mobile/src/dev_diagnostics/dev_diagnostics_screen.dart';
+import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   testWidgets('shows backend diagnostic result', (tester) async {
     await tester.pumpWidget(
-      CiclaApp(
+      _diagnosticApp(
         config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
         apiClient: _SuccessfulApiClient(),
       ),
@@ -25,7 +27,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      CiclaApp(
+      _diagnosticApp(
         config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
         apiClient: _DatabaseDownApiClient(),
       ),
@@ -40,7 +42,7 @@ void main() {
 
   testWidgets('saves selected period start date', (tester) async {
     await tester.pumpWidget(
-      CiclaApp(
+      _diagnosticApp(
         config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
         apiClient: _SuccessfulApiClient(),
       ),
@@ -57,7 +59,7 @@ void main() {
 
   testWidgets('shows period registration error', (tester) async {
     await tester.pumpWidget(
-      CiclaApp(
+      _diagnosticApp(
         config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
         apiClient: _PeriodErrorApiClient(),
       ),
@@ -72,6 +74,14 @@ void main() {
     expect(find.text('No se pudo guardar el período'), findsOneWidget);
   });
 }
+
+Widget _diagnosticApp({
+  required AppConfig config,
+  required CiclaApiClient apiClient,
+}) => MaterialApp(
+  theme: buildCiclaTheme(),
+  home: DevDiagnosticsScreen(config: config, apiClient: apiClient),
+);
 
 class _SuccessfulApiClient extends CiclaApiClient {
   _SuccessfulApiClient()

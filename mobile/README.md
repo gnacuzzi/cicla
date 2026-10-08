@@ -28,6 +28,39 @@ Use the backend URL that matches the target where the app is running:
 - Android emulator: `http://10.0.2.2:8080`
 - Physical phone: use the computer IP in the same Wi-Fi network, for example `http://192.168.x.x:8080`
 
+## Run on an iPhone simulator
+
+On macOS with Xcode and an iOS simulator runtime installed, run:
+
+```bash
+bash scripts/run_ios_simulator.sh
+```
+
+This starts an available iPhone simulator, opens its window, and runs Flutter on that
+specific simulator. It prefers an already booted iPhone, then an iPhone 17 Pro.
+It uses `http://127.0.0.1:8080` and does not need a physical phone or a Wi-Fi connection
+to one. Start PostgreSQL and the backend first using the commands below.
+
+Xcode 27 uses **Device Hub** instead of `Simulator.app`, so `open -a Simulator` fails
+on that version. The script locates Device Hub in the selected Xcode installation and
+also supports the older Simulator app. Flutter 3.47.6 supports Device Hub.
+
+To choose a specific simulator or backend:
+
+```bash
+xcrun simctl list devices available
+IOS_SIMULATOR_UDID=<simulator-uuid> API_BASE_URL=http://127.0.0.1:8080 bash scripts/run_ios_simulator.sh
+```
+
+The simulator tested locally is **iPhone 17 Pro / iOS 26.3.1**. Flutter supports hot reload
+with `r` and hot restart with `R` in the running terminal.
+
+When running this through a sandboxed development agent, CoreSimulator access and Flutter
+cache writes may require permission to run outside the sandbox. A sandbox error such as
+`CoreSimulatorService connection became invalid` does not by itself mean the runtime is missing.
+
+## Other development targets
+
 Do not commit real environment files or credentials. Pass local values with `--dart-define`
 or the configuration mechanism used by the target environment.
 
@@ -54,7 +87,12 @@ docker compose up -d
 The backend allows local CORS requests from `localhost` and `127.0.0.1` so the Flutter
 diagnostic can call the API when running in Chrome.
 
-The first screen is a development diagnostic that calls:
+The first screen is the Cicla calendar. Navigate months with the arrows or a horizontal
+swipe, then tap a day to confirm a period start. Saved starts appear in terracotta and
+are loaded from `GET /api/periods` when the app opens. The outlined day is today; the
+sage highlight marks the selected date. This screen does not display predicted phases.
+
+The slider icon in the header opens the development diagnostic, which calls:
 
 ```text
 GET /api/health
@@ -84,13 +122,15 @@ database as `DOWN` instead of treating the backend as completely unavailable.
 
 ## Period registration
 
-The same development screen includes the first periods feature:
+The calendar includes the first periods feature:
 
 ```text
 HU03.1: register that a period started on a selected date.
 ```
 
 For now it stores the date for the local demo patient created by the backend migrations.
+Tapping an already saved date shows its existing registration rather than offering to
+save it again. Registration also remains available in the development diagnostic.
 
 ## Checks
 

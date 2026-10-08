@@ -1,16 +1,48 @@
 package ar.edu.itba.cicla.period;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class PeriodControllerTest {
+
+    @Test
+    void listsPeriodsForDemoPatient() throws Exception {
+        PeriodRepository repository = new PeriodRepository(null) {
+            @Override
+            public List<PeriodResponse> findByPatientId(long patientId) {
+                assertEquals(1L, patientId);
+                return List.of(new PeriodResponse(7L, patientId, "2026-10-07"));
+            }
+        };
+        mockMvc(repository).perform(get("/api/periods"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(7))
+                .andExpect(jsonPath("$[0].patientId").value(1))
+                .andExpect(jsonPath("$[0].startDate").value("2026-10-07"));
+    }
+
+    @Test
+    void listsEmptyHistory() throws Exception {
+        PeriodRepository repository = new PeriodRepository(null) {
+            @Override
+            public List<PeriodResponse> findByPatientId(long patientId) {
+                return List.of();
+            }
+        };
+        mockMvc(repository).perform(get("/api/periods"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+    }
 
     @Test
     void createsPeriodForDemoPatient() throws Exception {

@@ -5,6 +5,30 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('loads previously saved period starts', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/api/periods');
+        return http.Response(
+          '[{"id":12,"patientId":1,"startDate":"2026-10-07"}]',
+          200,
+        );
+      }),
+    );
+    final periods = await client.getPeriods();
+    expect(periods.single.startDate, '2026-10-07');
+  });
+
+  test('reports a failed history load instead of an empty calendar', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((_) async => http.Response('Unavailable', 503)),
+    );
+    expect(client.getPeriods(), throwsA(isA<CiclaApiException>()));
+  });
+
   test('parses health response when backend and database are up', () async {
     final client = CiclaApiClient(
       config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
