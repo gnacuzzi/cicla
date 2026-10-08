@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../config/app_config.dart';
-import '../dev_diagnostics/dev_diagnostics_screen.dart';
 import '../history/period_history_screen.dart';
+import '../history/period_detail_screen.dart';
 import '../symptoms/symptom_screen.dart';
 import '../theme/cicla_theme.dart';
 import 'calendar_dates.dart';
@@ -31,6 +31,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
   late final DateTime _today;
   late DateTime _month;
   late DateTime _selected;
+  bool _dayOpen = false;
   final Set<DateTime> _periodStarts = {};
   final Map<int, PeriodRegistration> _periods = {};
   final Map<DateTime, PeriodRegistration> _periodsByDay = {};
@@ -105,6 +106,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     if (_loading || _loadFailed) return;
     setState(() {
       _selected = day;
+      _dayOpen = true;
       _month = DateTime(day.year, day.month);
     });
     final saved = await showModalBottomSheet<bool>(
@@ -113,6 +115,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
       useSafeArea: true,
       builder: (context) => PeriodStartSheet(
         date: day,
+        apiClient: widget.apiClient,
         registration: _periodsByDay[day],
         onSave: () async {
           final registration = await widget.apiClient.createPeriod(day);
@@ -122,6 +125,8 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
         },
       ),
     );
+    if (!mounted) return;
+    setState(() => _dayOpen = false);
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -175,22 +180,6 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                       tooltip: 'Historial de períodos',
                       onPressed: _openHistory,
                       icon: const Icon(Icons.history_rounded),
-                    ),
-                    IconButton(
-                      tooltip: 'Diagnóstico de desarrollo',
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => DevDiagnosticsScreen(
-                            config: widget.config,
-                            apiClient: widget.apiClient,
-                          ),
-                        ),
-                      ),
-                      style: IconButton.styleFrom(
-                        backgroundColor: CiclaColors.surface,
-                        side: const BorderSide(color: CiclaColors.border),
-                      ),
-                      icon: const Icon(Icons.tune_rounded, size: 20),
                     ),
                   ],
                 ),
@@ -309,7 +298,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                           child: _CalendarGrid(
                             month: _month,
                             today: _today,
-                            selected: _selected,
+                            selected: _dayOpen ? _selected : null,
                             periodStarts: _periodStarts,
                             menstruationDays: _periodsByDay.keys.toSet(),
                             onDayTap: _loading || _loadFailed ? null : _openDay,
@@ -393,31 +382,64 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                   ),
                 ],
                 const SizedBox(height: 20),
-                FilledButton.icon(
-                  onPressed: _loading || _loadFailed
-                      ? null
-                      : () => _openDay(_selected),
-                  icon: const Icon(Icons.add_rounded, size: 20),
-                  label: const Text('Registrar inicio de período'),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => SymptomScreen(
-                        apiClient: widget.apiClient,
-                        date: _selected,
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: _loading || _loadFailed
+                            ? null
+                            : () => _openDay(_selected),
+                        icon: const Icon(Icons.water_drop_rounded, size: 20),
+                        label: const Text(
+                          'Registrar período',
+                          textAlign: TextAlign.center,
+                        ),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 64),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                  icon: const Icon(Icons.spa_outlined, size: 20),
-                  label: const Text('Registrar síntoma'),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 56),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => SymptomScreen(
+                              apiClient: widget.apiClient,
+                              date: _selected,
+                            ),
+                          ),
+                        ),
+                        icon: const Icon(Icons.spa_outlined, size: 20),
+                        label: const Text(
+                          'Registrar síntoma',
+                          textAlign: TextAlign.center,
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 64),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
                 if (history.isNotEmpty) ...[
                   const SizedBox(height: 26),
@@ -463,7 +485,14 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                         ),
                       ),
                       trailing: const Icon(Icons.north_east_rounded, size: 17),
-                      onTap: _openHistory,
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => PeriodDetailScreen(
+                            period: period,
+                            apiClient: widget.apiClient,
+                          ),
+                        ),
+                      ),
                     ),
                 ],
               ],
@@ -487,7 +516,7 @@ class _CalendarGrid extends StatelessWidget {
 
   final DateTime month;
   final DateTime today;
-  final DateTime selected;
+  final DateTime? selected;
   final Set<DateTime> periodStarts;
   final Set<DateTime> menstruationDays;
   final ValueChanged<DateTime>? onDayTap;

@@ -160,16 +160,15 @@ void main() {
   );
 
   testWidgets(
-    'opens the calendar as the app home and keeps diagnostics accessible',
+    'opens the calendar as the app home without development diagnostics',
     (tester) async {
       await tester.pumpWidget(
         CiclaApp(config: config, apiClient: _CalendarApi()),
       );
       await tester.pumpAndSettle();
       expect(find.text('Conocé tu ciclo.'), findsOneWidget);
-      await tester.tap(find.byTooltip('Diagnóstico de desarrollo'));
-      await tester.pumpAndSettle();
-      expect(find.text('Backend conectado'), findsOneWidget);
+      expect(find.byTooltip('Diagnóstico de desarrollo'), findsNothing);
+      expect(find.byTooltip('Historial de períodos'), findsOneWidget);
     },
   );
 
@@ -256,6 +255,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.savedDates, isEmpty);
     expect(find.text('Confirmar inicio'), findsNothing);
+    final day = tester.widget<Semantics>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics &&
+            widget.properties.label?.startsWith('7 de octubre de 2026') == true,
+      ),
+    );
+    expect(day.properties.selected, isFalse);
+    await tapDay(tester, '2026-10-07');
+    await tester.tap(find.byTooltip('Cerrar'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Semantics>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is Semantics &&
+                  widget.properties.label?.startsWith('7 de octubre de 2026') ==
+                      true,
+            ),
+          )
+          .properties
+          .selected,
+      isFalse,
+    );
+    expect(api.savedDates, isEmpty);
   });
 
   testWidgets('a failed save stays open and can be retried', (tester) async {
@@ -297,13 +322,13 @@ void main() {
       await showCalendar(tester, api);
       expect(find.text('No pudimos cargar tus registros.'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Registrar inicio de período'),
+        find.text('Registrar período'),
         150,
         scrollable: find.byType(Scrollable).first,
       );
       final button = tester.widget<FilledButton>(
         find.ancestor(
-          of: find.text('Registrar inicio de período'),
+          of: find.text('Registrar período'),
           matching: find.byWidgetPredicate((widget) => widget is FilledButton),
         ),
       );

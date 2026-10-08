@@ -76,7 +76,7 @@ For Chrome:
 flutter run -d chrome --dart-define=API_BASE_URL=http://127.0.0.1:8080
 ```
 
-The backend must be running before starting or retrying the diagnostic:
+The backend must be running before starting the app:
 
 ```bash
 cd ../backend
@@ -85,40 +85,31 @@ docker compose up -d
 ```
 
 The backend allows local CORS requests from `localhost` and `127.0.0.1` so the Flutter
-diagnostic can call the API when running in Chrome.
+app can call the API when running in Chrome.
 
 The first screen is the Cicla calendar. Navigate months with the arrows or a horizontal
 swipe, then tap a day to confirm a period start. The assigned menstruation days are
 highlighted and loaded from `GET /api/periods` when the app opens. The outlined day is
 today. This screen does not display predicted cycle phases.
 
-The slider icon in the header opens the development diagnostic, which calls:
-
-```text
-GET /api/health
-```
-
-and shows whether the backend and database are available.
-
 ## DEV04 verification
 
-This diagnostic checks the full local connection:
+Check the full local connection through the technical endpoint:
+
+```bash
+curl http://localhost:8080/api/health
+```
+
+This endpoint checks:
 
 ```text
 Flutter -> Spring Boot -> PostgreSQL
 ```
 
 The backend health endpoint queries the `database_status` table in PostgreSQL.
-When everything is available, the app should show:
-
-```text
-Backend conectado
-Aplicación: UP
-Base de datos: UP
-```
-
-If the backend responds but PostgreSQL is not available, the same screen should show the
-database as `DOWN` instead of treating the backend as completely unavailable.
+When everything is available, the endpoint returns `UP` for the application and
+database. If PostgreSQL is unavailable, the database status is `DOWN` and the
+response uses HTTP `503`.
 
 ## Period registration
 
@@ -132,8 +123,7 @@ For now it stores the date for the local demo patient created by the backend mig
 HU03.2 assigns an initial duration of five days, including the start date. The calendar
 marks all assigned days, including when a period crosses a month or year boundary.
 Tapping any day in that range shows its saved start, duration, and inclusive end date
-rather than offering another daily registration. Registration also remains available
-in the development diagnostic.
+rather than offering another daily registration.
 
 ## Checks
 
@@ -164,3 +154,12 @@ all dates, using the saved backend history. Ties keep the original list order.
 Previously entered custom symptoms are offered again; **Otro** always stays
 last. The order updates after saving and is reconstructed when reopening the
 screen, so it does not depend on local device preferences.
+
+## Symptoms in period history (HU04.3)
+
+Open **Historial de períodos** and tap a period to see each of its assigned days
+and the symptoms recorded on that date. Days without symptoms show only their date; empty symptom sections are hidden.
+Tapping a calendar day also shows that day's saved symptoms in the period sheet,
+even outside a registered period. Both views support retrying failed reads;
+the period detail can be refreshed by pulling down. Symptoms outside a period
+remain available through their calendar date.

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
+import 'period_detail_screen.dart';
 
 class PeriodHistoryScreen extends StatefulWidget {
   const PeriodHistoryScreen({super.key, required this.apiClient});
@@ -69,7 +70,7 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
                   ),
                   const SizedBox(height: 10),
                   const Text(
-                    'Consultá las fechas y duraciones guardadas de tus períodos.',
+                    'Consultá las fechas, duraciones y síntomas de tus períodos.',
                     style: TextStyle(height: 1.6, color: CiclaColors.muted),
                   ),
                   const SizedBox(height: 26),
@@ -116,7 +117,17 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
                     ),
                     const SizedBox(height: 16),
                     for (final period in _periods) ...[
-                      _PeriodCard(period: period),
+                      _PeriodCard(
+                        period: period,
+                        onTap: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => PeriodDetailScreen(
+                              period: period,
+                              apiClient: widget.apiClient,
+                            ),
+                          ),
+                        ),
+                      ),
                       const SizedBox(height: 14),
                     ],
                   ],
@@ -131,51 +142,62 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
 }
 
 class _PeriodCard extends StatelessWidget {
-  const _PeriodCard({required this.period});
+  const _PeriodCard({required this.period, required this.onTap});
 
   final PeriodRegistration period;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       key: Key('history-period-${period.id}'),
-      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: CiclaColors.surface,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: CiclaColors.border),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.water_drop_outlined,
-                color: CiclaColors.menstruation,
-                size: 20,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  '${period.durationDays} ${period.durationDays == 1 ? 'día' : 'días'}',
-                  style: editorialStyle.copyWith(fontSize: 25),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.water_drop_outlined,
+                      color: CiclaColors.menstruation,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '${period.durationDays} ${period.durationDays == 1 ? 'día' : 'días'}',
+                        style: editorialStyle.copyWith(fontSize: 25),
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right_rounded, size: 20),
+                  ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 4),
+                const Text(
+                  'Duración asignada',
+                  style: TextStyle(fontSize: 11, color: CiclaColors.muted),
+                ),
+                const SizedBox(height: 18),
+                const Divider(height: 1, color: CiclaColors.border),
+                const SizedBox(height: 16),
+                _DateDetail(label: 'Inicio', date: period.start),
+                const SizedBox(height: 12),
+                _DateDetail(label: 'Fin', date: period.end),
+              ],
+            ),
           ),
-          const SizedBox(height: 4),
-          const Text(
-            'Duración asignada',
-            style: TextStyle(fontSize: 11, color: CiclaColors.muted),
-          ),
-          const SizedBox(height: 18),
-          const Divider(height: 1, color: CiclaColors.border),
-          const SizedBox(height: 16),
-          _DateDetail(label: 'Inicio', date: period.start),
-          const SizedBox(height: 12),
-          _DateDetail(label: 'Fin', date: period.end),
-        ],
+        ),
       ),
     );
   }

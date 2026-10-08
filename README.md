@@ -90,13 +90,7 @@ La primera pantalla muestra el calendario de Cicla: permite navegar entre meses 
 un dia para registrar el inicio del periodo. Los inicios guardados se recuperan del backend
 al abrir la app y aparecen marcados en el calendario.
 
-El icono de ajustes en la cabecera abre el diagnostico de desarrollo de la conexion:
-
-```text
-Flutter -> Spring Boot -> PostgreSQL
-```
-
-El calendario y el diagnostico permiten registrar una fecha de inicio de periodo para la
+El calendario permite registrar una fecha de inicio de periodo para la
 paciente demo local. Las APIs de periodos son:
 
 ```text

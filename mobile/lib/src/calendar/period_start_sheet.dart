@@ -2,17 +2,20 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../theme/cicla_theme.dart';
+import '../symptoms/day_symptoms.dart';
 import 'calendar_dates.dart';
 
 class PeriodStartSheet extends StatefulWidget {
   const PeriodStartSheet({
     super.key,
     required this.date,
+    required this.apiClient,
     this.registration,
     required this.onSave,
   });
 
   final DateTime date;
+  final CiclaApiClient apiClient;
   final PeriodRegistration? registration;
   bool get isRegistered => registration != null;
   DateTime get start => registration?.start ?? date;
@@ -96,9 +99,7 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
               ],
             ),
             Text(
-              widget.isRegistered
-                  ? 'Período'
-                  : 'Un nuevo comienzo.',
+              widget.isRegistered ? 'Período' : 'Un nuevo comienzo.',
               style: editorialStyle.copyWith(fontSize: 31, letterSpacing: -1),
             ),
             if (!widget.isRegistered) ...[
@@ -188,6 +189,7 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
                 ),
               ),
             ],
+            DaySymptoms(date: widget.date, apiClient: widget.apiClient),
             const SizedBox(height: 24),
             FilledButton(
               onPressed: _saving
