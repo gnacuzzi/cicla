@@ -125,6 +125,12 @@ marks all assigned days, including when a period crosses a month or year boundar
 Tapping any day in that range shows its saved start, duration, and inclusive end date
 rather than offering another daily registration.
 
+HU03.3 adds **Modificar finalización** to registered calendar days and the period
+detail in history. Choose the last real day, review the inclusive duration, and
+save. Dates before the start cannot be selected. Canceling preserves the record;
+failed saves can be retried. The calendar and history reflect the saved duration,
+and symptoms outside the updated range remain available on their calendar dates.
+
 ## Checks
 
 ```bash

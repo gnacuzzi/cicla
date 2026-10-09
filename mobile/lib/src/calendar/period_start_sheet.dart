@@ -4,6 +4,7 @@ import '../api/cicla_api_client.dart';
 import '../theme/cicla_theme.dart';
 import '../symptoms/day_symptoms.dart';
 import 'calendar_dates.dart';
+import 'period_end_editor.dart';
 
 class PeriodStartSheet extends StatefulWidget {
   const PeriodStartSheet({
@@ -12,6 +13,7 @@ class PeriodStartSheet extends StatefulWidget {
     required this.apiClient,
     this.registration,
     required this.onSave,
+    this.onUpdated,
   });
 
   final DateTime date;
@@ -23,6 +25,7 @@ class PeriodStartSheet extends StatefulWidget {
   DateTime get end =>
       DateTime(start.year, start.month, start.day + durationDays - 1);
   final Future<void> Function() onSave;
+  final ValueChanged<PeriodRegistration>? onUpdated;
 
   @override
   State<PeriodStartSheet> createState() => _PeriodStartSheetState();
@@ -162,9 +165,33 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
               ),
             ),
             const SizedBox(height: 16),
-            Text(
-              'Duración asignada: ${widget.durationDays} días',
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${widget.isRegistered ? 'Duración' : 'Duración asignada'}: ${widget.durationDays} ${widget.durationDays == 1 ? 'día' : 'días'}',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (widget.isRegistered)
+                  IconButton.outlined(
+                    tooltip: 'Modificar finalización',
+                    onPressed: () async {
+                      final updated = await editPeriodEnd(
+                        context,
+                        widget.registration!,
+                        widget.apiClient,
+                      );
+                      if (!mounted || updated == null) return;
+                      widget.onUpdated?.call(updated);
+                      if (context.mounted) Navigator.of(context).pop();
+                    },
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                  ),
+              ],
             ),
             const SizedBox(height: 4),
             Text(

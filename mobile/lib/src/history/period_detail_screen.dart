@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../calendar/period_start_sheet.dart';
+import '../calendar/period_end_editor.dart';
 import '../theme/cicla_theme.dart';
 
 class PeriodDetailScreen extends StatefulWidget {
@@ -20,6 +21,7 @@ class PeriodDetailScreen extends StatefulWidget {
 }
 
 class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
+  late PeriodRegistration _period;
   List<SymptomRegistration> _symptoms = [];
   bool _loading = true;
   bool _failed = false;
@@ -28,6 +30,7 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _period = widget.period;
     _load();
   }
 
@@ -56,7 +59,8 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
       useSafeArea: true,
       builder: (_) => PeriodStartSheet(
         date: date,
-        registration: widget.period,
+        registration: _period,
+        onUpdated: (period) => setState(() => _period = period),
         apiClient: widget.apiClient,
         onSave: () async {},
       ),
@@ -79,12 +83,40 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
               padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
               children: [
                 Text(
-                  dateLabel(widget.period.start),
+                  dateLabel(_period.start),
                   style: editorialStyle.copyWith(fontSize: 30),
                 ),
                 const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Duración: ${_period.durationDays} ${_period.durationDays == 1 ? 'día' : 'días'}',
+                        style: const TextStyle(
+                          color: CiclaColors.muted,
+                          height: 1.6,
+                        ),
+                      ),
+                    ),
+                    IconButton.outlined(
+                      tooltip: 'Modificar finalización',
+                      onPressed: () async {
+                        final updated = await editPeriodEnd(
+                          context,
+                          _period,
+                          widget.apiClient,
+                        );
+                        if (mounted && updated != null) {
+                          setState(() => _period = updated);
+                        }
+                      },
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
                 Text(
-                  '${widget.period.durationDays} días · hasta el ${dateLabel(widget.period.end)}',
+                  'Hasta el ${dateLabel(_period.end)}, inclusive.',
                   style: const TextStyle(color: CiclaColors.muted, height: 1.6),
                 ),
                 const SizedBox(height: 28),
@@ -103,7 +135,7 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
                     child: const Text('Reintentar'),
                   ),
                 ] else
-                  for (final date in widget.period.menstruationDates) ...[
+                  for (final date in _period.menstruationDates) ...[
                     _PeriodDay(
                       date: date,
                       symptoms: _symptoms

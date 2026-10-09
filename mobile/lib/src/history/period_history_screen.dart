@@ -119,14 +119,17 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
                     for (final period in _periods) ...[
                       _PeriodCard(
                         period: period,
-                        onTap: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute(
-                            builder: (_) => PeriodDetailScreen(
-                              period: period,
-                              apiClient: widget.apiClient,
+                        onTap: () async {
+                          await Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => PeriodDetailScreen(
+                                period: period,
+                                apiClient: widget.apiClient,
+                              ),
                             ),
-                          ),
-                        ),
+                          );
+                          if (mounted) await _load();
+                        },
                       ),
                       const SizedBox(height: 14),
                     ],
@@ -185,7 +188,7 @@ class _PeriodCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  'Duración asignada',
+                  'Duración',
                   style: TextStyle(fontSize: 11, color: CiclaColors.muted),
                 ),
                 const SizedBox(height: 18),

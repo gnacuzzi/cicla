@@ -5,6 +5,35 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('updates only the end date of the existing period', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((request) async {
+        expect(request.method, 'PATCH');
+        expect(request.url.path, '/api/periods/12');
+        expect(request.body, '{"endDate":"2027-01-01"}');
+        return http.Response(
+          '{"id":12,"patientId":1,"startDate":"2026-12-30","durationDays":3}',
+          200,
+        );
+      }),
+    );
+    final updated = await client.updatePeriodEnd(12, DateTime(2027, 1, 1));
+    expect(updated.durationDays, 3);
+    expect(updated.end, DateTime(2027, 1, 1));
+  });
+
+  test('reports failed updates', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((_) async => http.Response('', 400)),
+    );
+    expect(
+      client.updatePeriodEnd(12, DateTime(2026, 1, 1)),
+      throwsA(isA<CiclaApiException>()),
+    );
+  });
+
   test('loads previously saved period starts', () async {
     final client = CiclaApiClient(
       config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),

@@ -117,7 +117,7 @@ void main() {
     );
     semantics.dispose();
     await tapDay(tester, '2027-01-02');
-    expect(find.text('Duración asignada: 5 días'), findsOneWidget);
+    expect(find.text('Duración: 5 días'), findsOneWidget);
     expect(
       tester.widget<Text>(find.byKey(const Key('registration-date'))).data,
       '30 de diciembre de 2026',

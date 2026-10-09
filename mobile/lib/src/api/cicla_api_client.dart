@@ -97,6 +97,24 @@ class CiclaApiClient {
       jsonDecode(response.body) as Map<String, dynamic>,
     );
   }
+
+  Future<PeriodRegistration> updatePeriodEnd(int id, DateTime endDate) async {
+    final response = await _httpClient
+        .patch(
+          config.periodsUri.replace(path: '${config.periodsUri.path}/$id'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({'endDate': _formatDate(endDate)}),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Period update failed with status ${response.statusCode}',
+      );
+    }
+    return PeriodRegistration.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
 }
 
 String _formatDate(DateTime date) {

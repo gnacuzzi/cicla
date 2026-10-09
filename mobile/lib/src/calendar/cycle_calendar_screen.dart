@@ -117,6 +117,15 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
         date: day,
         apiClient: widget.apiClient,
         registration: _periodsByDay[day],
+        onUpdated: (updated) => setState(() {
+          _periods[updated.id] = updated;
+          final periods = _periods.values.toList();
+          _periodStarts.clear();
+          _periodsByDay.clear();
+          for (final period in periods) {
+            _addPeriod(period);
+          }
+        }),
         onSave: () async {
           final registration = await widget.apiClient.createPeriod(day);
           if (mounted) {
@@ -478,21 +487,24 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                         ),
                       ),
                       subtitle: Text(
-                        '${period.durationDays} días · hasta el ${dateLabel(period.end)}',
+                        '${period.durationDays} ${period.durationDays == 1 ? 'día' : 'días'} · hasta el ${dateLabel(period.end)}',
                         style: const TextStyle(
                           fontSize: 11,
                           color: CiclaColors.muted,
                         ),
                       ),
                       trailing: const Icon(Icons.north_east_rounded, size: 17),
-                      onTap: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => PeriodDetailScreen(
-                            period: period,
-                            apiClient: widget.apiClient,
+                      onTap: () async {
+                        await Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => PeriodDetailScreen(
+                              period: period,
+                              apiClient: widget.apiClient,
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                        if (mounted) await _loadPeriods();
+                      },
                     ),
                 ],
               ],

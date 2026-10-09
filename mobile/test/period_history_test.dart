@@ -83,7 +83,7 @@ void main() {
   ) async {
     await showHistory(tester, _HistoryApi());
     expect(find.text('Todavía no registraste períodos.'), findsOneWidget);
-    expect(find.text('Duración asignada'), findsNothing);
+    expect(find.text('Duración'), findsNothing);
   });
 
   testWidgets('failed load can retry and refresh retrieves updated records', (

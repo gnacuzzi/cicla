@@ -83,6 +83,19 @@ The request still only needs `startDate`; duration is assigned by the backend.
 
 Migration V3 adds the persisted duration and gives existing registrations five days.
 
+HU03.3 updates the last day of an existing period:
+
+```bash
+curl -X PATCH http://localhost:8080/api/periods/7 \
+  -H "Content-Type: application/json" \
+  -d '{"endDate":"2026-10-10"}'
+```
+
+Returns `200` with the updated period. The duration includes both dates; ending
+on the start date gives one day. Missing dates or an end before the start return
+`400`; periods not belonging to the demo patient return `404`. The update persists
+the duration without creating a new period or changing symptom records.
+
 ## Database migrations
 
 Database schema changes are managed with Flyway and run automatically when the backend starts.
