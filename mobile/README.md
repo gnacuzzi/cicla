@@ -169,3 +169,32 @@ Tapping a calendar day also shows that day's saved symptoms in the period sheet,
 even outside a registered period. Both views support retrying failed reads;
 the period detail can be refreshed by pulling down. Symptoms outside a period
 remain available through their calendar date.
+
+## Patient registration (HU01.1)
+
+Choose **Registrarme** in the calendar header. Complete name, surname, email,
+birth date, password and matching confirmation. Required fields are marked with `*`. Birth dates can be typed as
+`DD/MM/YYYY` or selected from the Cicla calendar, which also lets you choose a
+year directly and disables future dates; they must be real dates on or before
+today, with no minimum age. Names accept 1–100 trimmed characters, email up to
+254 characters, and passwords 8–128 characters (not whitespace-only). Passwords
+and confirmation have independent visibility controls.
+
+The form validates input before sending `POST /api/auth/register`; the backend
+also validates it. While submitting, fields, navigation and the submit button
+are disabled. Validation messages distinguish missing fields, invalid values and exceeded
+limits without displaying limits as hints. Server errors appear next to their fields. Connection failures
+preserve the form and allow a retry. If the first request succeeded but its
+response was lost, a retry may report the already registered email.
+
+Success replaces the form with **Tu cuenta fue creada**, stating that the account
+is pending email verification and has no access to a personal space yet. No
+verification email is sent in HU01.1. Verification and login belong to HU01.2
+and HU01.3 from the first-cycle report. **Volver al calendario demo** returns to
+the existing calendar, clearly identified as demonstration data, independently
+of the created account. Do not enter real patient information in this demo.
+
+Registration also displays structured `429` errors without discarding the form.
+Release builds require an HTTPS API URL before sending registration credentials.
+Local debug builds continue to support the HTTP demo. Common-password checks
+are enforced by the backend and appear beside the password field.

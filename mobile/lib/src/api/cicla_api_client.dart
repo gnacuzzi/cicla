@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/app_config.dart';
@@ -10,6 +11,51 @@ class CiclaApiClient {
 
   final AppConfig config;
   final http.Client _httpClient;
+
+  Future<PatientAccount> registerPatient({
+    required String firstName,
+    required String lastName,
+    required String email,
+    required DateTime birthDate,
+    required String password,
+  }) async {
+    if (kReleaseMode && config.registerUri.scheme != 'https') {
+      throw const CiclaApiException(
+        'El registro necesita una conexión segura. Revisá la configuración de la app.',
+      );
+    }
+    final response = await _httpClient
+        .post(
+          config.registerUri,
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'firstName': firstName.trim(),
+            'lastName': lastName.trim(),
+            'email': email.trim().toLowerCase(),
+            'birthDate': _formatDate(birthDate),
+            'password': password,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode == 400 ||
+        response.statusCode == 409 ||
+        response.statusCode == 429) {
+      final error = jsonDecode(response.body) as Map<String, dynamic>;
+      throw RegistrationApiException(
+        error['message'] as String,
+        code: error['code'] as String,
+        fieldErrors: Map<String, String>.from(error['fieldErrors'] as Map),
+      );
+    }
+    if (response.statusCode != 201) {
+      throw const CiclaApiException(
+        'No pudimos crear tu cuenta. Intentá de nuevo.',
+      );
+    }
+    return PatientAccount.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
 
   Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async {
     final response = await _httpClient
@@ -208,4 +254,42 @@ class CiclaApiException implements Exception {
 
   @override
   String toString() => message;
+}
+
+class RegistrationApiException extends CiclaApiException {
+  const RegistrationApiException(
+    super.message, {
+    required this.code,
+    required this.fieldErrors,
+  });
+
+  final String code;
+  final Map<String, String> fieldErrors;
+}
+
+class PatientAccount {
+  const PatientAccount({
+    required this.id,
+    required this.firstName,
+    required this.lastName,
+    required this.email,
+    required this.birthDate,
+    required this.status,
+  });
+
+  final int id;
+  final String firstName;
+  final String lastName;
+  final String email;
+  final String birthDate;
+  final String status;
+
+  factory PatientAccount.fromJson(Map<String, dynamic> json) => PatientAccount(
+    id: json['id'] as int,
+    firstName: json['firstName'] as String,
+    lastName: json['lastName'] as String,
+    email: json['email'] as String,
+    birthDate: json['birthDate'] as String,
+    status: json['status'] as String,
+  );
 }

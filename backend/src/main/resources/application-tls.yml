@@ -1,0 +1,9 @@
+# Optional direct TLS deployment. Requires a valid certificate and deployment secrets.
+server:
+  port: ${TLS_PORT:8443}
+  ssl:
+    enabled: true
+    key-store: ${TLS_KEY_STORE}
+    key-store-password: ${TLS_KEY_STORE_PASSWORD}
+    key-store-type: PKCS12
+    enabled-protocols: TLSv1.2,TLSv1.3

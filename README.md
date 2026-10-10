@@ -114,3 +114,14 @@ cd mobile
 flutter analyze
 flutter test
 ```
+
+## Registro de pacientes (HU01.1)
+
+Desde **Registrarme** en la cabecera del calendario, la paciente puede crear
+una cuenta con nombre, apellido, email, fecha de nacimiento y contraseña.
+La cuenta queda pendiente de verificación (`PENDING_VERIFICATION`), sin sesión
+ni acceso a información personal. El calendario continúa como demo local y sus
+datos no se asignan a la cuenta creada. La verificación por email y el inicio
+de sesión se implementarán en HU01.2 y HU01.3, según RF01 del informe del primer
+ciclo. Ver contratos y validaciones en `backend/README.md` y `mobile/README.md`.
+Las pruebas de integración del registro requieren Docker activo.

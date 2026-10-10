@@ -1,0 +1,36 @@
+package ar.edu.itba.cicla.auth;
+
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/auth")
+public class RegistrationController {
+    private final RegistrationService service;
+
+    public RegistrationController(RegistrationService service) { this.service = service; }
+
+    @PostMapping("/register")
+    public ResponseEntity<PatientAccountResponse> register(@RequestBody RegisterRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.register(request));
+    }
+
+    @ExceptionHandler(RegistrationException.class)
+    public ResponseEntity<RegistrationError> handleRegistrationError(RegistrationException exception) {
+        HttpStatus status = exception.code().equals("EMAIL_ALREADY_EXISTS")
+                ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST;
+        return ResponseEntity.status(status).body(new RegistrationError(exception.code(),
+                exception.getMessage(), exception.fieldErrors()));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<RegistrationError> handleInvalidBody() {
+        return ResponseEntity.badRequest().body(new RegistrationError("INVALID_REQUEST",
+                "Revisá los datos y el formato de la fecha (AAAA-MM-DD).", Map.of()));
+    }
+
+    public record RegistrationError(String code, String message, Map<String, String> fieldErrors) {}
+}

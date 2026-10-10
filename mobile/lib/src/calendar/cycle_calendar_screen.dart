@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
+import '../auth/registration_screen.dart';
 import '../config/app_config.dart';
 import '../history/period_history_screen.dart';
 import '../history/period_detail_screen.dart';
@@ -169,32 +170,54 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
               children: [
-                Row(
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 4,
                   children: [
-                    const SizedBox.square(
-                      dimension: 29,
-                      child: CustomPaint(painter: _CycleMark()),
-                    ),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Text(
-                        'cicla',
-                        style: editorialStyle.copyWith(
-                          fontSize: 33,
-                          letterSpacing: -1.8,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox.square(
+                          dimension: 29,
+                          child: CustomPaint(painter: _CycleMark()),
                         ),
-                      ),
+                        const SizedBox(width: 9),
+                        Text(
+                          'cicla',
+                          style: editorialStyle.copyWith(
+                            fontSize: 33,
+                            letterSpacing: -1.8,
+                          ),
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      tooltip: 'Historial de períodos',
-                      onPressed: _openHistory,
-                      icon: const Icon(Icons.history_rounded),
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => RegistrationScreen(
+                                apiClient: widget.apiClient,
+                              ),
+                            ),
+                          ),
+                          child: const Text('Registrarme'),
+                        ),
+                        IconButton(
+                          tooltip: 'Historial de períodos',
+                          onPressed: _openHistory,
+                          icon: const Icon(Icons.history_rounded),
+                        ),
+                      ],
                     ),
                   ],
                 ),
                 const SizedBox(height: 30),
                 const Text(
-                  'TU ESPACIO, TU RITMO',
+                  'CALENDARIO DEMO',
                   style: TextStyle(
                     fontSize: 10,
                     letterSpacing: 2.2,
@@ -212,7 +235,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Un pequeño registro para estar más cerca de vos.',
+                  'Datos de demostración, sin vínculo con tu cuenta.',
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.6,

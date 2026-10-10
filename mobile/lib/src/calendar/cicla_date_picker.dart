@@ -8,11 +8,19 @@ class CiclaDatePicker extends StatefulWidget {
     super.key,
     required this.initialDate,
     required this.firstDate,
+    this.lastDate,
+    this.title = 'ÚLTIMO DÍA',
+    this.showDuration = true,
+    this.allowYearSelection = false,
     this.onConfirm,
   });
 
   final DateTime initialDate;
   final DateTime firstDate;
+  final DateTime? lastDate;
+  final String title;
+  final bool showDuration;
+  final bool allowYearSelection;
   final Future<void> Function(DateTime)? onConfirm;
 
   @override
@@ -25,6 +33,52 @@ class _CiclaDatePickerState extends State<CiclaDatePicker> {
 
   bool _saving = false;
   bool _failed = false;
+  DateTime get _lastDate => widget.lastDate ?? DateTime(9999, 12, 31);
+
+  Future<void> _pickYear() async {
+    final year = await showDialog<int>(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: CiclaColors.background,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        child: SizedBox(
+          width: 320,
+          height: 360,
+          child: Column(
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text('Elegí el año'),
+              ),
+              Expanded(
+                child: YearPicker(
+                  firstDate: widget.firstDate,
+                  lastDate: _lastDate,
+                  selectedDate: _month,
+                  onChanged: (date) => Navigator.of(context).pop(date.year),
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cancelar'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (year == null || !mounted) return;
+    setState(() {
+      _month = DateTime(year, _month.month);
+      final lastMonth = DateTime(_lastDate.year, _lastDate.month);
+      final firstMonth = DateTime(
+        widget.firstDate.year,
+        widget.firstDate.month,
+      );
+      if (_month.isAfter(lastMonth)) _month = lastMonth;
+      if (_month.isBefore(firstMonth)) _month = firstMonth;
+    });
+  }
 
   int get _duration =>
       DateTime.utc(_selected.year, _selected.month, _selected.day)
@@ -64,6 +118,7 @@ class _CiclaDatePickerState extends State<CiclaDatePicker> {
   @override
   Widget build(BuildContext context) {
     final firstMonth = DateTime(widget.firstDate.year, widget.firstDate.month);
+    final lastMonth = DateTime(_lastDate.year, _lastDate.month);
     final offset = _month.weekday - 1;
     final days = DateTime(_month.year, _month.month + 1, 0).day;
     final cells = ((offset + days) / 7).ceil() * 7;
@@ -88,9 +143,9 @@ class _CiclaDatePickerState extends State<CiclaDatePicker> {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Text(
-                      'ÚLTIMO DÍA',
-                      style: TextStyle(
+                    Text(
+                      widget.title,
+                      style: const TextStyle(
                         fontSize: 10,
                         letterSpacing: 2.2,
                         fontWeight: FontWeight.w600,
@@ -134,21 +189,34 @@ class _CiclaDatePickerState extends State<CiclaDatePicker> {
                                   '${name[0].toUpperCase()}${name.substring(1)}',
                                   style: editorialStyle.copyWith(fontSize: 26),
                                 ),
-                                Text(
-                                  '${_month.year}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: CiclaColors.muted,
+                                if (widget.allowYearSelection)
+                                  TextButton(
+                                    onPressed: _saving ? null : _pickYear,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text('${_month.year}'),
+                                        const Icon(
+                                          Icons.expand_more_rounded,
+                                          size: 18,
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else
+                                  Text(
+                                    '${_month.year}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: CiclaColors.muted,
+                                    ),
                                   ),
-                                ),
                               ],
                             ),
                           ),
                           IconButton(
                             tooltip: 'Mes siguiente',
-                            onPressed:
-                                !_saving &&
-                                    (_month.year < 9999 || _month.month < 12)
+                            onPressed: !_saving && _month.isBefore(lastMonth)
                                 ? () => _moveMonth(1)
                                 : null,
                             icon: const Icon(Icons.chevron_right_rounded),
@@ -199,10 +267,13 @@ class _CiclaDatePickerState extends State<CiclaDatePicker> {
                           }
                           final date = DateTime(_month.year, _month.month, day);
                           final inPeriod =
+                              widget.showDuration &&
                               !date.isBefore(widget.firstDate) &&
                               !date.isAfter(_selected);
                           final enabled =
-                              !_saving && !date.isBefore(widget.firstDate);
+                              !_saving &&
+                              !date.isBefore(widget.firstDate) &&
+                              !date.isAfter(_lastDate);
                           final selected = DateUtils.isSameDay(date, _selected);
                           return Semantics(
                             label:
@@ -255,14 +326,16 @@ class _CiclaDatePickerState extends State<CiclaDatePicker> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  'Duración: $_duration ${DateUtils.isSameDay(_selected, widget.firstDate) ? 'día' : 'días'}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: CiclaColors.muted,
+                if (widget.showDuration) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    'Duración: $_duration ${DateUtils.isSameDay(_selected, widget.firstDate) ? 'día' : 'días'}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: CiclaColors.muted,
+                    ),
                   ),
-                ),
+                ],
                 if (_failed) ...[
                   const SizedBox(height: 12),
                   const Text(

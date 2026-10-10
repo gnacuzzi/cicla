@@ -320,6 +320,11 @@ void main() {
     (tester) async {
       final api = _CalendarApi()..loadFails = true;
       await showCalendar(tester, api);
+      await tester.scrollUntilVisible(
+        find.text('No pudimos cargar tus registros.'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('No pudimos cargar tus registros.'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Registrar período'),
