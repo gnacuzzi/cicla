@@ -2,6 +2,28 @@
 
 Backend API for Cicla, built with Java 21, Spring Boot and PostgreSQL.
 
+## Backend modules
+
+`pom.xml` is the parent Maven project. Each layer has its own module, POM and
+source/test directories:
+
+| Module | Responsibility |
+| --- | --- |
+| `model` | Domain records, business exceptions and period date rules; no Spring, JDBC or HTTP dependencies. |
+| `interfaces` | Service, DAO, password hashing and email contracts; depends only on `model`. |
+| `persistence` | JDBC implementations and the existing Flyway migrations. |
+| `services` | Business use cases and transaction boundaries; depends on contracts and domain types. |
+| `webapp` | REST controllers, request/response DTOs, authentication filters, SMTP/password adapters and Spring Boot configuration. |
+
+Packages remain grouped by feature (`auth`, `period`, `symptom`, `health`) inside
+each layer. Services never import persistence implementations or web DTOs.
+Controllers obtain the patient from the authenticated session and pass that
+identity to services; it is not selected from request data.
+
+Only `webapp` produces an executable Spring Boot JAR:
+`webapp/target/cicla-webapp-0.0.1-SNAPSHOT.jar`. Docker and the local launcher
+build all five modules before starting this application.
+
 ## Requirements
 
 - Docker and Docker Compose v2.20 or newer, with Linux containers
@@ -65,7 +87,7 @@ Expected response when the application and database are available:
 
 ## Configuration
 
-Local defaults are defined in `src/main/resources/application.yml` and `docker-compose.yml`.
+Local defaults are defined in `webapp/src/main/resources/application.yml` and `docker-compose.yml`.
 
 The default local database connection is:
 
@@ -117,7 +139,9 @@ From `backend/`, launch with the local script:
 The script loads `.env` automatically without displaying credentials and reports
 missing variables or placeholder values before startup. It rejects spaces in
 Gmail app passwords. `.env` values override matching inherited environment
-variables. Running `./mvnw spring-boot:run` directly does not load `.env`.
+variables. Running Maven directly does not load `.env`. To launch manually from
+`backend/`, first run `./mvnw -DskipTests install`, then
+`./mvnw --projects webapp spring-boot:run`.
 
 The file uses shell assignment syntax. Enter the 16-character app password
 without Google's display spaces, or quote values containing spaces. Credentials
@@ -176,6 +200,8 @@ the duration without creating a new period or changing symptom records.
 
 Database schema changes are managed with Flyway and run automatically when the backend starts.
 The first migration creates a technical `database_status` table used by the health endpoint.
+The unchanged migration files live in `persistence/src/main/resources/db/migration`
+and are available on the application's runtime classpath.
 
 To inspect the applied migrations:
 

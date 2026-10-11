@@ -22,7 +22,7 @@ espera a que `/api/health` confirme aplicacion y base en `UP`, abre el iPhone
 simulado y ejecuta Cicla. Las migraciones Flyway se aplican automaticamente.
 No hace falta instalar Java ni Maven en la computadora para este flujo.
 
-Si ya tenias `./mvnw spring-boot:run` abierto en otra terminal, detenelo con
+Si ya tenias el backend ejecutado con Maven en otra terminal, detenelo con
 Ctrl+C antes de usar el script: ambos necesitan el puerto `8080`.
 La base conserva los registros existentes en el volumen de Docker.
 
@@ -308,6 +308,11 @@ borra la credencial local y vuelve al login. Los registros de la paciente se con
 Si falla la conexión, permite reintentar. Recuperación queda para HU01.4.
 
 ## Checks
+
+El backend es un proyecto Maven con cinco modulos: `model`, `interfaces`,
+`persistence`, `services` y `webapp`. El POM de `backend/` construye todos;
+`webapp` contiene la API y genera el JAR ejecutable. Ver la division y dependencias
+en [backend/README.md](backend/README.md#backend-modules).
 
 Backend:
 
