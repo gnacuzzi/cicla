@@ -30,6 +30,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final Map<String, String> _serverErrors = {};
   bool _saving = false;
   bool _created = false;
+  bool _verificationEmailSent = false;
+  bool _resending = false;
+  String _registeredEmail = '';
+  String? _mailNotice;
   bool _showPassword = false;
   bool _showConfirmation = false;
   String? _error;
@@ -139,7 +143,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _saving = true);
     try {
-      await widget.apiClient.registerPatient(
+      final account = await widget.apiClient.registerPatient(
         firstName: _fields['firstName']!.text,
         lastName: _fields['lastName']!.text,
         email: _fields['email']!.text,
@@ -149,7 +153,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       if (!mounted) return;
       _fields['password']!.clear();
       _fields['confirmation']!.clear();
-      setState(() => _created = true);
+      setState(() {
+        _created = true;
+        _verificationEmailSent = account.verificationEmailSent;
+        _registeredEmail = account.email;
+      });
     } on RegistrationApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -165,6 +173,32 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       }
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _resendVerification() async {
+    if (_resending) return;
+    setState(() {
+      _resending = true;
+      _mailNotice = null;
+    });
+    try {
+      await widget.apiClient.resendVerification(_registeredEmail);
+      if (mounted) {
+        setState(
+          () => _mailNotice = 'Revisá tu correo y spam. Si acabás de pedir un enlace, esperá un minuto antes de volver a intentar.',
+        );
+      }
+    } on CiclaApiException catch (error) {
+      if (mounted) setState(() => _mailNotice = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _mailNotice = 'No pudimos reenviar el correo. Revisá tu conexión e intentá de nuevo.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _resending = false);
     }
   }
 
@@ -258,8 +292,26 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         style: editorialStyle.copyWith(fontSize: 32),
                       ),
                       const SizedBox(height: 16),
+                      Text(
+                        _verificationEmailSent
+                            ? 'Te enviamos un correo a $_registeredEmail. Abrilo y tocá «Verificar email» para confirmar tu cuenta. Revisá también spam.'
+                            : 'Tu cuenta está pendiente de verificación del correo electrónico. El envío de correos todavía no está disponible en esta demo.',
+                      ),
+                      if (_verificationEmailSent) ...[
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: _resending ? null : _resendVerification,
+                          child: Text(
+                            _resending
+                                ? 'Enviando…'
+                                : 'Reenviar correo de verificación',
+                          ),
+                        ),
+                        if (_mailNotice != null) Text(_mailNotice!),
+                      ],
+                      const SizedBox(height: 12),
                       const Text(
-                        'Tu cuenta está pendiente de verificación del correo electrónico. Todavía no se habilitó el acceso a tu espacio personal.',
+                        'El inicio de sesión todavía no está disponible en esta versión.',
                       ),
                       const SizedBox(height: 16),
                       const Text(

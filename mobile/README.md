@@ -188,9 +188,10 @@ preserve the form and allow a retry. If the first request succeeded but its
 response was lost, a retry may report the already registered email.
 
 Success replaces the form with **Tu cuenta fue creada**, stating that the account
-is pending email verification and has no access to a personal space yet. No
-verification email is sent in HU01.1. Verification and login belong to HU01.2
-and HU01.3 from the first-cycle report. **Volver al calendario demo** returns to
+is pending email verification and has no access to a personal space yet. With
+SMTP enabled, HU01.2 sends the verification email and offers resend as described
+below. Login remains for HU01.3 from the first-cycle report.
+**Volver al calendario demo** returns to
 the existing calendar, clearly identified as demonstration data, independently
 of the created account. Do not enter real patient information in this demo.
 
@@ -198,3 +199,12 @@ Registration also displays structured `429` errors without discarding the form.
 Release builds require an HTTPS API URL before sending registration credentials.
 Local debug builds continue to support the HTTP demo. Common-password checks
 are enforced by the backend and appear beside the password field.
+
+
+With SMTP configured, successful registration identifies the destination mailbox
+and offers **Reenviar correo de verificación**. Resend preserves the confirmation
+screen and disables the button while sending; structured rate-limit/send errors
+allow retry. The email opens a backend confirmation page in the browser. This
+version does not automatically log in or display private calendar data after
+verification. Without SMTP, the app explicitly reports that sending is unavailable
+in the local demo. Registration and resend use a 30-second network timeout.

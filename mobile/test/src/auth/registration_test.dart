@@ -202,6 +202,86 @@ void main() {
     expect(find.text(message), findsOneWidget);
   });
 
+  testWidgets(
+    'sent email confirmation shows recipient and resends without duplicates',
+    (tester) async {
+      var resends = 0;
+      final pending = Completer<http.Response>();
+      final api = CiclaApiClient(
+        config: config,
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('resend-verification')) {
+            resends++;
+            expect(jsonDecode(request.body), {'email': 'ana@example.com'});
+            return pending.future;
+          }
+          final account = jsonDecode(response) as Map<String, dynamic>;
+          account['verificationEmailSent'] = true;
+          return http.Response(jsonEncode(account), 201);
+        }),
+      );
+      await showRegistration(tester, api);
+      await fill(tester);
+      await submit(tester);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Te enviamos un correo a ana@example.com'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('register-password')), findsNothing);
+      await tester.tap(find.text('Reenviar correo de verificación'));
+      await tester.pump();
+      expect(find.text('Enviando…'), findsOneWidget);
+      final button = tester.widget<TextButton>(
+        find.ancestor(
+          of: find.text('Enviando…'),
+          matching: find.byType(TextButton),
+        ),
+      );
+      expect(button.onPressed, isNull);
+      expect(resends, 1);
+      pending.complete(http.Response('{}', 202));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Revisá tu correo y spam'), findsOneWidget);
+    },
+  );
+
+  testWidgets('resend errors allow another attempt and preserve confirmation', (
+    tester,
+  ) async {
+    var resends = 0;
+    final api = CiclaApiClient(
+      config: config,
+      httpClient: MockClient((request) async {
+        if (request.url.path.endsWith('resend-verification')) {
+          resends++;
+          if (resends == 1) {
+            return http.Response(
+              jsonEncode({'message': 'Esperá unos minutos.'}),
+              429,
+            );
+          }
+          return http.Response('{}', 202);
+        }
+        final account = jsonDecode(response) as Map<String, dynamic>;
+        account['verificationEmailSent'] = true;
+        return http.Response(jsonEncode(account), 201);
+      }),
+    );
+    await showRegistration(tester, api);
+    await fill(tester);
+    await submit(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reenviar correo de verificación'));
+    await tester.pumpAndSettle();
+    expect(find.text('Esperá unos minutos.'), findsOneWidget);
+    expect(find.text('Tu cuenta fue creada'), findsOneWidget);
+    await tester.tap(find.text('Reenviar correo de verificación'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Revisá tu correo y spam'), findsOneWidget);
+    expect(resends, 2);
+  });
+
   testWidgets('missing fields stop submission and show errors', (tester) async {
     var calls = 0;
     final api = CiclaApiClient(

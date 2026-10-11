@@ -17,11 +17,14 @@ public class RegistrationService {
     private final PatientAccountRepository repository;
     private final PasswordEncoder encoder;
     private final Clock clock;
+    private final VerificationService verification;
 
-    public RegistrationService(PatientAccountRepository repository, PasswordEncoder encoder, Clock clock) {
+    public RegistrationService(PatientAccountRepository repository, PasswordEncoder encoder, Clock clock,
+                               VerificationService verification) {
         this.repository = repository;
         this.encoder = encoder;
         this.clock = clock;
+        this.verification = verification;
     }
 
     @Transactional
@@ -69,8 +72,9 @@ public class RegistrationService {
 
         String hash = encoder.encode(password);
         long id = repository.create(firstName, lastName, request.birthDate(), email, hash);
+        boolean emailSent = verification.sendInitial(id, firstName, email);
         return new PatientAccountResponse(id, firstName, lastName, email, request.birthDate(),
-                "PENDING_VERIFICATION");
+                "PENDING_VERIFICATION", emailSent);
     }
 
     private String clean(String value) { return value == null ? "" : value.strip(); }

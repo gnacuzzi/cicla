@@ -20,8 +20,11 @@ public class RegistrationController {
 
     @ExceptionHandler(RegistrationException.class)
     public ResponseEntity<RegistrationError> handleRegistrationError(RegistrationException exception) {
-        HttpStatus status = exception.code().equals("EMAIL_ALREADY_EXISTS")
-                ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST;
+        HttpStatus status = switch (exception.code()) {
+            case "EMAIL_ALREADY_EXISTS" -> HttpStatus.CONFLICT;
+            case "MAIL_SEND_FAILED", "MAIL_NOT_CONFIGURED" -> HttpStatus.SERVICE_UNAVAILABLE;
+            default -> HttpStatus.BAD_REQUEST;
+        };
         return ResponseEntity.status(status).body(new RegistrationError(exception.code(),
                 exception.getMessage(), exception.fieldErrors()));
     }

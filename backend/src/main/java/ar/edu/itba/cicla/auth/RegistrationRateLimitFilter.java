@@ -42,7 +42,9 @@ public class RegistrationRateLimitFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         return !"POST".equals(request.getMethod())
-                || !"/api/auth/register".equals(request.getServletPath());
+                || !("/api/auth/register".equals(request.getServletPath())
+                || "/api/auth/resend-verification".equals(request.getServletPath())
+                || "/verify-email/resend".equals(request.getServletPath()));
     }
 
     @Override

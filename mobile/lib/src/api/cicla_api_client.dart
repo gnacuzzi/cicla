@@ -36,10 +36,11 @@ class CiclaApiClient {
             'password': password,
           }),
         )
-        .timeout(const Duration(seconds: 10));
+        .timeout(const Duration(seconds: 30));
     if (response.statusCode == 400 ||
         response.statusCode == 409 ||
-        response.statusCode == 429) {
+        response.statusCode == 429 ||
+        response.statusCode == 503) {
       final error = jsonDecode(response.body) as Map<String, dynamic>;
       throw RegistrationApiException(
         error['message'] as String,
@@ -54,6 +55,27 @@ class CiclaApiClient {
     }
     return PatientAccount.fromJson(
       jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<void> resendVerification(String email) async {
+    if (kReleaseMode && config.registerUri.scheme != 'https') {
+      throw const CiclaApiException('El envío necesita una conexión segura.');
+    }
+    final response = await _httpClient
+        .post(
+          config.registerUri.replace(path: '/api/auth/resend-verification'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({'email': email.trim().toLowerCase()}),
+        )
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode == 202) return;
+    if (response.statusCode == 429 || response.statusCode == 503) {
+      final error = jsonDecode(response.body) as Map<String, dynamic>;
+      throw CiclaApiException(error['message'] as String);
+    }
+    throw const CiclaApiException(
+      'No pudimos reenviar el correo. Intentá de nuevo.',
     );
   }
 
@@ -275,6 +297,7 @@ class PatientAccount {
     required this.email,
     required this.birthDate,
     required this.status,
+    this.verificationEmailSent = false,
   });
 
   final int id;
@@ -283,6 +306,7 @@ class PatientAccount {
   final String email;
   final String birthDate;
   final String status;
+  final bool verificationEmailSent;
 
   factory PatientAccount.fromJson(Map<String, dynamic> json) => PatientAccount(
     id: json['id'] as int,
@@ -291,5 +315,6 @@ class PatientAccount {
     email: json['email'] as String,
     birthDate: json['birthDate'] as String,
     status: json['status'] as String,
+    verificationEmailSent: json['verificationEmailSent'] as bool? ?? false,
   );
 }

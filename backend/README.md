@@ -11,9 +11,14 @@ Backend API for Cicla, built with Java 21, Spring Boot and PostgreSQL.
 
 ```bash
 cd backend
-docker compose up -d
-./mvnw spring-boot:run
+./scripts/run_local.sh
 ```
+
+The script starts local PostgreSQL with Docker Compose, loads `.env` if present,
+validates required SMTP/TLS variables for the active profiles and runs Maven.
+Docker must be running and Java 21 installed. Without `.env`, environment
+variables and the local defaults are used. The script works from any directory;
+the path above assumes the current directory is `backend/`.
 
 Check the technical health endpoint:
 
@@ -56,6 +61,47 @@ deployment secrets for non-local values.
 cd backend
 ./mvnw test
 ```
+
+## Outgoing email configuration (HU01.2)
+
+The optional `smtp` profile configures Spring's `JavaMailSender` for Gmail SMTP
+on port 587. STARTTLS is mandatory, server certificate identity is checked, and
+connection/read/write timeouts are five seconds. Mail debug logging is disabled.
+The default local demo and tests do not need a mailbox or SMTP credentials.
+
+For development, create a dedicated Gmail account for Cicla. Enable two-step
+verification and generate an app password named `Cicla backend` at
+[Google App Passwords](https://myaccount.google.com/apppasswords). Use the app
+password, not the normal Google account password. Some organization accounts or
+Advanced Protection settings do not offer app passwords; see
+[Google's requirements](https://support.google.com/mail/answer/185833).
+
+Copy `backend/.env.example` to `backend/.env` and fill `MAIL_USERNAME`,
+`MAIL_PASSWORD` and `MAIL_FROM` locally. For Gmail, use the same mailbox as username
+and sender. Set `SPRING_PROFILES_ACTIVE=smtp` (or `tls,smtp` if also using the
+direct TLS profile). Never commit the `.env` file or share the app password.
+From `backend/`, launch with the local script:
+
+```bash
+./scripts/run_local.sh
+```
+
+The script loads `.env` automatically without displaying credentials and reports
+missing variables or placeholder values before startup. It rejects spaces in
+Gmail app passwords. `.env` values override matching inherited environment
+variables. Running `./mvnw spring-boot:run` directly does not load `.env`.
+
+The file uses shell assignment syntax. Enter the 16-character app password
+without Google's display spaces, or quote values containing spaces. Credentials
+stay on the backend; Flutter never receives them. For a deployment, provide
+these variables through the platform's secrets manager instead of a file.
+
+`MAIL_HOST` and `MAIL_PORT` can be changed for another authenticated STARTTLS SMTP
+provider. `MAIL_FROM` defaults to `MAIL_USERNAME` if omitted. The SMTP profile
+requires credentials; it does not send a test email or contact SMTP on startup.
+The profile enables the registration verification email described below.
+Gmail is intended here for project testing; production mail
+delivery and sender-domain configuration need a separate deployment decision.
 
 ## Periods API
 
@@ -138,7 +184,11 @@ curl -X POST http://localhost:8080/api/auth/register \
 ```
 
 Returns `201` with `id`, `firstName`, `lastName`, `email`, `birthDate`, and
-`status: "PENDING_VERIFICATION"`. No session or access token is issued.
+`status: "PENDING_VERIFICATION"` and `verificationEmailSent`. No session or
+access token is issued. With `smtp` active, the server sends a verification email
+before returning success. Without SMTP, the local demo can still create pending
+accounts, but returns `verificationEmailSent: false` and the app does not claim
+that a message was sent.
 Names are trimmed (1–100 characters); email is trimmed and lowercased (up to
 254 characters, with a conventional dotted domain). Birth date must be a real
 ISO date on or before today in Buenos Aires; no minimum age is required. Passwords
@@ -190,8 +240,9 @@ flow. Never send passwords to a third-party checking service in plain text.
 Migration V5 preserves the demo patient and existing periods/symptoms, generates
 new IDs above all existing patient IDs, adds birth dates and a separate
 `patient_accounts` table. `email_verified_at` remains null for new accounts.
-Email verification (HU01.2), login (HU01.3), recovery (HU01.4) and logout (HU01.5)
-are separate future increments of RF01 from the first-cycle report. This
+Email verification (HU01.2) is described below. Login (HU01.3), recovery
+(HU01.4) and logout (HU01.5) remain separate future increments of RF01 from the
+first-cycle report. This
 increment does not complete RF01 or RNF01/RNF02: the existing period/symptom
 endpoints remain a local demo for patient 1 and must not be used for real
 patient data or exposed as the registered patient's personal space.
@@ -204,3 +255,54 @@ if auto-detection fails, run:
 ```bash
 DOCKER_HOST="unix://$HOME/.docker/run/docker.sock" ./mvnw test
 ```
+
+
+## Email verification (HU01.2)
+
+With `SPRING_PROFILES_ACTIVE=smtp`, each successful registration sends a Cicla
+HTML email with a text alternative and a **Verificar email** button. The palette
+and typography match the app. The sender is configured via `MAIL_FROM`.
+
+Set `VERIFICATION_BASE_URL` to the backend's public origin, for example
+`https://api.cicla.example`. It must be HTTPS; HTTP is only permitted on loopback
+for the local demo. URLs are never built from request Host/forwarded headers.
+The default `http://127.0.0.1:8080` works when the email is opened on the computer
+running the backend. It will not work from a separate phone. SMTP encryption
+protects delivery to the mail provider; the verification site's HTTPS is configured
+separately. Reverse proxies must avoid logging token query strings or form bodies.
+
+Migration V6 adds a verification row per account. Each token contains 32 bytes
+from `SecureRandom`, is URL-safe, expires in 24 hours, and is stored only as a
+SHA-256 digest. Opening `GET /verify-email?token=...` displays a styled confirmation
+page without consuming the token, so automatic email link scanners do not verify
+accounts. Pressing the page's button sends `POST /verify-email` as a form and
+atomically marks the token used and sets `patient_accounts.email_verified_at`.
+Concurrent confirmations consume it once. Results include verified, already used,
+expired (`410` on POST), and invalid (`400` on POST). Pages have no external assets,
+use `no-store`, `no-referrer` and a restrictive CSP. No session is issued and no
+clinical data is displayed or unlocked.
+
+`POST /api/auth/resend-verification` accepts `{"email":"ana@example.com"}` and
+returns `202` with the same message whether the account is unknown, verified,
+cooling down or pending. Pending accounts may receive a new link after a
+60-second cooldown; new links invalidate old links. The registration confirmation
+screen offers resend when the initial mail was sent. Expired/invalid web pages
+also offer an email form (`POST /verify-email/resend`). These routes share the
+existing IP/global registration rate limits. Unknown accounts are not emailed.
+Response bodies are generic, but synchronous SMTP work can still expose timing
+differences; stronger enumeration defenses and distributed limits remain production
+work.
+
+SMTP failures return a controlled `503` with `MAIL_SEND_FAILED`, with no raw
+provider details. Initial sends run within the creation transaction: a send failure
+rolls back patient, account and token, so the form can retry. A failed resend rolls
+back the token replacement, preserving the previous valid link. SMTP and PostgreSQL
+cannot commit atomically: a successful send followed by a DB commit failure can
+leave an unusable email. Durable queued delivery/outbox handling is future work.
+Flutter allows 30 seconds for registration/resend to accommodate bounded SMTP
+operations. In the demo without SMTP, resend returns `503 MAIL_NOT_CONFIGURED`.
+
+The verification integration tests use real PostgreSQL and a mocked mail transport;
+they cover token hashing, expiry, one-time and concurrent use, GET safety, resend
+cooldown/replacement (including concurrent resends) and full rollback on mail failures. Mailer tests check MIME
+HTML/text alternatives, escaping and sanitized errors.

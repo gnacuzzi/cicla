@@ -27,7 +27,7 @@ class RegistrationControllerTest {
         repository = mock(PatientAccountRepository.class);
         when(repository.create(anyString(), anyString(), any(), anyString(), anyString())).thenReturn(2L);
         var service = new RegistrationService(repository, encoder,
-                Clock.fixed(Instant.parse("2026-10-10T12:00:00Z"), ZoneOffset.UTC));
+                Clock.fixed(Instant.parse("2026-10-10T12:00:00Z"), ZoneOffset.UTC), mock(VerificationService.class));
         mvc = MockMvcBuilders.standaloneSetup(new RegistrationController(service)).build();
     }
 
