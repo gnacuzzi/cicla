@@ -19,6 +19,31 @@ Para desarrollo local se pueden usar esos valores tal cual. Si en otro entorno s
 credenciales reales, deben configurarse como variables de entorno locales o secrets del entorno,
 no commitearse al repositorio.
 
+## Levantar todo con un comando
+
+Desde la raíz del repositorio:
+
+```bash
+./run.sh
+```
+
+En macOS abre Docker Desktop si hace falta, prepara las dependencias de Flutter,
+levanta PostgreSQL y el backend, espera a que la API esté lista y abre Cicla en
+un iPhone simulado. Requiere Java 21, Docker, Flutter, Python 3 y Xcode con un
+simulador de iPhone instalado. El backend carga `backend/.env`, incluyendo SMTP
+si está configurado. Sin SMTP no se envían correos de verificación.
+
+Para usar Chrome: `./run.sh chrome`. Para un emulador Android ya iniciado:
+`./run.sh android`. También acepta un ID de dispositivo y opciones adicionales
+de `flutter run`; consultá `./run.sh --help`. En otros sistemas usa Chrome por defecto.
+
+Con `Ctrl+C` o al salir de Flutter, detiene el backend que inició. Si el backend
+ya estaba disponible, lo reutiliza y lo deja encendido. PostgreSQL queda activo
+y conserva los datos; para detenerlo, ejecutar `docker compose -f backend/docker-compose.yml stop`.
+El log del backend se guarda en un archivo temporal cuya ruta muestra el script.
+Si el backend usa otro puerto o HTTPS, configurar `BACKEND_HEALTH_URL` y `API_BASE_URL`
+con las URLs correspondientes; la comprobación de salud requiere un certificado confiable.
+
 ## Levantar PostgreSQL
 
 ```bash
