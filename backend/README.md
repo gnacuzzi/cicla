@@ -244,7 +244,7 @@ new IDs above all existing patient IDs, adds birth dates and a separate
 `patient_accounts` table. `email_verified_at` remains null for new accounts.
 Email verification (HU01.2) is described below. Login (HU01.3) protects clinical
 endpoints and isolates each patient's data, following RNF01/RNF02. Recovery
-(HU01.4) and logout (HU01.5) remain separate increments of RF01. Existing demo
+(HU01.4) remains a separate increment of RF01; logout (HU01.5) revokes the current session. Existing demo
 records are preserved in PostgreSQL but have no public application access.
 
 The registration PostgreSQL integration tests use Testcontainers and require
@@ -365,9 +365,18 @@ per 15 minutes and 100 globally per minute, including rejected credentials.
 Configure `cicla.login.per-ip-limit` and `cicla.login.global-limit`; `429 RATE_LIMITED`
 includes `Retry-After`. Limits run after CORS so Flutter web can read their errors.
 Distributed deployments still require gateway limits/trusted client IP handling.
-Logout/revocation and password recovery remain HU01.5/HU01.4. Closing the app does
+Password recovery remains HU01.4. Closing the app does
 not revoke the server credential, which remains valid until expiry. Expired rows
 are retained; operational pruning can remove rows whose `expires_at` is in the past.
+
+### Logout (HU01.5)
+
+`POST /api/auth/logout` requires `Authorization: Bearer <accessToken>` and returns
+`204 No Content` with `Cache-Control: no-store`. It deletes only the current token
+hash from `patient_sessions`; other sessions, patient data, periods and symptoms
+remain intact. Subsequent requests using that credential return `401 SESSION_EXPIRED`.
+Missing, expired or already revoked credentials also return `401`. Flutter clears
+its credential and authenticated routes after success; a connection error allows retry.
 
 Testcontainers login tests cover migration over V6 data, normalized login,
 unaltered password whitespace, generic credential failures, pending accounts,

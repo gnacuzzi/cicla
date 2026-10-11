@@ -244,9 +244,14 @@ while open and on returning from the background. Ordinary network failures do no
 end an active session. Flutter web is a development target and keeps its credential
 only in memory; page reload asks for login again. Release API calls require HTTPS.
 
-There is no logout button or recovery flow yet (HU01.5/HU01.4). To test another
-account on a development simulator, clear the app's secure storage or reset the
-simulator; do not assume reinstalling always clears iOS Keychain.
+### Profile and logout (HU01.5)
+
+The profile icon at the top right of the calendar opens **Perfil**. **Cerrar sesión**
+appears only there. It calls `POST /api/auth/logout` to revoke the current server
+credential, clears secure storage and personal routes, then returns to login.
+Other sessions and saved patient records remain intact. While submitting, actions
+are disabled; connection failures preserve the session and allow retrying.
+Password recovery remains HU01.4.
 
 Widget/client tests cover validation, password visibility, normalized requests,
 single submission, server/network errors, resend, login-to-empty-calendar,

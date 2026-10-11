@@ -33,6 +33,10 @@ public class SessionRepository {
                 hash, id, Timestamp.from(now), Timestamp.from(expiresAt));
     }
 
+    public void revoke(String hash) {
+        jdbc.update("DELETE FROM patient_sessions WHERE token_hash = ?", hash);
+    }
+
     public Optional<PatientIdentity> findSession(String hash, Instant now) {
         return jdbc.query("""
             SELECT p.id, p.first_name, p.last_name, p.birth_date, a.email, s.expires_at

@@ -60,6 +60,20 @@ class CiclaApiClient {
     );
   }
 
+  Future<void> logout() async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.post(
+        config.registerUri.replace(path: '/api/auth/logout'),
+        headers: headers,
+      ),
+    );
+    if (response.statusCode != 204) {
+      throw const CiclaApiException(
+        'No pudimos cerrar sesión. Intentá de nuevo.',
+      );
+    }
+  }
+
   Future<AuthSession> getCurrentSession() async {
     final token = _accessToken;
     final response = await _personalRequest(

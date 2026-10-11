@@ -83,6 +83,22 @@ class LoginIntegrationTest {
             .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
     }
 
+    @Test void logoutRevokesOnlyCurrentSessionAndPreservesPatientData() throws Exception {
+        long id = account("ana@example.com", true);
+        String current = bearer("ana@example.com"), other = bearer("ana@example.com");
+        mvc.perform(post("/api/periods").header("Authorization", current).contentType("application/json")
+            .content("{\"startDate\":\"2026-10-01\"}")).andExpect(status().isCreated());
+        mvc.perform(post("/api/auth/logout")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/logout").header("Authorization", current))
+            .andExpect(status().isNoContent()).andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get("/api/auth/me").header("Authorization", current)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/periods").header("Authorization", current)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/logout").header("Authorization", current)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/auth/me").header("Authorization", other)).andExpect(status().isOk());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM patient_sessions WHERE patient_id = ?", Integer.class, id));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM menstrual_periods WHERE patient_id = ?", Integer.class, id));
+    }
+
     @Test void unknownEmailAndWrongPasswordShareResponseAndPendingOnlyRevealedAfterCorrectPassword() throws Exception {
         account("pending@example.com", false);
         String expected = null;

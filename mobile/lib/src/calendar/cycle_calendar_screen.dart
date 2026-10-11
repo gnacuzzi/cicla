@@ -18,11 +18,13 @@ class CycleCalendarScreen extends StatefulWidget {
     required this.config,
     required this.apiClient,
     this.today,
+    this.onOpenProfile,
   });
 
   final AppConfig config;
   final CiclaApiClient apiClient;
   final DateTime? today;
+  final VoidCallback? onOpenProfile;
 
   @override
   State<CycleCalendarScreen> createState() => _CycleCalendarScreenState();
@@ -236,6 +238,12 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                           onPressed: _openHistory,
                           icon: const Icon(Icons.history_rounded),
                         ),
+                        if (widget.onOpenProfile != null)
+                          IconButton(
+                            tooltip: 'Perfil',
+                            onPressed: widget.onOpenProfile,
+                            icon: const Icon(Icons.person_outline_rounded),
+                          ),
                       ],
                     ),
                   ],

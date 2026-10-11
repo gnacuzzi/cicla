@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'src/api/cicla_api_client.dart';
 import 'src/auth/login_screen.dart';
+import 'src/auth/profile_screen.dart';
 import 'src/auth/session_store.dart';
 import 'src/config/app_config.dart';
 import 'src/calendar/cycle_calendar_screen.dart';
@@ -153,7 +154,24 @@ class _CiclaAppState extends State<CiclaApp> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _expire() async {
+  Future<void> _signedOut() async {
+    try {
+      await _api.logout();
+    } on SessionExpiredException {
+      return;
+    }
+    await _expire(notice: 'Cerraste sesión.');
+  }
+
+  void _openProfile() {
+    _navigator.currentState?.push<void>(
+      MaterialPageRoute(builder: (_) => ProfileScreen(onSignOut: _signedOut)),
+    );
+  }
+
+  Future<void> _expire({
+    String notice = 'Tu sesión venció. Volvé a iniciar sesión.',
+  }) async {
     if (!mounted) return;
     _expiry?.cancel();
     _api.setAccessToken(null);
@@ -161,7 +179,7 @@ class _CiclaAppState extends State<CiclaApp> with WidgetsBindingObserver {
       _session = null;
       _restoring = false;
       _restoreError = null;
-      _notice = 'Tu sesión venció. Volvé a iniciar sesión.';
+      _notice = notice;
       _navigator = GlobalKey<NavigatorState>();
     });
     // Even if secure storage is unavailable, expired data never remains visible.
@@ -208,6 +226,10 @@ class _CiclaAppState extends State<CiclaApp> with WidgetsBindingObserver {
           )
         : _session == null
         ? LoginScreen(apiClient: _api, onSignedIn: _signedIn, notice: _notice)
-        : CycleCalendarScreen(config: widget.config, apiClient: _api),
+        : CycleCalendarScreen(
+            config: widget.config,
+            apiClient: _api,
+            onOpenProfile: _openProfile,
+          ),
   );
 }

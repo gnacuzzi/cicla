@@ -18,6 +18,12 @@ public class LoginController {
     @GetMapping("/me")
     public PatientIdentity me(Authentication authentication) { return (PatientIdentity) authentication.getPrincipal(); }
 
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@RequestHeader("Authorization") String authorization) {
+        service.logout(authorization.substring(7));
+        return ResponseEntity.noContent().build();
+    }
+
     @ExceptionHandler(RegistrationException.class)
     public ResponseEntity<RegistrationController.RegistrationError> error(RegistrationException exception) {
         int status = switch (exception.code()) {

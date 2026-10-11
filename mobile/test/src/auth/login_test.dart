@@ -353,6 +353,105 @@ void main() {
   );
 
   testWidgets(
+    'profile logout revokes session, clears storage and removes authenticated navigation',
+    (tester) async {
+      final store = MemorySessionStore();
+      final expires = DateTime.now().add(const Duration(days: 30));
+      await store.write(StoredSession(token, expires));
+      var logoutCalls = 0;
+      final pending = Completer<http.Response>();
+      final client = api((request) async {
+        expect(request.headers['Authorization'], 'Bearer $token');
+        if (request.url.path.endsWith('/me')) {
+          return http.Response(me(expires), 200);
+        }
+        if (request.url.path.endsWith('/logout')) {
+          expect(request.method, 'POST');
+          logoutCalls++;
+          return pending.future;
+        }
+        return http.Response('[]', 200);
+      });
+      await tester.pumpWidget(
+        CiclaApp(config: config, apiClient: client, sessionStore: store),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Cerrar sesión'), findsNothing);
+      await tester.tap(find.byTooltip('Perfil'));
+      await tester.pumpAndSettle();
+      expect(find.text('Perfil'), findsOneWidget);
+      await tester.tap(find.text('Cerrar sesión'));
+      await tester.pump();
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Cerrando sesión…'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.text('Cerrando sesión…'));
+      expect(logoutCalls, 1);
+      pending.complete(http.Response('', 204));
+      await tester.pumpAndSettle();
+      expect(await store.read(), isNull);
+      expect(find.text('Cerraste sesión.'), findsOneWidget);
+      expect(find.text('Registrarme'), findsOneWidget);
+      expect(find.text('MI CALENDARIO'), findsNothing);
+      expect(find.text('Perfil'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        CiclaApp(config: config, apiClient: client, sessionStore: store),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Registrarme'), findsOneWidget);
+      expect(logoutCalls, 1);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'offline logout keeps profile and credential, then retries successfully',
+    (tester) async {
+      final store = MemorySessionStore();
+      final expires = DateTime.now().add(const Duration(days: 30));
+      await store.write(StoredSession(token, expires));
+      var fail = true;
+      final client = api((request) async {
+        if (request.url.path.endsWith('/me')) {
+          return http.Response(me(expires), 200);
+        }
+        if (request.url.path.endsWith('/logout')) {
+          if (fail) throw http.ClientException('Offline');
+          return http.Response('', 204);
+        }
+        return http.Response('[]', 200);
+      });
+      await tester.pumpWidget(
+        CiclaApp(config: config, apiClient: client, sessionStore: store),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Perfil'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cerrar sesión'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'No pudimos cerrar sesión. Revisá tu conexión e intentá de nuevo.',
+        ),
+        findsOneWidget,
+      );
+      expect((await store.read())!.token, token);
+      fail = false;
+      await tester.tap(find.text('Cerrar sesión'));
+      await tester.pumpAndSettle();
+      expect(await store.read(), isNull);
+      expect(find.text('Registrarme'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'restoration waits for server and offline retry preserves saved credential',
     (tester) async {
       final store = MemorySessionStore();

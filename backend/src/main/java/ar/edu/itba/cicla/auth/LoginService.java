@@ -73,6 +73,11 @@ public class LoginService {
         return repository.findSession(hash(token), clock.instant());
     }
 
+    @Transactional
+    public void logout(String token) {
+        repository.revoke(hash(token));
+    }
+
     static String hash(String token) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8))); }
         catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
