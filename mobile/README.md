@@ -4,10 +4,24 @@ Flutter application for Cicla.
 
 ## Requirements
 
-- Flutter 3.47.6 or compatible
+- Flutter 3.47.7 (pinned in the repository's `.flutter-version`)
 - Backend running locally on port `8080`
 
 ## Run locally
+
+To start PostgreSQL, the backend and the iPhone simulator together, from this directory:
+
+```bash
+python3 ../scripts/dev.py ios
+```
+
+On Linux (or macOS for Android): `python3 ../scripts/dev.py android`.
+On Windows: `py -3 ../scripts/dev.py android`.
+Create an Android virtual device in Android Studio once; the launcher reuses a running
+emulator or starts the sole configured AVD. Select among multiple AVDs with
+`--emulator NAME`, or among running instances with `--device ID`. The launcher checks
+the Flutter version and installs dependencies from `pubspec.lock` before starting.
+See the root README for prerequisites, Xcode setup, ports and stopping the services.
 
 Example local values are provided in `.env.example`.
 
@@ -18,12 +32,10 @@ flutter pub get
 flutter run --dart-define=API_BASE_URL=http://127.0.0.1:8080
 ```
 
-The `http` client is used by the Flutter app on mobile and also when running it in Chrome.
-Chrome is only a convenient development target; it does not mean the app is a website.
+The Flutter app uses the `http` client to communicate with the backend.
 
 Use the backend URL that matches the target where the app is running:
 
-- Chrome on the same computer: `http://127.0.0.1:8080`
 - iOS Simulator: `http://127.0.0.1:8080`
 - Android emulator: `http://10.0.2.2:8080`
 - Physical phone: use the computer IP in the same Wi-Fi network, for example `http://192.168.x.x:8080`
@@ -43,7 +55,7 @@ to one. Start PostgreSQL and the backend first using the commands below.
 
 Xcode 27 uses **Device Hub** instead of `Simulator.app`, so `open -a Simulator` fails
 on that version. The script locates Device Hub in the selected Xcode installation and
-also supports the older Simulator app. Flutter 3.47.6 supports Device Hub.
+also supports the older Simulator app. The pinned Flutter version supports Device Hub.
 
 To choose a specific simulator or backend:
 
@@ -70,21 +82,12 @@ For Android emulator:
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080
 ```
 
-For Chrome:
-
-```bash
-flutter run -d chrome --dart-define=API_BASE_URL=http://127.0.0.1:8080
-```
-
 The backend must be running before starting the app:
 
 ```bash
 cd ../backend
 ./scripts/run_local.sh
 ```
-
-The backend allows local CORS requests from `localhost` and `127.0.0.1` so the Flutter
-app can call the API when running in Chrome.
 
 The app opens at **Iniciar sesión**, or restores a saved mobile session after server
 validation. After verified login, navigate calendar months with the arrows or a horizontal

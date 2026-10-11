@@ -8,7 +8,8 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
-for tool in flutter python3 xcrun; do
+flutter_bin="${FLUTTER_BIN:-flutter}"
+for tool in "$flutter_bin" python3 xcrun; do
   if ! command -v "$tool" >/dev/null; then
     echo "Falta instalar $tool." >&2
     exit 1
@@ -16,8 +17,21 @@ for tool in flutter python3 xcrun; do
 done
 
 # Xcode 27 moved the simulator UI to Device Hub; older Xcode uses Simulator.
-developer_dir="$(xcode-select -p)"
+developer_dir="${DEVELOPER_DIR:-$(xcode-select -p)}"
+if [[ ! -x "$developer_dir/usr/bin/simctl" ]]; then
+  echo "Xcode no está seleccionado. Abrilo y completá la instalación inicial." >&2
+  echo "Luego: sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer" >&2
+  echo "      sudo xcodebuild -runFirstLaunch" >&2
+  exit 1
+fi
+if ! xcrun xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
+  echo "Completá la instalación inicial de Xcode: sudo xcodebuild -runFirstLaunch" >&2
+  exit 1
+fi
 simulator_app="$(dirname "$developer_dir")/Applications/DeviceHub.app"
+if [[ ! -d "$simulator_app" ]]; then
+  simulator_app="$developer_dir/Applications/DeviceHub.app"
+fi
 if [[ ! -d "$simulator_app" ]]; then
   simulator_app="$developer_dir/Applications/Simulator.app"
 fi
@@ -43,10 +57,15 @@ if not devices:
 print(devices[0]["udid"])
 ')"
 
+if [[ "${1:-}" == "--check" ]]; then
+  echo "Xcode y simulador de iOS disponibles: $simulator_id"
+  exit 0
+fi
+
 xcrun simctl bootstatus "$simulator_id" -b
 open "$simulator_app" --args -CurrentDeviceUDID "$simulator_id"
 
 api_base_url="${API_BASE_URL:-http://127.0.0.1:8080}"
 echo "Ejecutando Cicla en el iPhone simulado $simulator_id"
 echo "Backend: $api_base_url (debe estar iniciado junto con PostgreSQL)."
-exec flutter run -d "$simulator_id" --dart-define="API_BASE_URL=$api_base_url" "$@"
+exec "$flutter_bin" run -d "$simulator_id" --dart-define="API_BASE_URL=$api_base_url" "$@"

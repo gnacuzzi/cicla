@@ -8,41 +8,176 @@ Proyecto final Cicla.
 - Backend Java/Spring Boot en `backend/`.
 - Aplicacion mobile Flutter en `mobile/`.
 
+## Arranque automatico (recomendado)
+
+Desde la raiz del repositorio, en macOS:
+
+```bash
+bash scripts/dev.sh ios
+```
+
+Un solo comando comprueba el entorno, instala las dependencias Flutter usando
+`pubspec.lock`, construye el backend Java dentro de Docker, inicia PostgreSQL,
+espera a que `/api/health` confirme aplicacion y base en `UP`, abre el iPhone
+simulado y ejecuta Cicla. Las migraciones Flyway se aplican automaticamente.
+No hace falta instalar Java ni Maven en la computadora para este flujo.
+
+Si ya tenias `./mvnw spring-boot:run` abierto en otra terminal, detenelo con
+Ctrl+C antes de usar el script: ambos necesitan el puerto `8080`.
+La base conserva los registros existentes en el volumen de Docker.
+
+### Requisitos en una computadora nueva
+
+- Git y Python 3.9 o posterior (el script usa solamente la biblioteca estandar).
+- Docker con Compose v2.20 o posterior y el motor iniciado. En Windows, usar
+  contenedores Linux; Docker Desktop con WSL2 es una opcion.
+- Flutter **3.47.7**, fijado en `.flutter-version`, agregado al `PATH`.
+  Descargar ese SDK desde el [archivo oficial de Flutter](https://docs.flutter.dev/install/archive).
+  Si hay varios SDK, indicar el ejecutable con `FLUTTER_BIN`.
+- Acceso a internet para descargar SDK, imagenes y dependencias la primera vez.
+- Para iOS: macOS, Xcode compatible con el sistema y un runtime de simulador iOS.
+  Para Android: Android Studio/SDK, licencias aceptadas y un dispositivo virtual
+  creado en Device Manager. El script puede iniciarlo automaticamente.
+
+Despues de clonar el repositorio y cumplir los requisitos, ejecutar el comando
+del destino elegido. El script usa rutas relativas a su propia ubicacion;
+no contiene rutas de una computadora ni identificadores de simulador fijos.
+
+| Sistema | Destino | Comando desde la raiz |
+| --- | --- | --- |
+| macOS | iPhone simulado | `bash scripts/dev.sh ios` |
+| macOS / Linux | Emulador Android | `python3 scripts/dev.py android` |
+| Windows (PowerShell) | Emulador Android | `py -3 scripts/dev.py android` |
+| macOS / Linux | Solo API y PostgreSQL | `python3 scripts/dev.py backend` |
+| Windows (PowerShell) | Solo API y PostgreSQL | `py -3 scripts/dev.py backend` |
+
+iOS solo se puede compilar y ejecutar en macOS con Xcode; el flujo reproducible
+en Windows/Linux usa un emulador Android. No se necesita un celular fisico.
+Sin indicar destino, el script elige iOS en macOS y Android en Windows/Linux.
+
+### Preparar Xcode una sola vez
+
+Abrir Xcode desde Aplicaciones, aceptar la licencia e instalar los componentes
+iniciales. Luego ejecutar, uno por uno:
+
+```bash
+sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
+sudo xcodebuild -runFirstLaunch
+xcodebuild -downloadPlatform iOS
+flutter doctor -v
+```
+
+Si Xcode esta instalado en otra ruta, usar esa ruta en `xcode-select`.
+Tambien se puede descargar el runtime desde Xcode > Settings > Components
+(Platforms en versiones anteriores). El script admite Simulator y Device Hub.
+Referencia: [configuracion oficial de Flutter para iOS](https://docs.flutter.dev/platform-integration/ios/setup).
+
+### Preparar Android una sola vez (Windows, Linux o macOS)
+
+1. Instalar Android Studio y completar su asistente de instalacion del SDK.
+2. En SDK Manager, instalar Android SDK Platform, Build-Tools, Command-line Tools,
+   Platform-Tools y Android Emulator, junto con los componentes NDK/CMake que
+   requiera Flutter. En Linux, completar las bibliotecas indicadas por Android Studio.
+3. En Device Manager, crear un dispositivo virtual (AVD) con una imagen de Android
+   adecuada a la arquitectura de la computadora. Habilitar la aceleracion por
+   virtualizacion requerida por el emulador.
+4. Ejecutar en la terminal:
+
+```bash
+flutter doctor --android-licenses
+flutter doctor -v
+```
+
+Revisar y aceptar las licencias, y resolver los errores de Android toolchain que
+indique `flutter doctor`. Para un SDK instalado en una ruta personalizada,
+configurar `ANDROID_HOME` con esa ruta. Flutter y el script deben usar ese mismo SDK.
+Referencia: [configuracion oficial de Flutter para Android](https://docs.flutter.dev/platform-integration/android/setup).
+
+Al ejecutar `android`, el script reutiliza un emulador ya iniciado. Si no hay
+ninguno iniciado y hay un solo AVD configurado, lo abre automaticamente. Si hay
+varios, muestra sus nombres y pide elegir uno con `--emulator NOMBRE_AVD`.
+Espera a que Android termine de arrancar antes de instalar Cicla.
+
+```bash
+python3 scripts/dev.py android --emulator Pixel_9
+```
+
+Reemplazar `Pixel_9` por un nombre de `flutter emulators`. En Windows:
+
+```powershell
+py -3 scripts/dev.py android --emulator Pixel_9
+```
+
+### Verificar, detener y configurar
+
+```bash
+# Comprobar requisitos y puertos sin iniciar los servicios.
+python3 scripts/dev.py ios --check
+python3 scripts/dev.py android --check
+
+# Elegir un simulador; tambien se admite IOS_SIMULATOR_UDID.
+python3 scripts/dev.py ios --device <simulator-uuid>
+
+# Elegir un emulador Android que ya este iniciado (ID de flutter devices).
+python3 scripts/dev.py android --device emulator-5554
+
+# Dar mas tiempo al primer inicio de Android en una computadora lenta.
+python3 scripts/dev.py android --boot-timeout 300
+
+# Detener backend y base, conservando los datos.
+python3 scripts/dev.py stop
+
+# Ver logs de los servicios.
+docker compose -f backend/docker-compose.yml --profile app logs -f backend postgres
+```
+
+En Windows, reemplazar `python3` por `py -3`. Ctrl+C o `q` termina Flutter;
+los servicios Docker siguen disponibles hasta ejecutar `stop`.
+No se borran volumenes automaticamente.
+
+Puertos predeterminados: API `8080`, PostgreSQL `55432`.
+Para cambiar los puertos en macOS/Linux:
+
+```bash
+CICLA_API_PORT=8081 CICLA_DB_PORT=55433 python3 scripts/dev.py ios
+```
+
+En PowerShell:
+
+```powershell
+$env:CICLA_API_PORT = "8081"
+$env:CICLA_DB_PORT = "55433"
+py -3 scripts/dev.py android
+```
+
+El script ajusta la URL de Flutter al destino: `127.0.0.1` para iOS,
+`10.0.2.2` para el emulador Android de Android Studio.
+Las imagenes oficiales de PostgreSQL y Java se fijan por digest y admiten
+ARM64 y x86-64. Maven se fija con el wrapper, Flutter con `.flutter-version`
+y los paquetes Dart con `pubspec.lock`; las actualizaciones son explicitas.
+Los SDK nativos y el runtime del simulador siguen siendo requisitos del sistema.
+Los puertos Docker se publican en loopback para desarrollo local.
+
+Si aparece `ShaderCompilerException` con `impellerc` y codigo `-9`, revisar
+el mensaje de Flutter: puede ser cuarentena de macOS o falta de memoria.
+Para cuarentena, usar el comando `xattr -d com.apple.quarantine ...` con
+la ruta exacta del compilador que muestra Flutter y volver a ejecutar el script.
+
 ## Configuracion local
 
-El repositorio incluye archivos de ejemplo sin credenciales reales:
-
-- `backend/.env.example`
-- `mobile/.env.example`
-
-Para desarrollo local se pueden usar esos valores tal cual. Si en otro entorno se necesitan
+El backend y Docker Compose incluyen valores predeterminados de desarrollo local;
+`mobile/.env.example` documenta la URL local de la API. No es necesario crear un `.env`
+para el arranque automatico. Si en otro entorno se necesitan
 credenciales reales, deben configurarse como variables de entorno locales o secrets del entorno,
 no commitearse al repositorio.
 
-## Levantar todo con un comando
+## Alternativa con Java instalado en la computadora
 
-Desde la raíz del repositorio:
-
-```bash
-./run.sh
-```
-
-En macOS abre Docker Desktop si hace falta, prepara las dependencias de Flutter,
-levanta PostgreSQL y el backend, espera a que la API esté lista y abre Cicla en
-un iPhone simulado. Requiere Java 21, Docker, Flutter, Python 3 y Xcode con un
-simulador de iPhone instalado. El backend carga `backend/.env`, incluyendo SMTP
-si está configurado. Sin SMTP no se envían correos de verificación.
-
-Para usar Chrome: `./run.sh chrome`. Para un emulador Android ya iniciado:
-`./run.sh android`. También acepta un ID de dispositivo y opciones adicionales
-de `flutter run`; consultá `./run.sh --help`. En otros sistemas usa Chrome por defecto.
-
-Con `Ctrl+C` o al salir de Flutter, detiene el backend que inició. Si el backend
-ya estaba disponible, lo reutiliza y lo deja encendido. PostgreSQL queda activo
-y conserva los datos; para detenerlo, ejecutar `docker compose -f backend/docker-compose.yml stop`.
-El log del backend se guarda en un archivo temporal cuya ruta muestra el script.
-Si el backend usa otro puerto o HTTPS, configurar `BACKEND_HEALTH_URL` y `API_BASE_URL`
-con las URLs correspondientes; la comprobación de salud requiere un certificado confiable.
+Este flujo ejecuta el backend con Maven y carga `backend/.env` para probar SMTP.
+El arranque con Docker de la seccion anterior usa la configuracion local predeterminada
+y no carga ese archivo dentro del contenedor.
+Requiere Java 21 instalado y utiliza los pasos siguientes para iniciar backend
+y Flutter en terminales separadas. Sin SMTP no se envían correos de verificación.
 
 ## Levantar PostgreSQL
 
@@ -70,17 +205,9 @@ variables del entorno y los valores locales por defecto.
 
 ### Levantar backend con envio de correo (HU01.2)
 
-Para probar la verificacion de email, crear el archivo local de configuracion
-si todavia no existe (macOS/Linux):
-
-```bash
-cd backend
-cp -n .env.example .env
-```
-
-Completar `backend/.env` con el correo del proyecto y una contraseña de
-aplicacion de Google, sin espacios. Activar el perfil `smtp` quitando el `#`
-de `SPRING_PROFILES_ACTIVE`:
+Para probar la verificacion de email, crear `backend/.env` si todavia no existe
+y completar las siguientes variables con el correo del proyecto y una contraseña
+de aplicacion de Google, sin espacios:
 
 ```env
 SPRING_PROFILES_ACTIVE=smtp
@@ -140,14 +267,16 @@ En otra terminal:
 ```bash
 cd mobile
 flutter pub get
-flutter run -d chrome --dart-define=API_BASE_URL=http://127.0.0.1:8080
+bash scripts/run_ios_simulator.sh
 ```
 
-Para Android emulator, usar:
+Para Android emulator, con un emulador iniciado, usar:
 
 ```bash
-flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080
+flutter run -d emulator-5554 --dart-define=API_BASE_URL=http://10.0.2.2:8080
 ```
+
+Reemplazar `emulator-5554` por el ID que muestre `flutter devices`.
 
 Para un iPhone simulado en macOS, desde `mobile/`:
 
@@ -193,6 +322,12 @@ Mobile:
 cd mobile
 flutter analyze
 flutter test
+```
+
+Scripts de arranque (sin dependencias externas):
+
+```bash
+python3 -m unittest discover -s scripts/tests
 ```
 
 ## Registro de pacientes (HU01.1)

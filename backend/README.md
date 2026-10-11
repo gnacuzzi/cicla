@@ -4,10 +4,37 @@ Backend API for Cicla, built with Java 21, Spring Boot and PostgreSQL.
 
 ## Requirements
 
-- Java 21
-- Docker and Docker Compose
+- Docker and Docker Compose v2.20 or newer, with Linux containers
+- Python 3.9 or newer for the automatic launcher
+- Java 21 only when running Maven directly outside Docker
 
-## Run locally
+## Run with Docker (recommended)
+
+From this directory:
+
+```bash
+python3 ../scripts/dev.py backend
+```
+
+On Windows, use `py -3 ../scripts/dev.py backend`. The Docker build uses the pinned
+Java 21 image and Maven wrapper, runs the unit tests and packages the app.
+Integration tests need access to Docker and run separately with `./mvnw test`
+on the host, rather than inside the image build.
+Compose waits for PostgreSQL before starting the backend, then waits for API health.
+Flyway creates and migrates the schema without manual SQL commands.
+
+Stop services while keeping data:
+
+```bash
+python3 ../scripts/dev.py stop
+```
+
+The root README describes starting Flutter together with these services.
+
+## Run locally with Java and Maven
+
+Use this alternative when testing SMTP with `backend/.env`. The Docker launcher
+uses the default local configuration and does not load this file into the container.
 
 ```bash
 cd backend
@@ -38,7 +65,7 @@ Expected response when the application and database are available:
 
 ## Configuration
 
-Example local values are provided in `.env.example`.
+Local defaults are defined in `src/main/resources/application.yml` and `docker-compose.yml`.
 
 The default local database connection is:
 
@@ -76,10 +103,11 @@ password, not the normal Google account password. Some organization accounts or
 Advanced Protection settings do not offer app passwords; see
 [Google's requirements](https://support.google.com/mail/answer/185833).
 
-Copy `backend/.env.example` to `backend/.env` and fill `MAIL_USERNAME`,
-`MAIL_PASSWORD` and `MAIL_FROM` locally. For Gmail, use the same mailbox as username
-and sender. Set `SPRING_PROFILES_ACTIVE=smtp` (or `tls,smtp` if also using the
-direct TLS profile). Never commit the `.env` file or share the app password.
+Create `backend/.env` locally using the variables listed in the root README's
+email setup section. Fill `MAIL_USERNAME`, `MAIL_PASSWORD` and `MAIL_FROM`.
+For Gmail, use the same mailbox as username and sender. Set
+`SPRING_PROFILES_ACTIVE=smtp` (or `tls,smtp` if also using the direct TLS profile).
+Never commit the `.env` file or share the app password.
 From `backend/`, launch with the local script:
 
 ```bash
@@ -152,8 +180,8 @@ The first migration creates a technical `database_status` table used by the heal
 To inspect the applied migrations:
 
 ```bash
-docker exec cicla-postgres psql -U cicla -d cicla -c "select * from flyway_schema_history;"
-docker exec cicla-postgres psql -U cicla -d cicla -c "select * from database_status;"
+docker compose exec postgres psql -U cicla -d cicla -c "select * from flyway_schema_history;"
+docker compose exec postgres psql -U cicla -d cicla -c "select * from database_status;"
 ```
 
 ## Symptoms API (HU04.1)
