@@ -4,7 +4,11 @@ WORKDIR /workspace
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
 RUN chmod +x mvnw
-COPY src/ src/
+COPY model/ model/
+COPY interfaces/ interfaces/
+COPY persistence/ persistence/
+COPY services/ services/
+COPY webapp/ webapp/
 # Testcontainers integration tests require a Docker daemon on the host.
 RUN ./mvnw --batch-mode --no-transfer-progress '-Dtest=*Test,!*IntegrationTest' package
 
@@ -12,7 +16,7 @@ FROM eclipse-temurin:21-jre-jammy@sha256:f04fb34e053148344e83317976114ec3f37e4b8
 # curl is already included in this pinned base image.
 RUN command -v curl && useradd --system --uid 10001 cicla
 WORKDIR /app
-COPY --from=build /workspace/target/cicla-backend-0.0.1-SNAPSHOT.jar app.jar
+COPY --from=build /workspace/webapp/target/cicla-webapp-0.0.1-SNAPSHOT.jar app.jar
 USER cicla
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

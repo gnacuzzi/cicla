@@ -59,4 +59,5 @@ command -v java >/dev/null 2>&1 || fail 'Necesitás Java 21 para levantar el bac
 printf '%s\n' 'Levantando PostgreSQL local…'
 docker compose up -d
 printf '%s\n' 'Iniciando Cicla backend…'
-exec ./mvnw spring-boot:run "$@"
+./mvnw --batch-mode --no-transfer-progress -DskipTests install
+exec ./mvnw --projects webapp spring-boot:run "$@"
