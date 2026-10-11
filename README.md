@@ -85,8 +85,8 @@ Mantener esta terminal abierta y levantar Flutter en otra terminal como se
 indica abajo. Registrarse con un email propio y abrir el correo en la misma
 computadora donde corre el backend: `127.0.0.1` apunta al dispositivo que abre
 el enlace. Tocar **Verificar email** y confirmar en la pagina que se abre.
-El enlace vence en 24 horas; verificar el correo no inicia sesion y el
-calendario sigue utilizando datos demo.
+El enlace vence en 24 horas. Después de verificar el correo, volver a Cicla
+e iniciar sesión con el email y la contraseña elegidos.
 
 Para un despliegue, configurar `VERIFICATION_BASE_URL` con una direccion HTTPS
 accesible para las destinatarias. Ver mas detalles de SMTP en
@@ -140,17 +140,15 @@ Para un celular fisico, usar la IP de la computadora en la misma red Wi-Fi:
 flutter run --dart-define=API_BASE_URL=http://192.168.x.x:8080
 ```
 
-La primera pantalla muestra el calendario de Cicla: permite navegar entre meses y tocar
-un dia para registrar el inicio del periodo. Los inicios guardados se recuperan del backend
-al abrir la app y aparecen marcados en el calendario.
+La primera pantalla muestra **Iniciar sesión**. Después de ingresar con una cuenta
+verificada, el calendario carga únicamente los períodos y síntomas de esa paciente.
+Las cuentas nuevas empiezan con un calendario vacío; ya no hay acceso al calendario demo.
 
-El calendario permite registrar una fecha de inicio de periodo para la
-paciente demo local. Las APIs de periodos son:
-
-```text
-POST /api/periods
-GET /api/periods
-```
+En iOS y Android, la sesión se guarda en almacenamiento protegido y dura **30 días**
+desde el login, incluso al cerrar la app. Al abrirla se valida contra el backend.
+Flutter web de desarrollo conserva la sesión únicamente en memoria: recargar requiere
+volver a ingresar. No se guarda la contraseña. Recuperación y cierre de sesión quedan
+para HU01.4 y HU01.5.
 
 ## Checks
 
@@ -171,11 +169,23 @@ flutter test
 
 ## Registro de pacientes (HU01.1)
 
-Desde **Registrarme** en la cabecera del calendario, la paciente puede crear
+Desde **Registrarme** en la pantalla de inicio de sesión, la paciente puede crear
 una cuenta con nombre, apellido, email, fecha de nacimiento y contraseña.
-La cuenta queda pendiente de verificación (`PENDING_VERIFICATION`), sin sesión
-ni acceso a información personal. El calendario continúa como demo local y sus
-datos no se asignan a la cuenta creada. Con el perfil SMTP activo, se envía un correo con un enlace de verificación
-(HU01.2); al confirmarlo se verifica la cuenta sin iniciar sesión. El inicio de
-sesión queda para HU01.3, según RF01 del informe del primer ciclo. Ver contratos y validaciones en `backend/README.md` y `mobile/README.md`.
-Las pruebas de integración del registro requieren Docker activo.
+La cuenta queda pendiente de verificación (`PENDING_VERIFICATION`), sin sesión.
+Con el perfil SMTP activo se envía un correo de verificación (HU01.2); al confirmarlo,
+la paciente puede iniciar sesión (HU01.3). Verificar el correo no inicia sesión automáticamente.
+Ver contratos y validaciones en `backend/README.md` y `mobile/README.md`.
+Las pruebas de integración requieren Docker activo.
+
+## Inicio de sesión (HU01.3)
+
+`POST /api/auth/login` acepta email y contraseña y devuelve una credencial Bearer
+válida por 30 días. `GET /api/auth/me` permite validar la sesión guardada.
+Todas las APIs de períodos y síntomas requieren `Authorization: Bearer <credencial>`;
+sin sesión responden `401`. La paciente se obtiene de la sesión, nunca de un ID enviado
+por Flutter. Los registros de otra cuenta no pueden leerse ni modificarse.
+
+Para probar: registrarse → verificar el correo → iniciar sesión → guardar un período
+y un síntoma → cerrar y volver a abrir la app móvil → comprobar que siguen disponibles.
+Usar una segunda cuenta verificada para comprobar que su calendario está vacío.
+Las versiones de distribución requieren un backend HTTPS.

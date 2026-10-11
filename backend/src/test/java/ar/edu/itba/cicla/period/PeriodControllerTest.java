@@ -18,8 +18,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class PeriodControllerTest {
 
+    @org.junit.jupiter.api.BeforeEach
+    void authenticatePatient() {
+        var patient = new ar.edu.itba.cicla.auth.SessionPatient(1L, "Ana", "Pérez", "ana@example.com", null, "VERIFIED");
+        var identity = new ar.edu.itba.cicla.auth.PatientIdentity(patient, java.time.Instant.now().plusSeconds(3600));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+            org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(identity, null, List.of()));
+    }
+    @org.junit.jupiter.api.AfterEach
+    void clearIdentity() { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+
     @Test
-    void listsPeriodsForDemoPatient() throws Exception {
+    void listsPeriodsForAuthenticatedPatient() throws Exception {
         PeriodRepository repository = new PeriodRepository(null) {
             @Override
             public List<PeriodResponse> findByPatientId(long patientId) {
@@ -50,7 +60,7 @@ class PeriodControllerTest {
     }
 
     @Test
-    void createsPeriodForDemoPatient() throws Exception {
+    void createsPeriodForAuthenticatedPatient() throws Exception {
         PeriodRepository repository = new PeriodRepository(null) {
             @Override
             public PeriodResponse create(long patientId, LocalDate startDate, int durationDays) {

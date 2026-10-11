@@ -40,7 +40,7 @@ public class VerificationService {
     }
 
     public boolean sendInitial(long id, String firstName, String email) {
-        if (mailer.isEmpty()) return false; // Explicitly retained local demo without SMTP.
+        if (mailer.isEmpty()) return false; // Local development can register pending accounts without SMTP.
         send(id, firstName, email);
         return true;
     }

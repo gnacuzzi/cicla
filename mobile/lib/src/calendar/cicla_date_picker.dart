@@ -13,6 +13,7 @@ class CiclaDatePicker extends StatefulWidget {
     this.showDuration = true,
     this.allowYearSelection = false,
     this.onConfirm,
+    this.selectableDay,
   });
 
   final DateTime initialDate;
@@ -22,6 +23,7 @@ class CiclaDatePicker extends StatefulWidget {
   final bool showDuration;
   final bool allowYearSelection;
   final Future<void> Function(DateTime)? onConfirm;
+  final bool Function(DateTime)? selectableDay;
 
   @override
   State<CiclaDatePicker> createState() => _CiclaDatePickerState();
@@ -92,8 +94,13 @@ class _CiclaDatePickerState extends State<CiclaDatePicker> {
           .inDays +
       1;
 
+  bool _isSelectable(DateTime date) =>
+      !date.isBefore(widget.firstDate) &&
+      !date.isAfter(_lastDate) &&
+      (widget.selectableDay?.call(date) ?? true);
+
   Future<void> _confirm() async {
-    if (_saving) return;
+    if (_saving || !_isSelectable(_selected)) return;
     setState(() {
       _saving = true;
       _failed = false;
@@ -270,10 +277,7 @@ class _CiclaDatePickerState extends State<CiclaDatePicker> {
                               widget.showDuration &&
                               !date.isBefore(widget.firstDate) &&
                               !date.isAfter(_selected);
-                          final enabled =
-                              !_saving &&
-                              !date.isBefore(widget.firstDate) &&
-                              !date.isAfter(_lastDate);
+                          final enabled = !_saving && _isSelectable(date);
                           final selected = DateUtils.isSameDay(date, _selected);
                           return Semantics(
                             label:
@@ -360,7 +364,9 @@ class _CiclaDatePickerState extends State<CiclaDatePicker> {
                         style: FilledButton.styleFrom(
                           minimumSize: const Size(0, 48),
                         ),
-                        onPressed: _saving ? null : _confirm,
+                        onPressed: _saving || !_isSelectable(_selected)
+                            ? null
+                            : _confirm,
                         child: Text(
                           _saving
                               ? 'Guardando…'

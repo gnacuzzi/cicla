@@ -3,13 +3,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
-import '../auth/registration_screen.dart';
 import '../config/app_config.dart';
 import '../history/period_history_screen.dart';
 import '../history/period_detail_screen.dart';
 import '../symptoms/symptom_screen.dart';
 import '../theme/cicla_theme.dart';
 import 'calendar_dates.dart';
+import 'cicla_date_picker.dart';
 import 'period_start_sheet.dart';
 
 class CycleCalendarScreen extends StatefulWidget {
@@ -103,7 +103,39 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     if (mounted) await _loadPeriods();
   }
 
-  Future<void> _openDay(DateTime day) async {
+  Future<void> _registerPeriod() async {
+    if (_loading || _loadFailed) return;
+    final day = await showDialog<DateTime>(
+      context: context,
+      builder: (_) => CiclaDatePicker(
+        initialDate: _today,
+        firstDate: DateTime(1),
+        title: 'INICIO DE PERÍODO',
+        showDuration: false,
+        selectableDay: (date) => !_periodsByDay.containsKey(date),
+      ),
+    );
+    if (day != null && mounted) await _openDay(day, offerExtension: false);
+  }
+
+  PeriodRegistration? _previousPeriod(DateTime day) {
+    final candidates =
+        _periods.values.where((period) {
+          final end = period.end;
+          final gap = DateTime.utc(
+            day.year,
+            day.month,
+            day.day,
+          ).difference(DateTime.utc(end.year, end.month, end.day)).inDays;
+          return gap == 1 || gap == 2;
+        }).toList()..sort((a, b) {
+          final byEnd = b.end.compareTo(a.end);
+          return byEnd == 0 ? b.id.compareTo(a.id) : byEnd;
+        });
+    return candidates.isEmpty ? null : candidates.first;
+  }
+
+  Future<void> _openDay(DateTime day, {bool offerExtension = true}) async {
     if (_loading || _loadFailed) return;
     setState(() {
       _selected = day;
@@ -118,6 +150,9 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
         date: day,
         apiClient: widget.apiClient,
         registration: _periodsByDay[day],
+        previousPeriod: offerExtension && !_periodsByDay.containsKey(day)
+            ? _previousPeriod(day)
+            : null,
         onUpdated: (updated) => setState(() {
           _periods[updated.id] = updated;
           final periods = _periods.values.toList();
@@ -196,16 +231,6 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                     Wrap(
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        TextButton(
-                          onPressed: () => Navigator.of(context).push<void>(
-                            MaterialPageRoute(
-                              builder: (_) => RegistrationScreen(
-                                apiClient: widget.apiClient,
-                              ),
-                            ),
-                          ),
-                          child: const Text('Registrarme'),
-                        ),
                         IconButton(
                           tooltip: 'Historial de períodos',
                           onPressed: _openHistory,
@@ -217,7 +242,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                 ),
                 const SizedBox(height: 30),
                 const Text(
-                  'CALENDARIO DEMO',
+                  'MI CALENDARIO',
                   style: TextStyle(
                     fontSize: 10,
                     letterSpacing: 2.2,
@@ -234,14 +259,6 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Datos de demostración, sin vínculo con tu cuenta.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.6,
-                    color: CiclaColors.muted,
-                  ),
-                ),
                 const SizedBox(height: 26),
                 Container(
                   padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
@@ -420,7 +437,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                       child: FilledButton.icon(
                         onPressed: _loading || _loadFailed
                             ? null
-                            : () => _openDay(_selected),
+                            : _registerPeriod,
                         icon: const Icon(Icons.water_drop_rounded, size: 20),
                         label: const Text(
                           'Registrar período',

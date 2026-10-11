@@ -1,0 +1,261 @@
+import 'package:flutter/material.dart';
+
+import '../api/cicla_api_client.dart';
+import '../theme/cicla_theme.dart';
+import 'registration_screen.dart';
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({
+    super.key,
+    required this.apiClient,
+    required this.onSignedIn,
+    this.notice,
+  });
+  final CiclaApiClient apiClient;
+  final Future<void> Function(AuthSession) onSignedIn;
+  final String? notice;
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final _form = GlobalKey<FormState>();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  Map<String, String> _fields = {};
+  bool _hidden = true,
+      _sending = false,
+      _pendingVerification = false,
+      _resending = false;
+  String? _error, _mailNotice;
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  String? _validateEmail(String? value) {
+    final email = (value ?? '').trim();
+    if (email.isEmpty) return 'Debés completar el email.';
+    if (email.length > 254) return 'El email es demasiado largo.';
+    if (!RegExp(
+      r'^[A-Za-z0-9_%+\-]+(?:\.[A-Za-z0-9_%+\-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$',
+    ).hasMatch(email)) {
+      return 'Ingresá un email válido.';
+    }
+    return _fields['email'];
+  }
+
+  String? _validatePassword(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return 'Debés completar la contraseña.';
+    }
+    if (value.length > 128) {
+      return 'La contraseña no puede superar los 128 caracteres.';
+    }
+    return _fields['password'];
+  }
+
+  Future<void> _submit() async {
+    if (_sending) return;
+    setState(() {
+      _fields = {};
+      _error = null;
+      _pendingVerification = false;
+      _mailNotice = null;
+    });
+    if (!_form.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _sending = true);
+    try {
+      final session = await widget.apiClient.login(_email.text, _password.text);
+      if (!mounted) return;
+      await widget.onSignedIn(session);
+      if (mounted) _password.clear();
+    } on LoginApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _fields = error.fieldErrors;
+        _pendingVerification = error.code == 'EMAIL_NOT_VERIFIED';
+      });
+      _form.currentState!.validate();
+    } on CiclaApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'No pudimos conectarnos. Revisá tu conexión e intentá de nuevo.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _resend() async {
+    if (_resending) return;
+    setState(() {
+      _resending = true;
+      _mailNotice = null;
+    });
+    try {
+      await widget.apiClient.resendVerification(_email.text);
+      if (mounted) {
+        setState(
+          () => _mailNotice = 'Si tu cuenta está pendiente, recibirás un correo de verificación. Revisá también spam.',
+        );
+      }
+    } on CiclaApiException catch (error) {
+      if (mounted) setState(() => _mailNotice = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _mailNotice = 'No pudimos enviar el correo. Intentá de nuevo.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _resending = false);
+    }
+  }
+
+  Future<void> _register() async {
+    final email = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => RegistrationScreen(apiClient: widget.apiClient),
+      ),
+    );
+    if (!mounted || email == null) return;
+    setState(() {
+      _email.text = email;
+      _password.clear();
+      _fields = {};
+      _error = null;
+      _pendingVerification = false;
+      _mailNotice = null;
+    });
+  }
+
+  InputDecoration _decoration(String label) => InputDecoration(
+    labelText: '$label *',
+    errorMaxLines: 3,
+    filled: true,
+    fillColor: CiclaColors.surface,
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+  );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(28, 0, 28, 44),
+            children: [
+              Text(
+                'cicla',
+                textAlign: TextAlign.center,
+                style: editorialStyle.copyWith(fontSize: 64),
+              ),
+              const SizedBox(height: 24),
+              Text(
+                'Iniciar sesión',
+                textAlign: TextAlign.center,
+                style: editorialStyle.copyWith(fontSize: 27),
+              ),
+              const SizedBox(height: 28),
+              if (widget.notice != null) ...[
+                Text(
+                  widget.notice!,
+                  style: const TextStyle(color: CiclaColors.primary),
+                ),
+                const SizedBox(height: 16),
+              ],
+              Form(
+                key: _form,
+                child: Column(
+                  children: [
+                    TextFormField(
+                      key: const Key('login-email'),
+                      controller: _email,
+                      enabled: !_sending,
+                      keyboardType: TextInputType.emailAddress,
+                      autocorrect: false,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.username],
+                      decoration: _decoration('Email'),
+                      validator: _validateEmail,
+                      onChanged: (_) => setState(() {
+                        _fields.remove('email');
+                        _pendingVerification = false;
+                        _mailNotice = null;
+                      }),
+                    ),
+                    const SizedBox(height: 20),
+                    TextFormField(
+                      key: const Key('login-password'),
+                      controller: _password,
+                      enabled: !_sending,
+                      obscureText: _hidden,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      textInputAction: TextInputAction.done,
+                      decoration: _decoration('Contraseña').copyWith(
+                        suffixIcon: IconButton(
+                          tooltip: _hidden
+                              ? 'Mostrar contraseña'
+                              : 'Ocultar contraseña',
+                          onPressed: () => setState(() => _hidden = !_hidden),
+                          icon: Icon(
+                            _hidden
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                        ),
+                      ),
+                      validator: _validatePassword,
+                      onFieldSubmitted: (_) => _submit(),
+                      onChanged: (_) => _fields.remove('password'),
+                    ),
+                  ],
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 16),
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+              if (_pendingVerification) ...[
+                TextButton(
+                  onPressed: _resending ? null : _resend,
+                  child: Text(
+                    _resending
+                        ? 'Enviando…'
+                        : 'Reenviar correo de verificación',
+                  ),
+                ),
+                if (_mailNotice != null) Text(_mailNotice!),
+              ],
+              const SizedBox(height: 28),
+              FilledButton(
+                onPressed: _sending ? null : _submit,
+                child: Text(_sending ? 'Ingresando…' : 'Iniciar sesión'),
+              ),
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: _sending ? null : _register,
+                child: const Text('Registrarme'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}

@@ -21,7 +21,7 @@ public final class VerificationPage {
                     """.formatted(HtmlUtils.htmlEscape(token)));
             case VERIFIED -> page("Tu email fue verificado", "&#10003;", """
                     <p>Tu correo quedó confirmado y la creación de tu cuenta está completa.</p>
-                    <p>Podés cerrar esta página y volver a Cicla. El inicio de sesión todavía no está disponible en esta versión.</p>
+                    <p>Podés cerrar esta página y volver a Cicla. Ya podés iniciar sesión.</p>
                     """);
             case USED -> page("Tu email ya está verificado", "&#10003;", """
                     <p>Este enlace ya se utilizó. Tu correo está confirmado y no necesitás verificarlo otra vez.</p>

@@ -67,7 +67,7 @@ cd backend
 The optional `smtp` profile configures Spring's `JavaMailSender` for Gmail SMTP
 on port 587. STARTTLS is mandatory, server certificate identity is checked, and
 connection/read/write timeouts are five seconds. Mail debug logging is disabled.
-The default local demo and tests do not need a mailbox or SMTP credentials.
+Tests use a mocked mail transport and do not need SMTP credentials. Local end-to-end registration and verification require SMTP.
 
 For development, create a dedicated Gmail account for Cicla. Enable two-step
 verification and generate an app password named `Cicla backend` at
@@ -105,13 +105,14 @@ delivery and sender-domain configuration need a separate deployment decision.
 
 ## Periods API
 
-The first period feature uses a demo local patient with `id = 1` until authentication
-is implemented.
+All period operations require a valid Bearer session. The patient ID comes exclusively
+from the authenticated identity; no patient ID parameter can select another account.
 
 Register a period start date:
 
 ```bash
 curl -X POST http://localhost:8080/api/periods \
+  -H "Authorization: Bearer $CICLA_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"startDate":"2026-10-07"}'
 ```
@@ -119,7 +120,7 @@ curl -X POST http://localhost:8080/api/periods \
 Load saved starts for the calendar (ordered by date, newest first):
 
 ```bash
-curl http://localhost:8080/api/periods
+curl -H "Authorization: Bearer $CICLA_ACCESS_TOKEN" http://localhost:8080/api/periods
 ```
 
 This returns an array with `id`, `patientId`, `startDate`, `durationDays`, and `endDate`
@@ -133,13 +134,14 @@ HU03.3 updates the last day of an existing period:
 
 ```bash
 curl -X PATCH http://localhost:8080/api/periods/7 \
+  -H "Authorization: Bearer $CICLA_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"endDate":"2026-10-10"}'
 ```
 
 Returns `200` with the updated period. The duration includes both dates; ending
 on the start date gives one day. Missing dates or an end before the start return
-`400`; periods not belonging to the demo patient return `404`. The update persists
+`400`; periods not belonging to the authenticated patient return `404`. The update persists
 the duration without creating a new period or changing symptom records.
 
 ## Database migrations
@@ -156,16 +158,17 @@ docker exec cicla-postgres psql -U cicla -d cicla -c "select * from database_sta
 
 ## Symptoms API (HU04.1)
 
-Symptoms use the same demo patient (`id = 1`) as periods. Each record stores a date
+Symptoms require the same authenticated patient identity as periods. Each record stores a date
 and a symptom as free text (1–100 characters, trimmed). Several symptoms can be
 registered on the same date; a period is not required.
 
 ```bash
 curl -X POST http://localhost:8080/api/symptoms \
+  -H "Authorization: Bearer $CICLA_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"date":"2026-10-08","symptom":"Dolor de cabeza"}'
-curl 'http://localhost:8080/api/symptoms?date=2026-10-08'
-curl http://localhost:8080/api/symptoms
+curl -H "Authorization: Bearer $CICLA_ACCESS_TOKEN" 'http://localhost:8080/api/symptoms?date=2026-10-08'
+curl -H "Authorization: Bearer $CICLA_ACCESS_TOKEN" http://localhost:8080/api/symptoms
 ```
 
 POST returns `201` with `id`, `patientId`, `date`, and `symptom`. Missing/invalid
@@ -186,7 +189,7 @@ curl -X POST http://localhost:8080/api/auth/register \
 Returns `201` with `id`, `firstName`, `lastName`, `email`, `birthDate`, and
 `status: "PENDING_VERIFICATION"` and `verificationEmailSent`. No session or
 access token is issued. With `smtp` active, the server sends a verification email
-before returning success. Without SMTP, the local demo can still create pending
+before returning success. Without SMTP, local development can still create pending
 accounts, but returns `verificationEmailSent: false` and the app does not claim
 that a message was sent.
 Names are trimmed (1–100 characters); email is trimmed and lowercased (up to
@@ -197,7 +200,7 @@ whitespace is preserved, and only a salted PBKDF2 hash is persisted, using
 PBKDF2-HMAC-SHA256 with a 16-byte random salt and 600,000 iterations. New hashes
 include `{pbkdf2-sha256-600k}` so the parameters are identifiable. Existing
 unprefixed Spring 5.8 hashes remain verifiable; they cannot be strengthened
-without the original password (a future login can rehash them). A small local
+without the original password; a successful verified login now rehashes them. A small local
 blocklist rejects common passwords, case-insensitively for screening only.
 It is not a complete database of leaked passwords.
 
@@ -219,17 +222,16 @@ shared rate limits at the gateway before exposing the service.
 
 ### HTTPS configuration
 
-The local debug demo uses HTTP. Flutter release builds refuse to submit
-registration credentials to a non-HTTPS URL. For direct backend TLS, activate
+Local debug builds support HTTP. Flutter release builds refuse to send registration,
+login or personal API credentials to a non-HTTPS URL. For direct backend TLS, activate
 `SPRING_PROFILES_ACTIVE=tls` and supply `TLS_KEY_STORE` (Spring resource location,
 e.g. `file:/run/secrets/cicla.p12`) and `TLS_KEY_STORE_PASSWORD` through deployment
 secrets. The PKCS12 keystore must contain a private key and valid certificate
 matching the API hostname; port defaults to 8443 (`TLS_PORT` overrides it).
 TLS 1.2 and 1.3 are enabled. Missing certificate configuration prevents startup.
 Build Flutter with `--dart-define=API_BASE_URL=https://<api-host>:8443`.
-No production certificate is bundled or installed by this change. This TLS
-profile does not complete authentication or make the demo clinical endpoints
-suitable for real patients.
+No production certificate is bundled or installed. Deploy behind HTTPS or use
+this TLS profile; authentication alone does not provide transport encryption.
 
 The minimum remains the agreed 8 characters; before production, review a
 15-character minimum without MFA and add a maintained compromised-password
@@ -240,12 +242,10 @@ flow. Never send passwords to a third-party checking service in plain text.
 Migration V5 preserves the demo patient and existing periods/symptoms, generates
 new IDs above all existing patient IDs, adds birth dates and a separate
 `patient_accounts` table. `email_verified_at` remains null for new accounts.
-Email verification (HU01.2) is described below. Login (HU01.3), recovery
-(HU01.4) and logout (HU01.5) remain separate future increments of RF01 from the
-first-cycle report. This
-increment does not complete RF01 or RNF01/RNF02: the existing period/symptom
-endpoints remain a local demo for patient 1 and must not be used for real
-patient data or exposed as the registered patient's personal space.
+Email verification (HU01.2) is described below. Login (HU01.3) protects clinical
+endpoints and isolates each patient's data, following RNF01/RNF02. Recovery
+(HU01.4) and logout (HU01.5) remain separate increments of RF01. Existing demo
+records are preserved in PostgreSQL but have no public application access.
 
 The registration PostgreSQL integration tests use Testcontainers and require
 Docker to be running. They test persistence, transaction rollback, concurrent
@@ -265,7 +265,7 @@ and typography match the app. The sender is configured via `MAIL_FROM`.
 
 Set `VERIFICATION_BASE_URL` to the backend's public origin, for example
 `https://api.cicla.example`. It must be HTTPS; HTTP is only permitted on loopback
-for the local demo. URLs are never built from request Host/forwarded headers.
+for the local development. URLs are never built from request Host/forwarded headers.
 The default `http://127.0.0.1:8080` works when the email is opened on the computer
 running the backend. It will not work from a separate phone. SMTP encryption
 protects delivery to the mail provider; the verification site's HTTPS is configured
@@ -279,8 +279,8 @@ accounts. Pressing the page's button sends `POST /verify-email` as a form and
 atomically marks the token used and sets `patient_accounts.email_verified_at`.
 Concurrent confirmations consume it once. Results include verified, already used,
 expired (`410` on POST), and invalid (`400` on POST). Pages have no external assets,
-use `no-store`, `no-referrer` and a restrictive CSP. No session is issued and no
-clinical data is displayed or unlocked.
+use `no-store`, `no-referrer` and a restrictive CSP. No session is issued on verification; the patient must return to Cicla and log in
+before accessing clinical data.
 
 `POST /api/auth/resend-verification` accepts `{"email":"ana@example.com"}` and
 returns `202` with the same message whether the account is unknown, verified,
@@ -300,9 +300,75 @@ back the token replacement, preserving the previous valid link. SMTP and Postgre
 cannot commit atomically: a successful send followed by a DB commit failure can
 leave an unusable email. Durable queued delivery/outbox handling is future work.
 Flutter allows 30 seconds for registration/resend to accommodate bounded SMTP
-operations. In the demo without SMTP, resend returns `503 MAIL_NOT_CONFIGURED`.
+operations. Without SMTP, resend returns `503 MAIL_NOT_CONFIGURED`.
 
 The verification integration tests use real PostgreSQL and a mocked mail transport;
 they cover token hashing, expiry, one-time and concurrent use, GET safety, resend
 cooldown/replacement (including concurrent resends) and full rollback on mail failures. Mailer tests check MIME
 HTML/text alternatives, escaping and sanitized errors.
+
+
+## Patient login and persistent sessions (HU01.3)
+
+`POST /api/auth/login` accepts `email` and `password`. Email is stripped and
+lowercased; passwords are never trimmed. Missing fields, invalid email, emails
+longer than 254 characters and passwords longer than 128 return `400` with
+`code`, `message` and `fieldErrors`. Login does not enforce registration's
+minimum length or common-password policy against previously created accounts.
+
+Successful verified login returns `200`:
+
+```json
+{
+  "accessToken": "<opaque-credential>",
+  "tokenType": "Bearer",
+  "expiresAt": "2026-11-09T12:00:00Z",
+  "patient": {
+    "id": 42,
+    "firstName": "Ana",
+    "lastName": "Pérez",
+    "email": "ana@example.com",
+    "birthDate": "2000-03-15",
+    "status": "VERIFIED"
+  }
+}
+```
+
+Unknown email and incorrect password share `401 INVALID_CREDENTIALS` and
+`El email o la contraseña son incorrectos.` Unknown accounts still perform a
+password comparison against a dummy hash. Correct passwords on pending accounts
+return `403 EMAIL_NOT_VERIFIED`; no session is created. Verified successful
+login upgrades legacy password hashes using the existing PBKDF2 encoder.
+
+Use `Authorization: Bearer <accessToken>` for `GET /api/auth/me` and every
+period/symptom operation. `/me` returns `patient` and `expiresAt`, without a new
+credential. API examples above assume `CICLA_ACCESS_TOKEN` was assigned the
+login response's credential locally; never commit or share it. A missing,
+malformed or expired credential returns structured `401 SESSION_EXPIRED`.
+Editing another patient's period returns `404`; listing only returns own records.
+Patient 1's old demo records remain in the database and have no public bypass.
+
+V7 creates `patient_sessions`, storing only SHA-256 digests of credentials made
+from 32 cryptographically random bytes, together with the account, creation
+and expiry timestamps. The absolute lifetime defaults to 30 days and is
+configurable as `cicla.session.duration` (`CICLA_SESSION_DURATION=P30D`).
+Requests do not extend it; there is no inactivity timeout or automatic renewal.
+Deleting an account cascades its sessions. Spring Security uses a stateless
+per-request context, without HTTP sessions, authentication cookies or form login.
+CSRF tokens are unnecessary for explicit Bearer headers; CORS only permits
+configured localhost development origins. Authentication and clinical responses
+use `Cache-Control: no-store`. Do not enable request-body/Authorization logging
+in proxies or application middleware.
+
+Login has independent bounded process-local limits: 10 requests per direct IP
+per 15 minutes and 100 globally per minute, including rejected credentials.
+Configure `cicla.login.per-ip-limit` and `cicla.login.global-limit`; `429 RATE_LIMITED`
+includes `Retry-After`. Limits run after CORS so Flutter web can read their errors.
+Distributed deployments still require gateway limits/trusted client IP handling.
+Logout/revocation and password recovery remain HU01.5/HU01.4. Closing the app does
+not revoke the server credential, which remains valid until expiry. Expired rows
+are retained; operational pruning can remove rows whose `expires_at` is in the past.
+
+Testcontainers login tests cover migration over V6 data, normalized login,
+unaltered password whitespace, generic credential failures, pending accounts,
+hash upgrades, absolute expiry, CORS and clinical isolation between two accounts.

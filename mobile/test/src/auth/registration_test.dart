@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/auth/registration_screen.dart';
-import 'package:cicla_mobile/src/calendar/cycle_calendar_screen.dart';
+import 'package:cicla_mobile/src/auth/login_screen.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
@@ -536,11 +536,11 @@ void main() {
       expect(find.textContaining('pendiente de verificación'), findsOneWidget);
       expect(find.byType(TextFormField), findsNothing);
       await tester.scrollUntilVisible(
-        find.text('Volver al calendario demo'),
+        find.text('Ir a iniciar sesión'),
         150,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Volver al calendario demo'), findsOneWidget);
+      expect(find.text('Ir a iniciar sesión'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -591,7 +591,7 @@ void main() {
   );
 
   testWidgets(
-    'calendar opens registration and success returns to labeled demo',
+    'login opens registration and success returns with email filled',
     (tester) async {
       final api = CiclaApiClient(
         config: config,
@@ -606,7 +606,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: buildCiclaTheme(),
-          home: CycleCalendarScreen(config: config, apiClient: api),
+          home: LoginScreen(apiClient: api, onSignedIn: (_) async {}),
         ),
       );
       await tester.pumpAndSettle();
@@ -615,9 +615,17 @@ void main() {
       await fill(tester);
       await submit(tester);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Volver al calendario demo'));
+      await tester.tap(find.text('Ir a iniciar sesión'));
       await tester.pumpAndSettle();
-      expect(find.text('CALENDARIO DEMO'), findsOneWidget);
+      expect(find.text('Iniciar sesión'), findsWidgets);
+      expect(find.text('CALENDARIO DEMO'), findsNothing);
+      expect(
+        tester
+            .widget<TextFormField>(find.byKey(const Key('login-email')))
+            .controller!
+            .text,
+        'ana@example.com',
+      );
       expect(find.text('Tu cuenta fue creada'), findsNothing);
     },
   );

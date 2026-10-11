@@ -5,6 +5,16 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class PeriodDurationTest {
+    @org.junit.jupiter.api.BeforeEach
+    void authenticate() {
+        var patient = new ar.edu.itba.cicla.auth.SessionPatient(1L, "Ana", "Pérez", "ana@example.com", null, "VERIFIED");
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+            org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(
+                new ar.edu.itba.cicla.auth.PatientIdentity(patient, java.time.Instant.now().plusSeconds(3600)), null, java.util.List.of()));
+    }
+    @org.junit.jupiter.api.AfterEach
+    void clearIdentity() { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+
     @Test
     void assignsFiveDaysWithoutReceivingADurationFromThePatient() {
         PeriodRepository repository = new PeriodRepository(null) {

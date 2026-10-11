@@ -295,7 +295,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                       Text(
                         _verificationEmailSent
                             ? 'Te enviamos un correo a $_registeredEmail. Abrilo y tocá «Verificar email» para confirmar tu cuenta. Revisá también spam.'
-                            : 'Tu cuenta está pendiente de verificación del correo electrónico. El envío de correos todavía no está disponible en esta demo.',
+                            : 'Tu cuenta está pendiente de verificación del correo electrónico. No pudimos enviar el correo desde este entorno.',
                       ),
                       if (_verificationEmailSent) ...[
                         const SizedBox(height: 12),
@@ -310,17 +310,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         if (_mailNotice != null) Text(_mailNotice!),
                       ],
                       const SizedBox(height: 12),
-                      const Text(
-                        'El inicio de sesión todavía no está disponible en esta versión.',
-                      ),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'El calendario demo utiliza datos de demostración y no está asociado a tu cuenta.',
-                      ),
                       const SizedBox(height: 28),
                       FilledButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('Volver al calendario demo'),
+                        onPressed: () => Navigator.of(context).pop(_registeredEmail),
+                        child: const Text('Ir a iniciar sesión'),
                       ),
                     ]
                   : [

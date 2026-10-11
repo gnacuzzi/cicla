@@ -80,14 +80,14 @@ The backend must be running before starting the app:
 
 ```bash
 cd ../backend
-docker compose up -d
-./mvnw spring-boot:run
+./scripts/run_local.sh
 ```
 
 The backend allows local CORS requests from `localhost` and `127.0.0.1` so the Flutter
 app can call the API when running in Chrome.
 
-The first screen is the Cicla calendar. Navigate months with the arrows or a horizontal
+The app opens at **Iniciar sesión**, or restores a saved mobile session after server
+validation. After verified login, navigate calendar months with the arrows or a horizontal
 swipe, then tap a day to confirm a period start. The assigned menstruation days are
 highlighted and loaded from `GET /api/periods` when the app opens. The outlined day is
 today. This screen does not display predicted cycle phases.
@@ -119,11 +119,19 @@ The calendar includes the first periods feature:
 HU03.1: register that a period started on a selected date.
 ```
 
-For now it stores the date for the local demo patient created by the backend migrations.
+It stores the date for the authenticated patient. A newly registered account has no periods or symptoms.
 HU03.2 assigns an initial duration of five days, including the start date. The calendar
 marks all assigned days, including when a period crosses a month or year boundary.
 Tapping any day in that range shows its saved start, duration, and inclusive end date
 rather than offering another daily registration.
+
+**Registrar período** opens a date picker for a new start, independently of the
+last selected calendar day. Days already belonging to a saved period cannot be
+selected. Tapping either of the two days immediately after a period ends also
+prioritizes **Agregar día**, which saves the tapped date as the inclusive end
+without opening another picker. The sheet shows that date before saving and
+allows retrying failures. This sheet does not offer a new period; the main
+**Registrar período** button remains available for creating a new start.
 
 HU03.3 adds **Modificar finalización** to registered calendar days and the period
 detail in history. Choose the last real day, review the inclusive duration, and
@@ -172,7 +180,7 @@ remain available through their calendar date.
 
 ## Patient registration (HU01.1)
 
-Choose **Registrarme** in the calendar header. Complete name, surname, email,
+Choose **Registrarme** on the login screen. Complete name, surname, email,
 birth date, password and matching confirmation. Required fields are marked with `*`. Birth dates can be typed as
 `DD/MM/YYYY` or selected from the Cicla calendar, which also lets you choose a
 year directly and disables future dates; they must be real dates on or before
@@ -190,14 +198,13 @@ response was lost, a retry may report the already registered email.
 Success replaces the form with **Tu cuenta fue creada**, stating that the account
 is pending email verification and has no access to a personal space yet. With
 SMTP enabled, HU01.2 sends the verification email and offers resend as described
-below. Login remains for HU01.3 from the first-cycle report.
-**Volver al calendario demo** returns to
-the existing calendar, clearly identified as demonstration data, independently
-of the created account. Do not enter real patient information in this demo.
+below. **Ir a iniciar sesión** returns to login with the email prefilled and no
+password transferred. Verification itself does not sign the patient in.
+The calendar demo and its public navigation have been removed.
 
 Registration also displays structured `429` errors without discarding the form.
 Release builds require an HTTPS API URL before sending registration credentials.
-Local debug builds continue to support the HTTP demo. Common-password checks
+Local debug builds continue to support HTTP. Common-password checks
 are enforced by the backend and appear beside the password field.
 
 
@@ -207,4 +214,78 @@ screen and disables the button while sending; structured rate-limit/send errors
 allow retry. The email opens a backend confirmation page in the browser. This
 version does not automatically log in or display private calendar data after
 verification. Without SMTP, the app explicitly reports that sending is unavailable
-in the local demo. Registration and resend use a 30-second network timeout.
+in local development. Registration and resend use a 30-second network timeout.
+
+
+## Login and session restoration (HU01.3)
+
+Login requires `Email *` and `Contraseña *`. Both fields have specific required,
+format/maximum-length errors, and password visibility can be toggled. The email is
+normalized; password whitespace is preserved. Submission is disabled while pending.
+Connection failures and server errors preserve input for retry. Correct credentials
+with an unverified email display the verification notice and existing resend option.
+
+After login, **MI CALENDARIO** loads only the patient's periods and symptoms; a new
+account starts empty. All clinical calls and `GET /api/auth/me` carry the Bearer
+credential. No account IDs are sent to choose whose records to access.
+
+On iOS and Android, `flutter_secure_storage` stores only the credential and expiry,
+never the password or clinical data. iOS uses device-only Keychain entries accessible
+while unlocked; Android uses the package's encrypted storage. Android backup is
+disabled to avoid restoring device-bound session material. iOS Keychain entitlements
+are included in all Runner build configurations.
+
+The server session lasts 30 days from login, including when the app is closed.
+At startup, a loading screen reads storage and validates `/api/auth/me` before showing
+personal data. Offline restoration offers **Reintentar** without erasing the credential.
+Expiry or a protected API `401` clears the stored credential and all personal routes,
+then shows **Tu sesión venció. Volvé a iniciar sesión.** The app checks the deadline
+while open and on returning from the background. Ordinary network failures do not
+end an active session. Flutter web is a development target and keeps its credential
+only in memory; page reload asks for login again. Release API calls require HTTPS.
+
+There is no logout button or recovery flow yet (HU01.5/HU01.4). To test another
+account on a development simulator, clear the app's secure storage or reset the
+simulator; do not assume reinstalling always clears iOS Keychain.
+
+Widget/client tests cover validation, password visibility, normalized requests,
+single submission, server/network errors, resend, login-to-empty-calendar,
+restoration across app instances, offline retry, stored/server expiry, nested route
+removal, Bearer headers and discarding stale responses from an earlier session.
+
+### Native integration check with local captured email
+
+The optional `integration_test/login_flow_test.dart` runs against a local backend
+and Mailpit, never a real mailbox. Start a capture inbox bound to loopback:
+
+```bash
+docker run --rm -d --name cicla-login-mailpit \
+  -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.27.8
+```
+
+In a separate terminal, from `backend/`, launch the test backend on port 8081:
+
+```bash
+SPRING_PROFILES_ACTIVE=smtp MAIL_USERNAME=test@example.com MAIL_PASSWORD=local-test \
+./scripts/run_local.sh -Dspring-boot.run.arguments='--server.port=8081 --spring.mail.host=127.0.0.1 --spring.mail.port=1025 --spring.mail.properties.mail.smtp.auth=false --spring.mail.properties.mail.smtp.starttls.enable=false --spring.mail.properties.mail.smtp.starttls.required=false --cicla.mail.from=cicla@example.com --cicla.mail.verification-base-url=http://127.0.0.1:8081'
+```
+
+These overrides disable SMTP authentication/TLS **only for the loopback capture**;
+the normal Gmail profile keeps both required. If `.env` defines active profiles,
+its values override inherited environment variables: ensure `smtp` is enabled.
+Use a disposable test database if synthetic account retention is undesirable;
+this check creates two accounts and clinical test records without deleting existing data.
+
+From `mobile/`, with a booted iPhone simulator:
+
+```bash
+flutter test integration_test/login_flow_test.dart -d <simulator-uuid> \
+  --dart-define=API_BASE_URL=http://127.0.0.1:8081 \
+  --dart-define=MAILPIT_URL=http://127.0.0.1:8025
+```
+
+This checks registration, pending-login rejection, the actual captured email link,
+verification, login through the UI, native Keychain persistence across fresh app/client
+instances, saved clinical data and a second account's empty history. It preserves
+any earlier simulator credential. Without `MAILPIT_URL`, the integration check is skipped.
+Stop the test backend and run `docker stop cicla-login-mailpit` when finished.

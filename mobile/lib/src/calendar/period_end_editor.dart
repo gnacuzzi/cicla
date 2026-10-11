@@ -7,14 +7,15 @@ import 'cicla_date_picker.dart';
 Future<PeriodRegistration?> editPeriodEnd(
   BuildContext context,
   PeriodRegistration period,
-  CiclaApiClient apiClient,
-) async {
+  CiclaApiClient apiClient, {
+  DateTime? initialDate,
+}) async {
   PeriodRegistration? updated;
   await showDialog<DateTime>(
     context: context,
     barrierDismissible: false,
     builder: (_) => CiclaDatePicker(
-      initialDate: period.end,
+      initialDate: initialDate ?? period.end,
       firstDate: period.start,
       onConfirm: (date) async {
         updated = await apiClient.updatePeriodEnd(period.id, date);

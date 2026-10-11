@@ -12,6 +12,93 @@ class CiclaApiClient {
   final AppConfig config;
   final http.Client _httpClient;
 
+  String? _accessToken;
+  VoidCallback? onSessionExpired;
+
+  void setAccessToken(String? value) {
+    _accessToken = value;
+  }
+
+  void _requireSecureTransport() {
+    if (kReleaseMode && config.registerUri.scheme != 'https') {
+      throw const CiclaApiException(
+        'Necesitás una conexión segura. Revisá la configuración de la app.',
+      );
+    }
+  }
+
+  Future<AuthSession> login(String email, String password) async {
+    _requireSecureTransport();
+    final response = await _httpClient
+        .post(
+          config.registerUri.replace(path: '/api/auth/login'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'email': email.trim().toLowerCase(),
+            'password': password,
+          }),
+        )
+        .timeout(const Duration(seconds: 30));
+    if ([400, 401, 403, 429].contains(response.statusCode)) {
+      final error = jsonDecode(response.body) as Map<String, dynamic>;
+      throw LoginApiException(
+        error['message'] as String,
+        code: error['code'] as String,
+        fieldErrors: Map<String, String>.from(error['fieldErrors'] as Map),
+      );
+    }
+    if (response.statusCode != 200) {
+      throw const CiclaApiException(
+        'No pudimos iniciar sesión. Intentá de nuevo.',
+      );
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return AuthSession(
+      token: data['accessToken'] as String,
+      expiresAt: DateTime.parse(data['expiresAt'] as String),
+      patient: PatientAccount.fromJson(data['patient'] as Map<String, dynamic>),
+    );
+  }
+
+  Future<AuthSession> getCurrentSession() async {
+    final token = _accessToken;
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(
+        config.registerUri.replace(path: '/api/auth/me'),
+        headers: headers,
+      ),
+    );
+    if (response.statusCode != 200 || token == null) {
+      throw const CiclaApiException(
+        'No pudimos comprobar tu sesión. Intentá de nuevo.',
+      );
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return AuthSession(
+      token: token,
+      expiresAt: DateTime.parse(data['expiresAt'] as String),
+      patient: PatientAccount.fromJson(data['patient'] as Map<String, dynamic>),
+    );
+  }
+
+  Future<http.Response> _personalRequest(
+    Future<http.Response> Function(Map<String, String>) send,
+  ) async {
+    _requireSecureTransport();
+    final token = _accessToken;
+    final response = await send({
+      'Content-Type': 'application/json',
+      if (token != null) 'Authorization': 'Bearer $token',
+    }).timeout(const Duration(seconds: 10));
+    // An old response must never repopulate a different or expired session.
+    if (token != _accessToken) throw const SessionExpiredException();
+    if (response.statusCode == 401) {
+      onSessionExpired?.call();
+      throw const SessionExpiredException();
+    }
+    return response;
+  }
+
   Future<PatientAccount> registerPatient({
     required String firstName,
     required String lastName,
@@ -80,13 +167,14 @@ class CiclaApiClient {
   }
 
   Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async {
-    final response = await _httpClient
-        .get(
-          config.symptomsUri.replace(
-            queryParameters: date == null ? null : {'date': _formatDate(date)},
-          ),
-        )
-        .timeout(const Duration(seconds: 10));
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(
+        config.symptomsUri.replace(
+          queryParameters: date == null ? null : {'date': _formatDate(date)},
+        ),
+        headers: headers,
+      ),
+    );
     if (response.statusCode != 200) {
       throw CiclaApiException(
         'Symptom history failed with status ${response.statusCode}',
@@ -103,10 +191,15 @@ class CiclaApiClient {
     DateTime date,
     String symptom,
   ) async {
-    final response = await _httpClient.post(
-      config.symptomsUri,
-      headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode({'date': _formatDate(date), 'symptom': symptom.trim()}),
+    final response = await _personalRequest(
+      (headers) => _httpClient.post(
+        config.symptomsUri,
+        headers: headers,
+        body: jsonEncode({
+          'date': _formatDate(date),
+          'symptom': symptom.trim(),
+        }),
+      ),
     );
     if (response.statusCode != 201) {
       throw CiclaApiException(
@@ -119,9 +212,9 @@ class CiclaApiClient {
   }
 
   Future<List<PeriodRegistration>> getPeriods() async {
-    final response = await _httpClient
-        .get(config.periodsUri)
-        .timeout(const Duration(seconds: 10));
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(config.periodsUri, headers: headers),
+    );
     if (response.statusCode != 200) {
       throw CiclaApiException(
         'Period history failed with status ${response.statusCode}',
@@ -149,10 +242,12 @@ class CiclaApiClient {
   }
 
   Future<PeriodRegistration> createPeriod(DateTime startDate) async {
-    final response = await _httpClient.post(
-      config.periodsUri,
-      headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode({'startDate': _formatDate(startDate)}),
+    final response = await _personalRequest(
+      (headers) => _httpClient.post(
+        config.periodsUri,
+        headers: headers,
+        body: jsonEncode({'startDate': _formatDate(startDate)}),
+      ),
     );
 
     if (response.statusCode != 201) {
@@ -167,13 +262,13 @@ class CiclaApiClient {
   }
 
   Future<PeriodRegistration> updatePeriodEnd(int id, DateTime endDate) async {
-    final response = await _httpClient
-        .patch(
-          config.periodsUri.replace(path: '${config.periodsUri.path}/$id'),
-          headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode({'endDate': _formatDate(endDate)}),
-        )
-        .timeout(const Duration(seconds: 10));
+    final response = await _personalRequest(
+      (headers) => _httpClient.patch(
+        config.periodsUri.replace(path: '${config.periodsUri.path}/$id'),
+        headers: headers,
+        body: jsonEncode({'endDate': _formatDate(endDate)}),
+      ),
+    );
     if (response.statusCode != 200) {
       throw CiclaApiException(
         'Period update failed with status ${response.statusCode}',
@@ -317,4 +412,30 @@ class PatientAccount {
     status: json['status'] as String,
     verificationEmailSent: json['verificationEmailSent'] as bool? ?? false,
   );
+}
+
+class AuthSession {
+  const AuthSession({
+    required this.token,
+    required this.expiresAt,
+    required this.patient,
+  });
+  final String token;
+  final DateTime expiresAt;
+  final PatientAccount patient;
+  @override
+  String toString() => 'AuthSession[redacted]';
+}
+
+class LoginApiException extends RegistrationApiException {
+  const LoginApiException(
+    super.message, {
+    required super.code,
+    required super.fieldErrors,
+  });
+}
+
+class SessionExpiredException extends CiclaApiException {
+  const SessionExpiredException()
+    : super('Tu sesión venció. Volvé a iniciar sesión.');
 }
