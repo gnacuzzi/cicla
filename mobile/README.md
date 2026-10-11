@@ -246,7 +246,10 @@ only in memory; page reload asks for login again. Release API calls require HTTP
 
 ### Profile and logout (HU01.5)
 
-The profile icon at the top right of the calendar opens **Perfil**. **Cerrar sesión**
+The profile icon at the top right of the calendar opens **Perfil**, which shows
+the authenticated patient's first name, last name, email and birth date
+(`DD/MM/YYYY`) from the server-validated session. These fields are read-only,
+remain in memory and are removed on logout or expiry. **Cerrar sesión**
 appears only there. It calls `POST /api/auth/logout` to revoke the current server
 credential, clears secure storage and personal routes, then returns to login.
 Other sessions and saved patient records remain intact. While submitting, actions

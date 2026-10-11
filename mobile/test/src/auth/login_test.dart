@@ -380,6 +380,15 @@ void main() {
       await tester.tap(find.byTooltip('Perfil'));
       await tester.pumpAndSettle();
       expect(find.text('Perfil'), findsOneWidget);
+      expect(find.text('Ana'), findsOneWidget);
+      expect(find.text('Pérez'), findsOneWidget);
+      expect(find.text('ana@example.com'), findsOneWidget);
+      expect(find.text('15/03/2000'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Cerrar sesión'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.tap(find.text('Cerrar sesión'));
       await tester.pump();
       expect(
@@ -433,6 +442,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Perfil'));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Cerrar sesión'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.tap(find.text('Cerrar sesión'));
       await tester.pumpAndSettle();
       expect(
@@ -443,6 +457,12 @@ void main() {
       );
       expect((await store.read())!.token, token);
       fail = false;
+      await tester.scrollUntilVisible(
+        find.text('Cerrar sesión'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Cerrar sesión'));
       await tester.pumpAndSettle();
       expect(await store.read(), isNull);

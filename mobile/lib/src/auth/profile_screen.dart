@@ -1,10 +1,16 @@
 import 'package:flutter/material.dart';
 
+import '../api/cicla_api_client.dart';
 import '../theme/cicla_theme.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.onSignOut});
+  const ProfileScreen({
+    super.key,
+    required this.patient,
+    required this.onSignOut,
+  });
 
+  final PatientAccount patient;
   final Future<void> Function() onSignOut;
 
   @override
@@ -62,6 +68,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
             const SizedBox(height: 32),
+            Text(
+              'Tu información',
+              style: editorialStyle.copyWith(fontSize: 25),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              decoration: BoxDecoration(
+                color: CiclaColors.surface,
+                border: Border.all(color: CiclaColors.border),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _ProfileField(
+                    label: 'Nombre',
+                    value: widget.patient.firstName,
+                  ),
+                  const Divider(height: 1),
+                  _ProfileField(
+                    label: 'Apellido',
+                    value: widget.patient.lastName,
+                  ),
+                  const Divider(height: 1),
+                  _ProfileField(label: 'Email', value: widget.patient.email),
+                  const Divider(height: 1),
+                  _ProfileField(
+                    label: 'Fecha de nacimiento',
+                    value: widget.patient.birthDate
+                        .split('-')
+                        .reversed
+                        .join('/'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 28),
             if (_failed) ...[
               Semantics(
                 liveRegion: true,
@@ -88,6 +132,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         ),
       ),
+    ),
+  );
+}
+
+class _ProfileField extends StatelessWidget {
+  const _ProfileField({required this.label, required this.value});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 13, color: CiclaColors.muted),
+        ),
+        const SizedBox(height: 6),
+        SelectableText(
+          value,
+          style: const TextStyle(fontSize: 16, height: 1.4),
+        ),
+      ],
     ),
   );
 }

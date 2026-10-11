@@ -164,8 +164,12 @@ class _CiclaAppState extends State<CiclaApp> with WidgetsBindingObserver {
   }
 
   void _openProfile() {
+    final patient = _session?.patient;
+    if (patient == null) return;
     _navigator.currentState?.push<void>(
-      MaterialPageRoute(builder: (_) => ProfileScreen(onSignOut: _signedOut)),
+      MaterialPageRoute(
+        builder: (_) => ProfileScreen(patient: patient, onSignOut: _signedOut),
+      ),
     );
   }
 

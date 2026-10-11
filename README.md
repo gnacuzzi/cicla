@@ -148,7 +148,8 @@ En iOS y Android, la sesión se guarda en almacenamiento protegido y dura **30 d
 desde el login, incluso al cerrar la app. Al abrirla se valida contra el backend.
 Flutter web de desarrollo conserva la sesión únicamente en memoria: recargar requiere
 volver a ingresar. No se guarda la contraseña. El ícono de perfil, arriba a la derecha,
-abre la pantalla donde está **Cerrar sesión** (HU01.5): revoca la sesión actual,
+abre una pantalla con nombre, apellido, email y fecha de nacimiento de la paciente,
+en modo consulta. Allí está **Cerrar sesión** (HU01.5): revoca la sesión actual,
 borra la credencial local y vuelve al login. Los registros de la paciente se conservan.
 Si falla la conexión, permite reintentar. Recuperación queda para HU01.4.
 
