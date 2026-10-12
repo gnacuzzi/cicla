@@ -15,6 +15,7 @@ import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -164,6 +165,82 @@ class BloodAnalysisJdbcDaoIntegrationTest {
         var unchanged = dao.findById(1L, created.id()).orElseThrow();
         assertEquals(LocalDate.of(2026, 10, 10), unchanged.analysisDate());
         assertEquals(1, unchanged.results().size());
+    }
+
+    @Test
+    void confirmsPendingAnalysisWithFinalResultsAndOriginalDocument() {
+        byte[] pdf = "%PDF original".getBytes(StandardCharsets.UTF_8);
+        var created = dao.createPending(1L, new NewBloodAnalysis(UUID.randomUUID(),
+                new NewAnalysisDocument("original.pdf", "application/pdf", pdf),
+                null, ExtractionStatus.PARTIAL,
+                List.of(new NewAnalysisResult(0, "Glucosa", null, AnalysisValueType.UNKNOWN,
+                        null, null, ResultClassification.UNCLASSIFIED))));
+        var finalResults = List.of(
+                new NewAnalysisResult(0, "Glucosa", "92", AnalysisValueType.NUMERIC, "mg/dL",
+                        new ReferenceRange("70", "100", "70 - 100 mg/dL"),
+                        ResultClassification.WITHIN_RANGE),
+                new NewAnalysisResult(1, "Anticuerpos", "Negativo", AnalysisValueType.QUALITATIVE,
+                        null, new ReferenceRange(null, null, "Negativo"),
+                        ResultClassification.UNCLASSIFIED));
+
+        var confirmed = dao.confirmPending(1L, created.id(), LocalDate.of(2026, 10, 12), finalResults)
+                .orElseThrow();
+
+        assertEquals("CONFIRMED", confirmed.status().name());
+        assertEquals(LocalDate.of(2026, 10, 12), confirmed.analysisDate());
+        assertNotNull(confirmed.confirmedAt());
+        assertEquals(2, confirmed.results().size());
+        assertEquals("92", confirmed.results().getFirst().value());
+        assertEquals("Negativo", confirmed.results().get(1).value());
+        assertEquals(created.document().id(), confirmed.document().id());
+        assertArrayEquals(pdf, dao.findDocumentByAnalysisId(1L, created.id()).orElseThrow().content());
+    }
+
+    @Test
+    void doesNotConfirmAnalysisOwnedByAnotherPatient() {
+        long otherPatient = insertPatient();
+        var created = dao.createPending(1L, analysis("privado.pdf", LocalDate.of(2026, 10, 10)));
+
+        var result = dao.confirmPending(otherPatient, created.id(), LocalDate.of(2026, 10, 12), List.of());
+
+        assertTrue(result.isEmpty());
+        var unchanged = dao.findById(1L, created.id()).orElseThrow();
+        assertEquals("PENDING_REVIEW", unchanged.status().name());
+        assertNull(unchanged.confirmedAt());
+        assertEquals(1, unchanged.results().size());
+    }
+
+    @Test
+    void doesNotConfirmAnalysisThatIsAlreadyConfirmed() {
+        var created = dao.createPending(1L, analysis("confirmado.pdf", LocalDate.of(2026, 10, 10)));
+        confirm(created.id());
+
+        var result = dao.confirmPending(1L, created.id(), LocalDate.of(2026, 10, 12), List.of());
+
+        assertTrue(result.isEmpty());
+        var unchanged = dao.findById(1L, created.id()).orElseThrow();
+        assertEquals(LocalDate.of(2026, 10, 10), unchanged.analysisDate());
+        assertEquals(1, unchanged.results().size());
+    }
+
+    @Test
+    void rollsBackConfirmationWhenReplacingResultsFails() {
+        var created = dao.createPending(1L, analysis("rollback.pdf", LocalDate.of(2026, 10, 10)));
+        var duplicatedPositions = List.of(
+                new NewAnalysisResult(0, "Glucosa", "92", AnalysisValueType.NUMERIC, "mg/dL",
+                        null, ResultClassification.UNCLASSIFIED),
+                new NewAnalysisResult(0, "Hemoglobina", "13.2", AnalysisValueType.NUMERIC, "g/dL",
+                        null, ResultClassification.UNCLASSIFIED));
+
+        assertThrows(DataIntegrityViolationException.class, () -> transaction.executeWithoutResult(status ->
+                dao.confirmPending(1L, created.id(), LocalDate.of(2026, 10, 12), duplicatedPositions)));
+
+        var unchanged = dao.findById(1L, created.id()).orElseThrow();
+        assertEquals("PENDING_REVIEW", unchanged.status().name());
+        assertNull(unchanged.confirmedAt());
+        assertEquals(LocalDate.of(2026, 10, 10), unchanged.analysisDate());
+        assertEquals(1, unchanged.results().size());
+        assertEquals("Glucosa", unchanged.results().getFirst().originalName());
     }
 
     @Test

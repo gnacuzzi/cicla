@@ -52,6 +52,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -225,6 +226,63 @@ class BloodAnalysisControllerTest {
     }
 
     @Test
+    void confirmsReviewedAnalysisForAuthenticatedPatient() throws Exception {
+        BloodAnalysis confirmed = confirmedReviewedAnalysis();
+        when(service.confirm(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 11)), any()))
+                .thenReturn(Optional.of(confirmed));
+
+        mvc.perform(put("/api/analyses/37/confirmation")
+                        .contentType("application/json")
+                        .content(reviewedAnalysisJson()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(37))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.analysisDate").value("2026-10-11"))
+                .andExpect(jsonPath("$.results.length()").value(2))
+                .andExpect(jsonPath("$.results[0].value").value("92"));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<NewAnalysisResult>> results = ArgumentCaptor.forClass(List.class);
+        verify(service).confirm(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 11)), results.capture());
+        assertEquals(List.of(0, 1), results.getValue().stream().map(NewAnalysisResult::position).toList());
+        assertEquals(ResultClassification.UNCLASSIFIED, results.getValue().getFirst().classification());
+    }
+
+    @Test
+    void hidesMissingOrOtherPatientsAnalysisDuringConfirmation() throws Exception {
+        when(service.confirm(eq(1L), eq(99L), any(), any())).thenReturn(Optional.empty());
+
+        mvc.perform(put("/api/analyses/99/confirmation")
+                        .contentType("application/json")
+                        .content(reviewedAnalysisJson()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ANALYSIS_NOT_FOUND"));
+    }
+
+    @Test
+    void rejectsConfirmationWithDifferentDataAfterAnalysisWasConfirmed() throws Exception {
+        when(service.confirm(eq(1L), eq(37L), any(), any()))
+                .thenThrow(new IllegalStateException("Analysis was already confirmed with different data"));
+
+        mvc.perform(put("/api/analyses/37/confirmation")
+                        .contentType("application/json")
+                        .content(reviewedAnalysisJson()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_ANALYSIS_STATE"));
+    }
+
+    @Test
+    void rejectsIncompleteConfirmationAsValidationFailure() throws Exception {
+        mvc.perform(put("/api/analyses/37/confirmation")
+                        .contentType("application/json")
+                        .content("{\"analysisDate\":\"2026-10-11\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
     void rejectsMissingOrMalformedIdempotencyKeyWithoutCallingService() throws Exception {
         mvc.perform(upload(pdf("laboratorio.pdf")))
                 .andExpect(status().isBadRequest())
@@ -290,6 +348,36 @@ class BloodAnalysisControllerTest {
         return multipart("/api/analyses").file(file);
     }
 
+    private static String reviewedAnalysisJson() {
+        return """
+                {
+                  "analysisDate": "2026-10-11",
+                  "results": [
+                    {
+                      "id": 501,
+                      "originalName": "Glucosa en sangre",
+                      "value": "92",
+                      "valueType": "NUMERIC",
+                      "unit": "mg/dL",
+                      "referenceRange": {
+                        "minimum": "70",
+                        "maximum": "100",
+                        "originalText": "70 - 100 mg/dL"
+                      }
+                    },
+                    {
+                      "id": null,
+                      "originalName": "Anticuerpos",
+                      "value": "Negativo",
+                      "valueType": "QUALITATIVE",
+                      "unit": null,
+                      "referenceRange": null
+                    }
+                  ]
+                }
+                """;
+    }
+
     private static BloodAnalysis pendingAnalysis() {
         Instant now = Instant.parse("2026-10-12T12:00:00Z");
         var document = new AnalysisDocumentMetadata(81L, "laboratorio.pdf", "application/pdf", PDF.length,
@@ -317,5 +405,12 @@ class BloodAnalysisControllerTest {
         return new BloodAnalysis(pending.id(), pending.patientId(), pending.document(), pending.status(),
                 pending.extractionStatus(), LocalDate.of(2026, 10, 11), results, pending.createdAt(),
                 pending.updatedAt(), pending.confirmedAt());
+    }
+
+    private static BloodAnalysis confirmedReviewedAnalysis() {
+        BloodAnalysis reviewed = correctedPendingAnalysis();
+        return new BloodAnalysis(reviewed.id(), reviewed.patientId(), reviewed.document(), AnalysisStatus.CONFIRMED,
+                reviewed.extractionStatus(), reviewed.analysisDate(), reviewed.results(), reviewed.createdAt(),
+                reviewed.updatedAt(), Instant.parse("2026-10-12T13:00:00Z"));
     }
 }

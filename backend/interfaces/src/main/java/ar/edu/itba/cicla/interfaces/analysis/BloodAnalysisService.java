@@ -16,6 +16,8 @@ public interface BloodAnalysisService {
     BloodAnalysis createPending(long patientId, NewBloodAnalysis analysis);
     Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
                                           LocalDate analysisDate, List<NewAnalysisResult> results);
+    Optional<BloodAnalysis> confirm(long patientId, long analysisId,
+                                    LocalDate analysisDate, List<NewAnalysisResult> results);
     List<BloodAnalysis> listConfirmed(long patientId);
     Optional<BloodAnalysis> findById(long patientId, long analysisId);
     Optional<AnalysisDocument> findDocumentByAnalysisId(long patientId, long analysisId);

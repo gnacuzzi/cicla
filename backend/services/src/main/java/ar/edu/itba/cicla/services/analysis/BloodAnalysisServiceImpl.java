@@ -3,6 +3,7 @@ package ar.edu.itba.cicla.services.analysis;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisDao;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisService;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
+import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
@@ -14,6 +15,7 @@ import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -86,6 +88,31 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     }
 
     @Override
+    public Optional<BloodAnalysis> confirm(long patientId, long analysisId,
+                                           LocalDate analysisDate,
+                                           List<NewAnalysisResult> results) {
+        requirePositive(patientId, "patientId");
+        requirePositive(analysisId, "analysisId");
+        validateConfirmation(analysisDate, results);
+        List<NewAnalysisResult> finalResults = List.copyOf(results);
+
+        Optional<BloodAnalysis> current = dao.findById(patientId, analysisId);
+        if (current.isEmpty()) return Optional.empty();
+        if (current.orElseThrow().status() == AnalysisStatus.CONFIRMED) {
+            return Optional.of(idempotentConfirmation(current.orElseThrow(), analysisDate, finalResults));
+        }
+
+        Optional<BloodAnalysis> confirmed = dao.confirmPending(
+                patientId, analysisId, analysisDate, finalResults);
+        if (confirmed.isPresent()) return confirmed;
+
+        // Otra solicitud pudo confirmar el análisis entre la lectura y la actualización.
+        BloodAnalysis concurrent = dao.findById(patientId, analysisId)
+                .orElseThrow(() -> new IllegalStateException("Analysis is no longer available"));
+        return Optional.of(idempotentConfirmation(concurrent, analysisDate, finalResults));
+    }
+
+    @Override
     public List<BloodAnalysis> listConfirmed(long patientId) {
         requirePositive(patientId, "patientId");
         return List.copyOf(dao.findConfirmedByPatientId(patientId));
@@ -114,8 +141,51 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     private static void validateResultPositions(List<NewAnalysisResult> results) {
         Set<Integer> positions = new HashSet<>();
         boolean allUnique = results.stream()
-                .allMatch(result -> positions.add(result.position()));
+                .allMatch(result -> result != null && positions.add(result.position()));
         if (!allUnique) throw new IllegalArgumentException("result positions must be unique");
+    }
+
+    private static void validateConfirmation(LocalDate analysisDate, List<NewAnalysisResult> results) {
+        if (analysisDate == null) throw new IllegalArgumentException("analysisDate is required");
+        if (results == null || results.isEmpty()) {
+            throw new IllegalArgumentException("at least one result is required");
+        }
+        validateResultPositions(results);
+        boolean complete = results.stream().allMatch(result -> hasText(result.originalName())
+                && hasText(result.value()));
+        if (!complete) throw new IllegalArgumentException("result name and value are required");
+    }
+
+    private static BloodAnalysis idempotentConfirmation(BloodAnalysis analysis, LocalDate analysisDate,
+                                                         List<NewAnalysisResult> results) {
+        if (analysis.status() != AnalysisStatus.CONFIRMED
+                || !Objects.equals(analysis.analysisDate(), analysisDate)
+                || !sameResults(analysis.results(), results)) {
+            throw new IllegalStateException("Analysis was already confirmed with different data");
+        }
+        return analysis;
+    }
+
+    private static boolean sameResults(List<AnalysisResult> persisted, List<NewAnalysisResult> requested) {
+        if (persisted.size() != requested.size()) return false;
+        for (int index = 0; index < persisted.size(); index++) {
+            AnalysisResult actual = persisted.get(index);
+            NewAnalysisResult expected = requested.get(index);
+            if (actual.position() != expected.position()
+                    || !Objects.equals(actual.originalName(), expected.originalName())
+                    || !Objects.equals(actual.value(), expected.value())
+                    || actual.valueType() != expected.valueType()
+                    || !Objects.equals(actual.unit(), expected.unit())
+                    || !Objects.equals(actual.referenceRange(), expected.referenceRange())
+                    || actual.classification() != expected.classification()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     private static void requirePositive(long id, String field) {

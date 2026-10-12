@@ -82,6 +82,25 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     }
 
     @Override
+    @Transactional
+    public Optional<BloodAnalysis> confirmPending(long patientId, long analysisId,
+                                                  LocalDate analysisDate,
+                                                  List<NewAnalysisResult> results) {
+        int updated = jdbc.update("""
+                UPDATE blood_analyses
+                SET analysis_date = ?, status = 'CONFIRMED',
+                    confirmed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND patient_id = ? AND status = 'PENDING_REVIEW'
+                """, analysisDate == null ? null : Date.valueOf(analysisDate), analysisId, patientId);
+        if (updated == 0) return Optional.empty();
+
+        jdbc.update("DELETE FROM blood_analysis_results WHERE analysis_id = ?", analysisId);
+        for (NewAnalysisResult result : results) insertResult(analysisId, result);
+
+        return findById(patientId, analysisId);
+    }
+
+    @Override
     public List<BloodAnalysis> findConfirmedByPatientId(long patientId) {
         String sql = ANALYSIS_SELECT + """
                 AND a.status = 'CONFIRMED'
