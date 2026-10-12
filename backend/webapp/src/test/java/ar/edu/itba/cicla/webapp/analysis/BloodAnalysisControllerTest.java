@@ -6,6 +6,11 @@ import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
+import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
+import ar.edu.itba.cicla.model.analysis.AnalysisResult;
+import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
+import ar.edu.itba.cicla.model.analysis.ReferenceRange;
+import ar.edu.itba.cicla.model.analysis.ResultClassification;
 import ar.edu.itba.cicla.model.analysis.exception.DocumentRejectionReason;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
@@ -18,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,6 +51,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -132,6 +139,92 @@ class BloodAnalysisControllerTest {
     }
 
     @Test
+    void updatesPendingAnalysisWithAuthenticatedPatientsCorrections() throws Exception {
+        BloodAnalysis updated = correctedPendingAnalysis();
+        when(service.updatePending(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 11)), any()))
+                .thenReturn(Optional.of(updated));
+
+        mvc.perform(patch("/api/analyses/37")
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "analysisDate": "2026-10-11",
+                                  "results": [
+                                    {
+                                      "id": 501,
+                                      "originalName": "Glucosa en sangre",
+                                      "value": "92",
+                                      "valueType": "NUMERIC",
+                                      "unit": "mg/dL",
+                                      "referenceRange": {
+                                        "minimum": "70",
+                                        "maximum": "100",
+                                        "originalText": "70 - 100 mg/dL"
+                                      }
+                                    },
+                                    {
+                                      "id": null,
+                                      "originalName": "Anticuerpos",
+                                      "value": "Negativo",
+                                      "unit": null,
+                                      "referenceRange": null
+                                    }
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(37))
+                .andExpect(jsonPath("$.analysisDate").value("2026-10-11"))
+                .andExpect(jsonPath("$.results.length()").value(2))
+                .andExpect(jsonPath("$.results[0].originalName").value("Glucosa en sangre"))
+                .andExpect(jsonPath("$.results[0].classification").value("WITHIN_RANGE"));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<NewAnalysisResult>> results = ArgumentCaptor.forClass(List.class);
+        verify(service).updatePending(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 11)), results.capture());
+        assertEquals(0, results.getValue().getFirst().position());
+        assertEquals(AnalysisValueType.NUMERIC, results.getValue().getFirst().valueType());
+        assertEquals(ResultClassification.UNCLASSIFIED, results.getValue().getFirst().classification());
+        assertEquals(1, results.getValue().get(1).position());
+        assertEquals(AnalysisValueType.UNKNOWN, results.getValue().get(1).valueType());
+        assertEquals(ResultClassification.UNCLASSIFIED, results.getValue().get(1).classification());
+    }
+
+    @Test
+    void hidesMissingOrOtherPatientsAnalysisAsNotFound() throws Exception {
+        when(service.updatePending(eq(1L), eq(99L), any(), any())).thenReturn(Optional.empty());
+
+        mvc.perform(patch("/api/analyses/99")
+                        .contentType("application/json")
+                        .content("{\"analysisDate\":null,\"results\":[]}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ANALYSIS_NOT_FOUND"));
+    }
+
+    @Test
+    void rejectsEditingAnalysisThatIsNoLongerPending() throws Exception {
+        when(service.updatePending(eq(1L), eq(37L), any(), any()))
+                .thenThrow(new IllegalStateException("Only pending analyses can be updated"));
+
+        mvc.perform(patch("/api/analyses/37")
+                        .contentType("application/json")
+                        .content("{\"analysisDate\":null,\"results\":[]}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_ANALYSIS_STATE"));
+    }
+
+    @Test
+    void rejectsDraftWithoutResults() throws Exception {
+        mvc.perform(patch("/api/analyses/37")
+                        .contentType("application/json")
+                        .content("{\"analysisDate\":\"2026-10-11\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
     void rejectsMissingOrMalformedIdempotencyKeyWithoutCallingService() throws Exception {
         mvc.perform(upload(pdf("laboratorio.pdf")))
                 .andExpect(status().isBadRequest())
@@ -211,5 +304,18 @@ class BloodAnalysisControllerTest {
                 "0".repeat(64), now);
         return new BloodAnalysis(id, 1L, document, AnalysisStatus.CONFIRMED, ExtractionStatus.COMPLETED,
                 date, List.of(), now, now, now);
+    }
+
+    private static BloodAnalysis correctedPendingAnalysis() {
+        BloodAnalysis pending = pendingAnalysis();
+        List<AnalysisResult> results = List.of(
+                new AnalysisResult(501L, pending.id(), 0, "Glucosa en sangre", "92",
+                        AnalysisValueType.NUMERIC, "mg/dL", new ReferenceRange("70", "100", "70 - 100 mg/dL"),
+                        ResultClassification.WITHIN_RANGE),
+                new AnalysisResult(502L, pending.id(), 1, "Anticuerpos", "Negativo",
+                        AnalysisValueType.UNKNOWN, null, null, ResultClassification.UNCLASSIFIED));
+        return new BloodAnalysis(pending.id(), pending.patientId(), pending.document(), pending.status(),
+                pending.extractionStatus(), LocalDate.of(2026, 10, 11), results, pending.createdAt(),
+                pending.updatedAt(), pending.confirmedAt());
     }
 }

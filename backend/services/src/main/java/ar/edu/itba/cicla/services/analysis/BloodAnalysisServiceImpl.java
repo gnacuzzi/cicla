@@ -3,12 +3,15 @@ package ar.edu.itba.cicla.services.analysis;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisDao;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisService;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
+import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
+import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
+import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -44,7 +47,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
             throw new IllegalArgumentException("document fileName must have between 1 and 255 characters");
         }
         PdfDocumentValidator.validate(analysis.document());
-        validateResultPositions(analysis);
+        validateResultPositions(analysis.results());
 
         String sha256 = analysis.document().sha256();
         Optional<BloodAnalysis> previous = dao.findByIdempotencyKey(patientId, analysis.idempotencyKey());
@@ -57,6 +60,29 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
                     .orElseThrow(() -> exception);
             return retried(concurrent, sha256);
         }
+    }
+
+    @Override
+    public Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
+                                                 LocalDate analysisDate,
+                                                 List<NewAnalysisResult> results) {
+        requirePositive(patientId, "patientId");
+        requirePositive(analysisId, "analysisId");
+        if (results == null) throw new IllegalArgumentException("results are required");
+        validateResultPositions(results);
+
+        Optional<BloodAnalysis> current = dao.findById(patientId, analysisId);
+        if (current.isEmpty()) return Optional.empty();
+        if (current.orElseThrow().status() != AnalysisStatus.PENDING_REVIEW) {
+            throw new IllegalStateException("Only pending analyses can be updated");
+        }
+
+        Optional<BloodAnalysis> updated = dao.updatePending(
+                patientId, analysisId, analysisDate, List.copyOf(results));
+        if (updated.isEmpty()) {
+            throw new IllegalStateException("Analysis is no longer pending");
+        }
+        return updated;
     }
 
     @Override
@@ -85,9 +111,9 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         return previous;
     }
 
-    private static void validateResultPositions(NewBloodAnalysis analysis) {
+    private static void validateResultPositions(List<NewAnalysisResult> results) {
         Set<Integer> positions = new HashSet<>();
-        boolean allUnique = analysis.results().stream()
+        boolean allUnique = results.stream()
                 .allMatch(result -> positions.add(result.position()));
         if (!allUnique) throw new IllegalArgumentException("result positions must be unique");
     }

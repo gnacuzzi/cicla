@@ -33,6 +33,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class BloodAnalysisServiceTest {
@@ -186,6 +187,76 @@ class BloodAnalysisServiceTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> new BloodAnalysisServiceImpl(dao).upload(7L, UUID.randomUUID(), document));
+
+        verifyNoInteractions(dao);
+    }
+
+    @Test
+    void updatesPendingDraftAssociatedWithPatient() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysis current = persistedAnalysis(validRequest());
+        LocalDate correctedDate = LocalDate.of(2026, 10, 11);
+        List<NewAnalysisResult> correctedResults = List.of(result(0, "Glucosa"));
+        BloodAnalysis updated = new BloodAnalysis(
+                current.id(), current.patientId(), current.document(), current.status(),
+                current.extractionStatus(), correctedDate, current.results(), current.createdAt(),
+                current.updatedAt(), current.confirmedAt());
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
+        when(dao.updatePending(7L, 11L, correctedDate, correctedResults))
+                .thenReturn(Optional.of(updated));
+
+        Optional<BloodAnalysis> result = new BloodAnalysisServiceImpl(dao)
+                .updatePending(7L, 11L, correctedDate, correctedResults);
+
+        assertEquals(Optional.of(updated), result);
+        verify(dao).findById(7L, 11L);
+        verify(dao).updatePending(7L, 11L, correctedDate, correctedResults);
+    }
+
+    @Test
+    void missingAnalysisDoesNotReachUpdate() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        when(dao.findById(7L, 99L)).thenReturn(Optional.empty());
+
+        Optional<BloodAnalysis> result = new BloodAnalysisServiceImpl(dao)
+                .updatePending(7L, 99L, null, List.of());
+
+        assertEquals(Optional.empty(), result);
+        verify(dao).findById(7L, 99L);
+        verifyNoMoreInteractions(dao);
+    }
+
+    @Test
+    void confirmedAnalysisDoesNotReachUpdate() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysis pending = persistedAnalysis(validRequest());
+        BloodAnalysis confirmed = new BloodAnalysis(
+                pending.id(), pending.patientId(), pending.document(), AnalysisStatus.CONFIRMED,
+                pending.extractionStatus(), pending.analysisDate(), pending.results(), pending.createdAt(),
+                pending.updatedAt(), Instant.parse("2026-10-12T13:00:00Z"));
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(confirmed));
+        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao);
+
+        assertThrows(IllegalStateException.class,
+                () -> service.updatePending(7L, 11L, confirmed.analysisDate(), List.of()));
+
+        verify(dao).findById(7L, 11L);
+        verifyNoMoreInteractions(dao);
+    }
+
+    @Test
+    void invalidDraftDoesNotReachPersistence() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao);
+        List<NewAnalysisResult> duplicates = List.of(
+                result(0, "Glucosa"), result(0, "Hemoglobina"));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.updatePending(7L, 11L, null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.updatePending(7L, 11L, null, duplicates));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.updatePending(0, 11L, null, List.of()));
 
         verifyNoInteractions(dao);
     }

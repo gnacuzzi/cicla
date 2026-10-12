@@ -2,8 +2,10 @@ package ar.edu.itba.cicla.interfaces.analysis;
 
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
+import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -12,6 +14,8 @@ public interface BloodAnalysisService {
     /** Valida y almacena el PDF de la paciente y crea un análisis pendiente de revisión. */
     BloodAnalysis upload(long patientId, UUID idempotencyKey, NewAnalysisDocument document);
     BloodAnalysis createPending(long patientId, NewBloodAnalysis analysis);
+    Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
+                                          LocalDate analysisDate, List<NewAnalysisResult> results);
     List<BloodAnalysis> listConfirmed(long patientId);
     Optional<BloodAnalysis> findById(long patientId, long analysisId);
     Optional<AnalysisDocument> findDocumentByAnalysisId(long patientId, long analysisId);
