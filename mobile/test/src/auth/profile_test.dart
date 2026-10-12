@@ -15,6 +15,7 @@ void main() {
         email: 'maria.elena.fernandez.de.los.santos@example.com',
         birthDate: '1998-12-31',
         status: 'VERIFIED',
+        age: 27,
       );
       await tester.pumpWidget(
         MaterialApp(
@@ -42,6 +43,13 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('31/12/1998'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('27 años'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Edad'), findsOneWidget);
+      expect(find.text('27 años'), findsOneWidget);
       expect(find.byType(TextFormField), findsNothing);
       expect(find.text('Contraseña'), findsNothing);
       await tester.scrollUntilVisible(
@@ -52,4 +60,37 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final age in <int?>[0, 1, null]) {
+    testWidgets('profile handles age $age and missing birth date', (
+      tester,
+    ) async {
+      final patient = PatientAccount(
+        id: 27,
+        firstName: 'Ana',
+        lastName: 'Pérez',
+        email: 'ana@example.com',
+        birthDate: age == null ? null : '2025-10-12',
+        status: 'VERIFIED',
+        age: age,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildCiclaTheme(),
+          home: ProfileScreen(patient: patient, onSignOut: () async {}),
+        ),
+      );
+      await tester.scrollUntilVisible(
+        find.text('Edad'),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      if (age == null) {
+        expect(find.text('Sin información'), findsNWidgets(2));
+      } else {
+        expect(find.text(age == 1 ? '1 año' : '0 años'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
