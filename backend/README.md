@@ -55,8 +55,10 @@ The root README describes starting Flutter together with these services.
 
 ## Run locally with Java and Maven
 
-Use this alternative when testing SMTP with `backend/.env`. The Docker launcher
-uses the default local configuration and does not load this file into the container.
+The local launcher loads `backend/.env`. Docker Compose also forwards the SMTP
+profile, credentials, sender, and email link origin from that file to the backend
+container. After editing `.env`, recreate the container; restarting alone keeps
+its previous environment. With no configured profile, both launchers use local defaults.
 
 ```bash
 cd backend
