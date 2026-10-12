@@ -3,6 +3,7 @@ package ar.edu.itba.cicla.services.analysis;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisDao;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
+import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
@@ -261,6 +262,108 @@ class BloodAnalysisServiceTest {
         verifyNoInteractions(dao);
     }
 
+    @Test
+    void confirmsPendingAnalysisAssociatedWithPatient() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysis pending = persistedAnalysis(validRequest());
+        LocalDate date = LocalDate.of(2026, 10, 12);
+        List<NewAnalysisResult> results = List.of(result(0, "Glucosa"));
+        BloodAnalysis confirmed = confirmedAnalysis(pending, date, results);
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending));
+        when(dao.confirmPending(7L, 11L, date, results)).thenReturn(Optional.of(confirmed));
+
+        Optional<BloodAnalysis> response = new BloodAnalysisServiceImpl(dao)
+                .confirm(7L, 11L, date, results);
+
+        assertEquals(Optional.of(confirmed), response);
+        verify(dao).findById(7L, 11L);
+        verify(dao).confirmPending(7L, 11L, date, results);
+    }
+
+    @Test
+    void missingAnalysisDoesNotReachConfirmation() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        LocalDate date = LocalDate.of(2026, 10, 12);
+        List<NewAnalysisResult> results = List.of(result(0, "Glucosa"));
+        when(dao.findById(7L, 99L)).thenReturn(Optional.empty());
+
+        Optional<BloodAnalysis> response = new BloodAnalysisServiceImpl(dao)
+                .confirm(7L, 99L, date, results);
+
+        assertEquals(Optional.empty(), response);
+        verify(dao).findById(7L, 99L);
+        verifyNoMoreInteractions(dao);
+    }
+
+    @Test
+    void retryingSameConfirmationReturnsConfirmedAnalysisWithoutWritingAgain() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        LocalDate date = LocalDate.of(2026, 10, 12);
+        List<NewAnalysisResult> results = List.of(result(0, "Glucosa"));
+        BloodAnalysis confirmed = confirmedAnalysis(persistedAnalysis(validRequest()), date, results);
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(confirmed));
+
+        Optional<BloodAnalysis> response = new BloodAnalysisServiceImpl(dao)
+                .confirm(7L, 11L, date, results);
+
+        assertEquals(Optional.of(confirmed), response);
+        verify(dao, never()).confirmPending(anyLong(), anyLong(), any(), any());
+    }
+
+    @Test
+    void retryingConfirmationWithDifferentDataIsRejected() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        LocalDate confirmedDate = LocalDate.of(2026, 10, 12);
+        List<NewAnalysisResult> results = List.of(result(0, "Glucosa"));
+        BloodAnalysis confirmed = confirmedAnalysis(persistedAnalysis(validRequest()), confirmedDate, results);
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(confirmed));
+
+        assertThrows(IllegalStateException.class, () -> new BloodAnalysisServiceImpl(dao)
+                .confirm(7L, 11L, confirmedDate.plusDays(1), results));
+
+        verify(dao, never()).confirmPending(anyLong(), anyLong(), any(), any());
+    }
+
+    @Test
+    void concurrentSameConfirmationReturnsAnalysisCreatedByOtherRequest() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        LocalDate date = LocalDate.of(2026, 10, 12);
+        List<NewAnalysisResult> results = List.of(result(0, "Glucosa"));
+        BloodAnalysis pending = persistedAnalysis(validRequest());
+        BloodAnalysis confirmed = confirmedAnalysis(pending, date, results);
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending), Optional.of(confirmed));
+        when(dao.confirmPending(7L, 11L, date, results)).thenReturn(Optional.empty());
+
+        Optional<BloodAnalysis> response = new BloodAnalysisServiceImpl(dao)
+                .confirm(7L, 11L, date, results);
+
+        assertEquals(Optional.of(confirmed), response);
+        verify(dao).confirmPending(7L, 11L, date, results);
+    }
+
+    @Test
+    void invalidConfirmationDoesNotReachPersistence() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao);
+        LocalDate date = LocalDate.of(2026, 10, 12);
+        List<NewAnalysisResult> duplicates = List.of(result(0, "Glucosa"), result(0, "Hemoglobina"));
+        List<NewAnalysisResult> missingName = List.of(result(0, " "));
+        List<NewAnalysisResult> missingValue = List.of(new NewAnalysisResult(0, "Glucosa", null,
+                AnalysisValueType.UNKNOWN, null, null, ResultClassification.UNCLASSIFIED));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.confirm(7L, 11L, null, List.of(result(0, "Glucosa"))));
+        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, date, null));
+        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, date, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, date, duplicates));
+        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, date, missingName));
+        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, date, missingValue));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.confirm(0, 11L, date, List.of(result(0, "Glucosa"))));
+
+        verifyNoInteractions(dao);
+    }
+
     private static NewBloodAnalysis validRequest() {
         return requestWith(UUID.randomUUID(), TestPdfs.onePage());
     }
@@ -291,5 +394,17 @@ class BloodAnalysisServiceTest {
                 id + 10, "analysis.pdf", "application/pdf", 3L, "hash", now);
         return new BloodAnalysis(id, 7L, document, AnalysisStatus.CONFIRMED,
                 ExtractionStatus.COMPLETED, analysisDate, List.of(), now, now, now);
+    }
+
+    private static BloodAnalysis confirmedAnalysis(BloodAnalysis pending, LocalDate analysisDate,
+                                                    List<NewAnalysisResult> requestedResults) {
+        List<AnalysisResult> results = requestedResults.stream()
+                .map(result -> new AnalysisResult(result.position() + 31L, pending.id(), result.position(),
+                        result.originalName(), result.value(), result.valueType(), result.unit(),
+                        result.referenceRange(), result.classification()))
+                .toList();
+        return new BloodAnalysis(pending.id(), pending.patientId(), pending.document(), AnalysisStatus.CONFIRMED,
+                pending.extractionStatus(), analysisDate, results, pending.createdAt(), pending.updatedAt(),
+                Instant.parse("2026-10-12T13:00:00Z"));
     }
 }
