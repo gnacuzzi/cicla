@@ -39,11 +39,19 @@ public class LoginController {
         return ResponseEntity.noContent().build();
     }
 
+    @PatchMapping("/me")
+    public PatientResponse updateProfile(Authentication authentication, @RequestBody UpdatePatientRequest request) {
+        var identity = (PatientIdentity) authentication.getPrincipal();
+        var patient = patientService.updateProfile(identity.patient().id(), request.toData());
+        return PatientResponse.from(patient, patientService.findAgeByPatientId(patient.id()).orElse(null));
+    }
+
     @ExceptionHandler(RegistrationException.class)
     public ResponseEntity<RegistrationController.RegistrationError> error(RegistrationException exception) {
         int status = switch (exception.code()) {
             case "INVALID_CREDENTIALS" -> 401;
             case "EMAIL_NOT_VERIFIED" -> 403;
+            case "PATIENT_NOT_FOUND" -> 404;
             default -> 400;
         };
         return ResponseEntity.status(status).body(new RegistrationController.RegistrationError(

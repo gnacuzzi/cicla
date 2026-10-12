@@ -1,6 +1,9 @@
 package ar.edu.itba.cicla.services.auth;
 
 import ar.edu.itba.cicla.interfaces.auth.PatientAccountDao;
+import ar.edu.itba.cicla.model.auth.PatientAccount;
+import ar.edu.itba.cicla.model.auth.UpdatePatientData;
+import ar.edu.itba.cicla.model.auth.RegistrationException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -20,6 +23,33 @@ import static org.mockito.Mockito.when;
 class PatientAccountServiceTest {
     private static final ZoneId ZONE = ZoneId.of("America/Argentina/Buenos_Aires");
     private final PatientAccountDao dao = mock(PatientAccountDao.class);
+
+    @Test
+    void normalizesAndUpdatesProfile() {
+        var birthDate = LocalDate.of(2000, 3, 15);
+        var updated = new PatientAccount(7L, "Ana", "Pérez", "ana@example.com", birthDate, "VERIFIED");
+        when(dao.updateProfile(7L, "Ana", "Pérez", birthDate)).thenReturn(Optional.of(updated));
+        assertEquals(updated, service().updateProfile(7L, new UpdatePatientData(" Ana ", " Pérez ", birthDate)));
+    }
+
+    @Test
+    void invalidProfileDoesNotReachPersistence() {
+        var error = assertThrows(RegistrationException.class,
+                () -> service().updateProfile(7L, new UpdatePatientData(" ", "a".repeat(101), LocalDate.of(2026, 10, 13))));
+        assertEquals(3, error.fieldErrors().size());
+        assertThrows(RegistrationException.class,
+                () -> service().updateProfile(7L, new UpdatePatientData("Ana", "Pérez", null)));
+        verifyNoInteractions(dao);
+    }
+
+    @Test
+    void missingProfileHasControlledError() {
+        var birthDate = LocalDate.of(2000, 3, 15);
+        when(dao.updateProfile(7L, "Ana", "Pérez", birthDate)).thenReturn(Optional.empty());
+        var error = assertThrows(RegistrationException.class,
+                () -> service().updateProfile(7L, new UpdatePatientData("Ana", "Pérez", birthDate)));
+        assertEquals("PATIENT_NOT_FOUND", error.code());
+    }
 
     @ParameterizedTest
     @CsvSource({

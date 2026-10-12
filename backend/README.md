@@ -408,6 +408,20 @@ birth date is recorded. The value is recalculated on every request and is not
 stored in the database. For February 29 births, it increases on March 1 in
 non-leap years. `/me` always uses the authenticated patient's ID.
 
+### Profile editing (SCRUM-16)
+
+`PATCH /api/auth/me` requires the same Bearer credential and accepts all three
+editable fields: `firstName`, `lastName`, and ISO `birthDate` (`YYYY-MM-DD`).
+Names are trimmed and must contain 1–100 characters. Birth date must be a valid
+date from year 1 through today according to the Buenos Aires clock.
+Success returns `200` with the updated patient (`id`, names, email, birth date,
+status, and recalculated `age`). Invalid fields return `400` with `fieldErrors`;
+missing or expired credentials return `401`. The server chooses the patient ID
+from the authenticated session. Email, password, sessions, and clinical records
+are preserved. Flutter provides a pencil beside each editable profile field;
+each form edits only the selected value, retaining the other profile values.
+Entered values remain when saving fails; cancelling discards unsaved edits.
+
 V7 creates `patient_sessions`, storing only SHA-256 digests of credentials made
 from 32 cryptographically random bytes, together with the account, creation
 and expiry timestamps. The absolute lifetime defaults to 30 days and is
