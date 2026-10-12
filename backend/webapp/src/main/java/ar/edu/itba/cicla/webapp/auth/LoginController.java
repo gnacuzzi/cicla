@@ -1,6 +1,7 @@
 package ar.edu.itba.cicla.webapp.auth;
 
 import ar.edu.itba.cicla.interfaces.auth.LoginService;
+import ar.edu.itba.cicla.interfaces.auth.PatientAccountService;
 import ar.edu.itba.cicla.model.auth.PatientIdentity;
 import ar.edu.itba.cicla.model.auth.RegistrationException;
 import java.util.Map;
@@ -13,13 +14,24 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/auth")
 public class LoginController {
     private final LoginService service;
-    public LoginController(LoginService service) { this.service = service; }
+    private final PatientAccountService patientService;
+
+    public LoginController(LoginService service, PatientAccountService patientService) {
+        this.service = service;
+        this.patientService = patientService;
+    }
 
     @PostMapping("/login")
-    public LoginResponse login(@RequestBody LoginRequest request) { return LoginResponse.from(service.login(request.toCredentials())); }
+    public LoginResponse login(@RequestBody LoginRequest request) {
+        var result = service.login(request.toCredentials());
+        return LoginResponse.from(result, patientService.findAgeByPatientId(result.patient().id()).orElse(null));
+    }
 
     @GetMapping("/me")
-    public SessionResponse me(Authentication authentication) { return SessionResponse.from((PatientIdentity) authentication.getPrincipal()); }
+    public SessionResponse me(Authentication authentication) {
+        var identity = (PatientIdentity) authentication.getPrincipal();
+        return SessionResponse.from(identity, patientService.findAgeByPatientId(identity.patient().id()).orElse(null));
+    }
 
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(@RequestHeader("Authorization") String authorization) {
@@ -27,11 +39,19 @@ public class LoginController {
         return ResponseEntity.noContent().build();
     }
 
+    @PatchMapping("/me")
+    public PatientResponse updateProfile(Authentication authentication, @RequestBody UpdatePatientRequest request) {
+        var identity = (PatientIdentity) authentication.getPrincipal();
+        var patient = patientService.updateProfile(identity.patient().id(), request.toData());
+        return PatientResponse.from(patient, patientService.findAgeByPatientId(patient.id()).orElse(null));
+    }
+
     @ExceptionHandler(RegistrationException.class)
     public ResponseEntity<RegistrationController.RegistrationError> error(RegistrationException exception) {
         int status = switch (exception.code()) {
             case "INVALID_CREDENTIALS" -> 401;
             case "EMAIL_NOT_VERIFIED" -> 403;
+            case "PATIENT_NOT_FOUND" -> 404;
             default -> 400;
         };
         return ResponseEntity.status(status).body(new RegistrationController.RegistrationError(

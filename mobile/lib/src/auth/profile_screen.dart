@@ -2,24 +2,53 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../theme/cicla_theme.dart';
+import 'edit_profile_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
     super.key,
     required this.patient,
     required this.onSignOut,
+    this.onSave,
   });
 
   final PatientAccount patient;
   final Future<void> Function() onSignOut;
+  final SaveProfile? onSave;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  late PatientAccount _patient = widget.patient;
   bool _saving = false;
   bool _failed = false;
+
+  Future<void> _edit(ProfileEditField field) async {
+    final updated = await Navigator.of(context).push<PatientAccount>(
+      MaterialPageRoute(
+        builder: (_) => EditProfileScreen(
+          patient: _patient,
+          onSave: widget.onSave!,
+          field: field,
+        ),
+      ),
+    );
+    if (updated != null && mounted) {
+      setState(() => _patient = updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Guardaste tus datos.'),
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+      );
+    }
+  }
 
   Future<void> _signOut() async {
     if (_saving) return;
@@ -85,22 +114,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 children: [
                   _ProfileField(
                     label: 'Nombre',
-                    value: widget.patient.firstName,
+                    value: _patient.firstName,
+                    onEdit: widget.onSave == null || _saving
+                        ? null
+                        : () => _edit(ProfileEditField.firstName),
                   ),
                   const Divider(height: 1),
                   _ProfileField(
                     label: 'Apellido',
-                    value: widget.patient.lastName,
+                    value: _patient.lastName,
+                    onEdit: widget.onSave == null || _saving
+                        ? null
+                        : () => _edit(ProfileEditField.lastName),
                   ),
                   const Divider(height: 1),
-                  _ProfileField(label: 'Email', value: widget.patient.email),
+                  _ProfileField(label: 'Email', value: _patient.email),
                   const Divider(height: 1),
                   _ProfileField(
                     label: 'Fecha de nacimiento',
-                    value: widget.patient.birthDate
-                        .split('-')
-                        .reversed
-                        .join('/'),
+                    onEdit: widget.onSave == null || _saving
+                        ? null
+                        : () => _edit(ProfileEditField.birthDate),
+                    value:
+                        _patient.birthDate?.split('-').reversed.join('/') ??
+                        'Sin información',
+                  ),
+                  const Divider(height: 1),
+                  _ProfileField(
+                    label: 'Edad',
+                    value: _patient.age == null
+                        ? 'Sin información'
+                        : '${_patient.age} ${_patient.age == 1 ? 'año' : 'años'}',
                   ),
                 ],
               ),
@@ -137,25 +181,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
 }
 
 class _ProfileField extends StatelessWidget {
-  const _ProfileField({required this.label, required this.value});
+  const _ProfileField({required this.label, required this.value, this.onEdit});
   final String label;
   final String value;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 13, color: CiclaColors.muted),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(fontSize: 13, color: CiclaColors.muted),
+              ),
+              const SizedBox(height: 6),
+              SelectableText(
+                value,
+                style: const TextStyle(fontSize: 16, height: 1.4),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 6),
-        SelectableText(
-          value,
-          style: const TextStyle(fontSize: 16, height: 1.4),
-        ),
+        if (onEdit != null)
+          IconButton(
+            tooltip: 'Editar ${label.toLowerCase()}',
+            onPressed: onEdit,
+            icon: const Icon(Icons.edit_outlined, size: 20),
+            color: CiclaColors.primary,
+          ),
       ],
     ),
   );

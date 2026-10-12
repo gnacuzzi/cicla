@@ -353,6 +353,51 @@ void main() {
   );
 
   testWidgets(
+    'edited profile stays updated when reopened without losing the session',
+    (tester) async {
+      final store = MemorySessionStore();
+      final expires = DateTime.now().add(const Duration(days: 30));
+      await store.write(StoredSession(token, expires));
+      final edited = {...patient, 'firstName': 'Pilar', 'age': 26};
+      final client = api((request) async {
+        expect(request.headers['Authorization'], 'Bearer $token');
+        if (request.url.path.endsWith('/me')) {
+          if (request.method == 'PATCH') {
+            return http.Response(jsonEncode(edited), 200);
+          }
+          return http.Response(me(expires), 200);
+        }
+        return http.Response('[]', 200);
+      });
+      await tester.pumpWidget(
+        CiclaApp(config: config, apiClient: client, sessionStore: store),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Perfil'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byTooltip('Editar nombre'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.byTooltip('Editar nombre'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('edit-firstName')), 'Pilar');
+      await tester.ensureVisible(find.text('Guardar cambios'));
+      await tester.tap(find.text('Guardar cambios'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Volver al calendario'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Perfil'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pilar'), findsOneWidget);
+      expect(find.text('Pérez'), findsOneWidget);
+      expect((await store.read())!.token, token);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'profile logout revokes session, clears storage and removes authenticated navigation',
     (tester) async {
       final store = MemorySessionStore();
