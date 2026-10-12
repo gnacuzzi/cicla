@@ -98,4 +98,46 @@ class BloodAnalysisJdbcDaoIntegrationTest {
         assertTrue(dao.findById(otherPatient, created.id()).isEmpty());
         assertTrue(dao.findDocumentByAnalysisId(otherPatient, created.id()).isEmpty());
     }
+
+    @Test
+    void listsOnlyPatientsConfirmedAnalysesFromNewestToOldest() {
+        jdbc.update("INSERT INTO patients (first_name, last_name) VALUES ('Otra', 'Paciente')");
+        long otherPatient = jdbc.queryForObject("SELECT max(id) FROM patients", Long.class);
+
+        var older = dao.createPending(1L, analysis("septiembre.pdf", LocalDate.of(2026, 9, 1)));
+        var sameDateFirst = dao.createPending(1L, analysis("octubre-1.pdf", LocalDate.of(2026, 10, 1)));
+        var sameDateSecond = dao.createPending(1L, analysis("octubre-2.pdf", LocalDate.of(2026, 10, 1)));
+        dao.createPending(1L, analysis("pendiente.pdf", LocalDate.of(2026, 11, 1)));
+        var otherPatients = dao.createPending(
+                otherPatient, analysis("otra-paciente.pdf", LocalDate.of(2026, 12, 1)));
+
+        confirm(older.id(), sameDateFirst.id(), sameDateSecond.id(), otherPatients.id());
+
+        var confirmed = dao.findConfirmedByPatientId(1L);
+
+        assertEquals(List.of(sameDateSecond.id(), sameDateFirst.id(), older.id()),
+                confirmed.stream().map(analysis -> analysis.id()).toList());
+        assertTrue(confirmed.stream().allMatch(analysis -> analysis.patientId() == 1L));
+        assertTrue(confirmed.stream().allMatch(analysis -> analysis.status().name().equals("CONFIRMED")));
+        assertTrue(confirmed.stream().allMatch(analysis -> analysis.results().size() == 1));
+    }
+
+    private NewBloodAnalysis analysis(String fileName, LocalDate date) {
+        return new NewBloodAnalysis(
+                new NewAnalysisDocument(fileName, "application/pdf", "%PDF".getBytes(StandardCharsets.UTF_8)),
+                date, ExtractionStatus.COMPLETED,
+                List.of(new NewAnalysisResult(0, "Glucosa", "92", AnalysisValueType.NUMERIC,
+                        "mg/dL", new ReferenceRange("70", "100", "70 - 100 mg/dL"),
+                        ResultClassification.WITHIN_RANGE)));
+    }
+
+    private void confirm(long... analysisIds) {
+        for (long analysisId : analysisIds) {
+            jdbc.update("""
+                    UPDATE blood_analyses
+                    SET status = 'CONFIRMED', confirmed_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                    """, analysisId);
+        }
+    }
 }

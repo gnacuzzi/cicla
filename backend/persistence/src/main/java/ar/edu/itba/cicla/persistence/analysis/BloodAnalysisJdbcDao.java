@@ -44,7 +44,6 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                    d.created_at AS document_created_at
             FROM blood_analyses a
             JOIN analysis_documents d ON d.id = a.document_id
-            WHERE a.patient_id = ? AND a.id = ?
             """;
 
     private final JdbcTemplate jdbc;
@@ -64,12 +63,22 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     }
 
     @Override
+    public List<BloodAnalysis> findConfirmedByPatientId(long patientId) {
+        String sql = ANALYSIS_SELECT + """
+                WHERE a.patient_id = ? AND a.status = 'CONFIRMED'
+                ORDER BY a.analysis_date DESC NULLS LAST, a.id DESC
+                """;
+        return jdbc.query(sql, this::mapAnalysis, patientId).stream()
+                .map(this::withResults)
+                .toList();
+    }
+
+    @Override
     public Optional<BloodAnalysis> findById(long patientId, long analysisId) {
-        return jdbc.query(ANALYSIS_SELECT, this::mapAnalysis, patientId, analysisId).stream()
+        String sql = ANALYSIS_SELECT + "WHERE a.patient_id = ? AND a.id = ?";
+        return jdbc.query(sql, this::mapAnalysis, patientId, analysisId).stream()
                 .findFirst()
-                .map(analysis -> new BloodAnalysis(analysis.id(), analysis.patientId(), analysis.document(),
-                        analysis.status(), analysis.extractionStatus(), analysis.analysisDate(),
-                        findResults(analysis.id()), analysis.createdAt(), analysis.updatedAt(), analysis.confirmedAt()));
+                .map(this::withResults);
     }
 
     @Override
@@ -144,6 +153,12 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                 WHERE analysis_id = ?
                 ORDER BY position, id
                 """, this::mapResult, analysisId);
+    }
+
+    private BloodAnalysis withResults(BloodAnalysis analysis) {
+        return new BloodAnalysis(analysis.id(), analysis.patientId(), analysis.document(),
+                analysis.status(), analysis.extractionStatus(), analysis.analysisDate(),
+                findResults(analysis.id()), analysis.createdAt(), analysis.updatedAt(), analysis.confirmedAt());
     }
 
     private BloodAnalysis mapAnalysis(ResultSet rs, int row) throws SQLException {
