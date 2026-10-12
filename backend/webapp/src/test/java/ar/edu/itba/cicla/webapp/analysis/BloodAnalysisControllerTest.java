@@ -11,8 +11,12 @@ import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
 import ar.edu.itba.cicla.model.auth.PatientAccount;
 import ar.edu.itba.cicla.model.auth.PatientIdentity;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -21,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -38,6 +43,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -57,7 +63,12 @@ class BloodAnalysisControllerTest {
         SecurityContextHolder.getContext().setAuthentication(
                 UsernamePasswordAuthenticationToken.authenticated(identity, null, List.of()));
         service = mock(BloodAnalysisService.class);
-        mvc = MockMvcBuilders.standaloneSetup(new BloodAnalysisController(service)).build();
+        ObjectMapper json = new ObjectMapper()
+                .registerModule(new JavaTimeModule())
+                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        mvc = MockMvcBuilders.standaloneSetup(new BloodAnalysisController(service))
+                .setMessageConverters(new MappingJackson2HttpMessageConverter(json))
+                .build();
     }
 
     @AfterEach
@@ -88,6 +99,36 @@ class BloodAnalysisControllerTest {
         assertEquals("laboratorio.pdf", document.getValue().fileName());
         assertEquals("application/pdf", document.getValue().contentType());
         assertArrayEquals(PDF, document.getValue().content());
+    }
+
+    @Test
+    void listsAuthenticatedPatientsConfirmedAnalysesInServiceOrder() throws Exception {
+        BloodAnalysis newest = confirmedAnalysis(39L, LocalDate.of(2026, 10, 10), "octubre.pdf");
+        BloodAnalysis oldest = confirmedAnalysis(38L, LocalDate.of(2026, 9, 1), "septiembre.pdf");
+        when(service.listConfirmed(1L)).thenReturn(List.of(newest, oldest));
+
+        mvc.perform(get("/api/analyses"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(39))
+                .andExpect(jsonPath("$[0].status").value("CONFIRMED"))
+                .andExpect(jsonPath("$[0].analysisDate").value("2026-10-10"))
+                .andExpect(jsonPath("$[0].document.fileName").value("octubre.pdf"))
+                .andExpect(jsonPath("$[1].id").value(38))
+                .andExpect(jsonPath("$[1].analysisDate").value("2026-09-01"));
+
+        verify(service).listConfirmed(1L);
+    }
+
+    @Test
+    void returnsEmptyListWhenPatientHasNoConfirmedAnalyses() throws Exception {
+        when(service.listConfirmed(1L)).thenReturn(List.of());
+
+        mvc.perform(get("/api/analyses"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+
+        verify(service).listConfirmed(1L);
     }
 
     @Test
@@ -162,5 +203,13 @@ class BloodAnalysisControllerTest {
                 "0".repeat(64), now);
         return new BloodAnalysis(37L, 1L, document, AnalysisStatus.PENDING_REVIEW, ExtractionStatus.FAILED,
                 null, List.of(), now, now, null);
+    }
+
+    private static BloodAnalysis confirmedAnalysis(long id, LocalDate date, String fileName) {
+        Instant now = Instant.parse("2026-10-12T12:00:00Z");
+        var document = new AnalysisDocumentMetadata(id + 100, fileName, "application/pdf", PDF.length,
+                "0".repeat(64), now);
+        return new BloodAnalysis(id, 1L, document, AnalysisStatus.CONFIRMED, ExtractionStatus.COMPLETED,
+                date, List.of(), now, now, now);
     }
 }

@@ -8,6 +8,7 @@ import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentExcepti
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
 import java.io.IOException;
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -15,6 +16,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -32,6 +34,13 @@ public class BloodAnalysisController {
 
     public BloodAnalysisController(BloodAnalysisService service) {
         this.service = service;
+    }
+
+    @GetMapping
+    public List<BloodAnalysisResponse> listConfirmed() {
+        return service.listConfirmed(CurrentPatient.id()).stream()
+                .map(BloodAnalysisResponse::from)
+                .toList();
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
