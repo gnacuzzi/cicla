@@ -54,3 +54,6 @@ Thumbs.db
 *.flv
 *.mov
 *.wmv
+
+#carpeta docs
+docs/
