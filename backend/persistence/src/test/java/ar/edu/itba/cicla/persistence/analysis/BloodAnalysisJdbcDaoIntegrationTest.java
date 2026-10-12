@@ -98,4 +98,65 @@ class BloodAnalysisJdbcDaoIntegrationTest {
         assertTrue(dao.findById(otherPatient, created.id()).isEmpty());
         assertTrue(dao.findDocumentByAnalysisId(otherPatient, created.id()).isEmpty());
     }
+
+    @Test
+    void replacesPendingDraftWithoutChangingOriginalDocument() {
+        byte[] pdf = "%PDF original".getBytes(StandardCharsets.UTF_8);
+        var created = dao.createPending(1L, new NewBloodAnalysis(
+                new NewAnalysisDocument("original.pdf", "application/pdf", pdf),
+                null, ExtractionStatus.PARTIAL,
+                List.of(new NewAnalysisResult(0, "Glucosa", null, AnalysisValueType.UNKNOWN,
+                        null, null, ResultClassification.UNCLASSIFIED))));
+
+        var updated = dao.updatePending(1L, created.id(), LocalDate.of(2026, 10, 11), List.of(
+                new NewAnalysisResult(0, "Glucosa", "92", AnalysisValueType.NUMERIC, "mg/dL",
+                        new ReferenceRange("70", "100", "70 - 100 mg/dL"),
+                        ResultClassification.WITHIN_RANGE),
+                new NewAnalysisResult(1, "Hemoglobina", "13.2", AnalysisValueType.NUMERIC, "g/dL",
+                        new ReferenceRange("12", "16", "12 - 16 g/dL"),
+                        ResultClassification.WITHIN_RANGE))).orElseThrow();
+
+        assertEquals(LocalDate.of(2026, 10, 11), updated.analysisDate());
+        assertEquals(2, updated.results().size());
+        assertEquals("92", updated.results().getFirst().value());
+        assertEquals("Hemoglobina", updated.results().get(1).originalName());
+        assertEquals(created.document().id(), updated.document().id());
+        assertArrayEquals(pdf, dao.findDocumentByAnalysisId(1L, created.id()).orElseThrow().content());
+    }
+
+    @Test
+    void doesNotUpdateDraftOwnedByAnotherPatient() {
+        jdbc.update("INSERT INTO patients (first_name, last_name) VALUES ('Otra', 'Paciente')");
+        long otherPatient = jdbc.queryForObject("SELECT max(id) FROM patients", Long.class);
+        var created = dao.createPending(1L, new NewBloodAnalysis(
+                new NewAnalysisDocument("privado.pdf", "application/pdf", "%PDF".getBytes(StandardCharsets.UTF_8)),
+                null, ExtractionStatus.FAILED, List.of()));
+
+        var result = dao.updatePending(otherPatient, created.id(), LocalDate.of(2026, 10, 11), List.of());
+
+        assertTrue(result.isEmpty());
+        assertNull(dao.findById(1L, created.id()).orElseThrow().analysisDate());
+    }
+
+    @Test
+    void doesNotModifyConfirmedAnalysis() {
+        var created = dao.createPending(1L, new NewBloodAnalysis(
+                new NewAnalysisDocument("confirmado.pdf", "application/pdf",
+                        "%PDF".getBytes(StandardCharsets.UTF_8)),
+                LocalDate.of(2026, 10, 10), ExtractionStatus.COMPLETED,
+                List.of(new NewAnalysisResult(0, "Glucosa", "92", AnalysisValueType.NUMERIC,
+                        "mg/dL", null, ResultClassification.UNCLASSIFIED))));
+        jdbc.update("""
+                UPDATE blood_analyses
+                SET status = 'CONFIRMED', confirmed_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """, created.id());
+
+        var result = dao.updatePending(1L, created.id(), LocalDate.of(2026, 10, 11), List.of());
+
+        assertTrue(result.isEmpty());
+        var unchanged = dao.findById(1L, created.id()).orElseThrow();
+        assertEquals(LocalDate.of(2026, 10, 10), unchanged.analysisDate());
+        assertEquals(1, unchanged.results().size());
+    }
 }

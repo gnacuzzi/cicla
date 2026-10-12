@@ -21,6 +21,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.List;
@@ -61,6 +62,24 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
         for (NewAnalysisResult result : analysis.results()) insertResult(analysisId, result);
         return findById(patientId, analysisId)
                 .orElseThrow(() -> new IllegalStateException("Created analysis could not be loaded"));
+    }
+
+    @Override
+    @Transactional
+    public Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
+                                                 LocalDate analysisDate,
+                                                 List<NewAnalysisResult> results) {
+        int updated = jdbc.update("""
+                UPDATE blood_analyses
+                SET analysis_date = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND patient_id = ? AND status = 'PENDING_REVIEW'
+                """, analysisDate == null ? null : Date.valueOf(analysisDate), analysisId, patientId);
+        if (updated == 0) return Optional.empty();
+
+        jdbc.update("DELETE FROM blood_analysis_results WHERE analysis_id = ?", analysisId);
+        for (NewAnalysisResult result : results) insertResult(analysisId, result);
+
+        return findById(patientId, analysisId);
     }
 
     @Override
