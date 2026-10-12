@@ -402,6 +402,12 @@ malformed or expired credential returns structured `401 SESSION_EXPIRED`.
 Editing another patient's period returns `404`; listing only returns own records.
 Patient 1's old demo records remain in the database and have no public bypass.
 
+Login and `/me` also return `patient.age`: completed years calculated from the
+stored birth date using the configured Buenos Aires clock, or `null` when no
+birth date is recorded. The value is recalculated on every request and is not
+stored in the database. For February 29 births, it increases on March 1 in
+non-leap years. `/me` always uses the authenticated patient's ID.
+
 V7 creates `patient_sessions`, storing only SHA-256 digests of credentials made
 from 32 cryptographically random bytes, together with the account, creation
 and expiry timestamps. The absolute lifetime defaults to 30 days and is

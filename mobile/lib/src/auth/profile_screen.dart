@@ -97,10 +97,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const Divider(height: 1),
                   _ProfileField(
                     label: 'Fecha de nacimiento',
-                    value: widget.patient.birthDate
-                        .split('-')
-                        .reversed
-                        .join('/'),
+                    value:
+                        widget.patient.birthDate
+                            ?.split('-')
+                            .reversed
+                            .join('/') ??
+                        'Sin información',
+                  ),
+                  const Divider(height: 1),
+                  _ProfileField(
+                    label: 'Edad',
+                    value: widget.patient.age == null
+                        ? 'Sin información'
+                        : '${widget.patient.age} ${widget.patient.age == 1 ? 'año' : 'años'}',
                   ),
                 ],
               ),

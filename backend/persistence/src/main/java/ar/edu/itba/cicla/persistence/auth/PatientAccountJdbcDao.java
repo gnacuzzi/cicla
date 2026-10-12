@@ -4,6 +4,7 @@ import ar.edu.itba.cicla.interfaces.auth.PatientAccountDao;
 import ar.edu.itba.cicla.model.auth.DuplicateEmailException;
 import java.sql.Date;
 import java.time.LocalDate;
+import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -12,6 +13,15 @@ public class PatientAccountJdbcDao implements PatientAccountDao {
     private final JdbcTemplate jdbc;
 
     public PatientAccountJdbcDao(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+
+    @Override
+    public Optional<LocalDate> findBirthDateByPatientId(long patientId) {
+        return jdbc.query("SELECT birth_date FROM patients WHERE id = ?",
+                rs -> rs.next()
+                        ? Optional.ofNullable(rs.getObject("birth_date", LocalDate.class))
+                        : Optional.empty(),
+                patientId);
+    }
 
     public long create(String firstName, String lastName, LocalDate birthDate,
                        String email, String passwordHash) {

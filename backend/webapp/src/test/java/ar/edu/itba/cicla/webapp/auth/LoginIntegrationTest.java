@@ -74,6 +74,7 @@ class LoginIntegrationTest {
             .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.tokenType").value("Bearer"))
             .andExpect(jsonPath("$.patient.id").value(id)).andExpect(jsonPath("$.patient.status").value("VERIFIED"))
+            .andExpect(jsonPath("$.patient.age").value(26))
             .andExpect(jsonPath("$.password").doesNotExist()).andExpect(jsonPath("$.patient.passwordHash").doesNotExist())
             .andReturn().getResponse();
         var data = json.readTree(response.getContentAsString());
@@ -84,9 +85,41 @@ class LoginIntegrationTest {
         assertFalse(response.getContentAsString().contains(PASSWORD));
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token))
             .andExpect(status().isOk()).andExpect(jsonPath("$.patient.email").value("ana@example.com"))
+            .andExpect(jsonPath("$.patient.age").value(26))
             .andExpect(jsonPath("$.accessToken").doesNotExist());
         mvc.perform(post("/api/auth/login").contentType("application/json").content(body("ana@example.com", PASSWORD.strip())))
             .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+    }
+
+    @Test void meUsesAuthenticatedPatientAndRecalculatesAgeOnBirthday() throws Exception {
+        long first = account("first@example.com", true);
+        long second = account("second@example.com", true);
+        jdbc.update("UPDATE patients SET birth_date = ? WHERE id = ?", java.sql.Date.valueOf("2000-10-11"), first);
+        jdbc.update("UPDATE patients SET birth_date = ? WHERE id = ?", java.sql.Date.valueOf("1990-03-15"), second);
+        String auth = bearer("first@example.com");
+
+        mvc.perform(get("/api/auth/me").header("Authorization", auth).param("patientId", Long.toString(second)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.patient.id").value(first))
+            .andExpect(jsonPath("$.patient.age").value(25));
+
+        when(clock.instant()).thenReturn(NOW.plus(Duration.ofDays(1)));
+        mvc.perform(get("/api/auth/me").header("Authorization", auth))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.patient.age").value(26));
+    }
+
+    @Test void missingBirthDateReturnsNullAgeInLoginAndMe() throws Exception {
+        long id = account("ana@example.com", true);
+        jdbc.update("UPDATE patients SET birth_date = NULL WHERE id = ?", id);
+        var response = mvc.perform(post("/api/auth/login").contentType("application/json")
+                .content(body("ana@example.com", PASSWORD)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.patient.age").value(org.hamcrest.Matchers.nullValue()))
+            .andReturn().getResponse();
+        var data = json.readTree(response.getContentAsString());
+        assertTrue(data.get("patient").has("age"));
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + data.get("accessToken").asText()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.patient.age").value(org.hamcrest.Matchers.nullValue()));
     }
 
     @Test void logoutRevokesOnlyCurrentSessionAndPreservesPatientData() throws Exception {

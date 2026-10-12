@@ -5,6 +5,26 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('parses patient age and accepts unavailable or omitted age', () {
+    final json = <String, dynamic>{
+      'id': 42,
+      'firstName': 'Ana',
+      'lastName': 'Pérez',
+      'email': 'ana@example.com',
+      'birthDate': '2000-03-15',
+      'status': 'VERIFIED',
+      'age': 26,
+    };
+    expect(PatientAccount.fromJson(json).age, 26);
+    json['age'] = null;
+    json['birthDate'] = null;
+    final patient = PatientAccount.fromJson(json);
+    expect(patient.age, isNull);
+    expect(patient.birthDate, isNull);
+    json.remove('age');
+    expect(PatientAccount.fromJson(json).age, isNull);
+  });
+
   test('updates only the end date of the existing period', () async {
     final client = CiclaApiClient(
       config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
