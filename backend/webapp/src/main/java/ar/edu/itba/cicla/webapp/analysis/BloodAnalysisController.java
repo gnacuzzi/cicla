@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -66,6 +67,20 @@ public class BloodAnalysisController {
                 .<ResponseEntity<?>>map(analysis -> ResponseEntity.ok(BloodAnalysisResponse.from(analysis)))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(ApiError.of("ANALYSIS_NOT_FOUND", "No se encontró el análisis.")));
+    }
+
+    @PutMapping("/{analysisId}/confirmation")
+    public ResponseEntity<?> confirm(@PathVariable long analysisId,
+                                     @RequestBody UpdateBloodAnalysisRequest request) {
+        try {
+            return service.confirm(CurrentPatient.id(), analysisId, request.analysisDate(), request.toResults())
+                    .<ResponseEntity<?>>map(analysis -> ResponseEntity.ok(BloodAnalysisResponse.from(analysis)))
+                    .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                            .body(ApiError.of("ANALYSIS_NOT_FOUND", "No se encontró el análisis.")));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest()
+                    .body(ApiError.of("VALIDATION_FAILED", "Completá los datos requeridos antes de confirmar."));
+        }
     }
 
     @ExceptionHandler(InvalidAnalysisDocumentException.class)
