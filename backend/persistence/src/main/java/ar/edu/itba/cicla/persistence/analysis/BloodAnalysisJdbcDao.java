@@ -82,6 +82,17 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     }
 
     @Override
+    public List<BloodAnalysis> findConfirmedByPatientId(long patientId) {
+        String sql = ANALYSIS_SELECT + """
+                AND a.status = 'CONFIRMED'
+                ORDER BY a.analysis_date DESC NULLS LAST, a.id DESC
+                """;
+        return jdbc.query(sql, this::mapAnalysis, patientId).stream()
+                .map(this::withResults)
+                .toList();
+    }
+
+    @Override
     public Optional<BloodAnalysis> findById(long patientId, long analysisId) {
         return findOne(ANALYSIS_SELECT + " AND a.id = ?", patientId, analysisId);
     }
@@ -94,9 +105,7 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     private Optional<BloodAnalysis> findOne(String sql, Object... args) {
         return jdbc.query(sql, this::mapAnalysis, args).stream()
                 .findFirst()
-                .map(analysis -> new BloodAnalysis(analysis.id(), analysis.patientId(), analysis.document(),
-                        analysis.status(), analysis.extractionStatus(), analysis.analysisDate(),
-                        findResults(analysis.id()), analysis.createdAt(), analysis.updatedAt(), analysis.confirmedAt()));
+                .map(this::withResults);
     }
 
     @Override
@@ -174,6 +183,12 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                 WHERE analysis_id = ?
                 ORDER BY position, id
                 """, this::mapResult, analysisId);
+    }
+
+    private BloodAnalysis withResults(BloodAnalysis analysis) {
+        return new BloodAnalysis(analysis.id(), analysis.patientId(), analysis.document(),
+                analysis.status(), analysis.extractionStatus(), analysis.analysisDate(),
+                findResults(analysis.id()), analysis.createdAt(), analysis.updatedAt(), analysis.confirmedAt());
     }
 
     private BloodAnalysis mapAnalysis(ResultSet rs, int row) throws SQLException {

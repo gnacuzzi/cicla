@@ -72,10 +72,25 @@ class BloodAnalysisServiceTest {
         BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao);
 
         assertThrows(IllegalArgumentException.class, () -> service.createPending(0, validRequest()));
+        assertThrows(IllegalArgumentException.class, () -> service.listConfirmed(0));
         assertThrows(IllegalArgumentException.class, () -> service.findById(7L, 0));
         assertThrows(IllegalArgumentException.class, () -> service.findDocumentByAnalysisId(-1, 11L));
 
         verifyNoInteractions(dao);
+    }
+
+    @Test
+    void listsConfirmedAnalysesInPersistenceOrderUsingPatientScope() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysis newest = confirmedAnalysis(12L, LocalDate.of(2026, 10, 11));
+        BloodAnalysis oldest = confirmedAnalysis(11L, LocalDate.of(2026, 9, 1));
+        when(dao.findConfirmedByPatientId(7L)).thenReturn(List.of(newest, oldest));
+
+        List<BloodAnalysis> result = new BloodAnalysisServiceImpl(dao).listConfirmed(7L);
+
+        assertEquals(List.of(newest, oldest), result);
+        assertThrows(UnsupportedOperationException.class, () -> result.add(newest));
+        verify(dao).findConfirmedByPatientId(7L);
     }
 
     @Test
@@ -268,5 +283,13 @@ class BloodAnalysisServiceTest {
                 request.document().sizeBytes(), request.document().sha256(), now);
         return new BloodAnalysis(11L, 7L, document, AnalysisStatus.PENDING_REVIEW,
                 ExtractionStatus.COMPLETED, LocalDate.of(2026, 10, 10), List.of(), now, now, null);
+    }
+
+    private static BloodAnalysis confirmedAnalysis(long id, LocalDate analysisDate) {
+        Instant now = Instant.parse("2026-10-12T12:00:00Z");
+        AnalysisDocumentMetadata document = new AnalysisDocumentMetadata(
+                id + 10, "analysis.pdf", "application/pdf", 3L, "hash", now);
+        return new BloodAnalysis(id, 7L, document, AnalysisStatus.CONFIRMED,
+                ExtractionStatus.COMPLETED, analysisDate, List.of(), now, now, now);
     }
 }

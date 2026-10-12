@@ -86,6 +86,12 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     }
 
     @Override
+    public List<BloodAnalysis> listConfirmed(long patientId) {
+        requirePositive(patientId, "patientId");
+        return List.copyOf(dao.findConfirmedByPatientId(patientId));
+    }
+
+    @Override
     public Optional<BloodAnalysis> findById(long patientId, long analysisId) {
         requirePositive(patientId, "patientId");
         requirePositive(analysisId, "analysisId");
