@@ -74,6 +74,40 @@ class CiclaApiClient {
     }
   }
 
+  Future<PatientAccount> updateProfile({
+    required String firstName,
+    required String lastName,
+    required DateTime birthDate,
+  }) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.patch(
+        config.registerUri.replace(path: '/api/auth/me'),
+        headers: headers,
+        body: jsonEncode({
+          'firstName': firstName.trim(),
+          'lastName': lastName.trim(),
+          'birthDate': _formatDate(birthDate),
+        }),
+      ),
+    );
+    if (response.statusCode == 400) {
+      final error = jsonDecode(response.body) as Map<String, dynamic>;
+      throw RegistrationApiException(
+        error['message'] as String,
+        code: error['code'] as String,
+        fieldErrors: Map<String, String>.from(error['fieldErrors'] as Map),
+      );
+    }
+    if (response.statusCode != 200) {
+      throw const CiclaApiException(
+        'No pudimos guardar tus datos. Intentá de nuevo.',
+      );
+    }
+    return PatientAccount.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
   Future<AuthSession> getCurrentSession() async {
     final token = _accessToken;
     final response = await _personalRequest(
@@ -406,6 +440,7 @@ class PatientAccount {
     required this.email,
     required this.birthDate,
     required this.status,
+    this.age,
     this.verificationEmailSent = false,
   });
 
@@ -413,8 +448,9 @@ class PatientAccount {
   final String firstName;
   final String lastName;
   final String email;
-  final String birthDate;
+  final String? birthDate;
   final String status;
+  final int? age;
   final bool verificationEmailSent;
 
   factory PatientAccount.fromJson(Map<String, dynamic> json) => PatientAccount(
@@ -422,8 +458,9 @@ class PatientAccount {
     firstName: json['firstName'] as String,
     lastName: json['lastName'] as String,
     email: json['email'] as String,
-    birthDate: json['birthDate'] as String,
+    birthDate: json['birthDate'] as String?,
     status: json['status'] as String,
+    age: json['age'] as int?,
     verificationEmailSent: json['verificationEmailSent'] as bool? ?? false,
   );
 }

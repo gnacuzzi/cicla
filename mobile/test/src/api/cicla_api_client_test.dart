@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +7,91 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('updates authenticated profile and reads recalculated age', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((request) async {
+        expect(request.method, 'PATCH');
+        expect(request.url.path, '/api/auth/me');
+        expect(request.headers['Authorization'], 'Bearer test-token');
+        expect(jsonDecode(request.body), {
+          'firstName': 'Pilar',
+          'lastName': 'Frutos',
+          'birthDate': '1999-10-11',
+        });
+        return http.Response(
+          jsonEncode({
+            'id': 42,
+            'firstName': 'Pilar',
+            'lastName': 'Frutos',
+            'email': 'ana@example.com',
+            'birthDate': '1999-10-11',
+            'status': 'VERIFIED',
+            'age': 26,
+          }),
+          200,
+        );
+      }),
+    )..setAccessToken('test-token');
+    final patient = await client.updateProfile(
+      firstName: ' Pilar ',
+      lastName: ' Frutos ',
+      birthDate: DateTime(1999, 10, 11),
+    );
+    expect(patient.firstName, 'Pilar');
+    expect(patient.age, 26);
+  });
+
+  test('profile update surfaces server field errors', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'code': 'VALIDATION_ERROR',
+            'message': 'Revisá los datos.',
+            'fieldErrors': {'birthDate': 'Fecha inválida'},
+          }),
+          400,
+        ),
+      ),
+    )..setAccessToken('test-token');
+    expect(
+      client.updateProfile(
+        firstName: 'Ana',
+        lastName: 'Pérez',
+        birthDate: DateTime(2000),
+      ),
+      throwsA(
+        isA<RegistrationApiException>().having(
+          (e) => e.fieldErrors['birthDate'],
+          'birthDate',
+          'Fecha inválida',
+        ),
+      ),
+    );
+  });
+
+  test('parses patient age and accepts unavailable or omitted age', () {
+    final json = <String, dynamic>{
+      'id': 42,
+      'firstName': 'Ana',
+      'lastName': 'Pérez',
+      'email': 'ana@example.com',
+      'birthDate': '2000-03-15',
+      'status': 'VERIFIED',
+      'age': 26,
+    };
+    expect(PatientAccount.fromJson(json).age, 26);
+    json['age'] = null;
+    json['birthDate'] = null;
+    final patient = PatientAccount.fromJson(json);
+    expect(patient.age, isNull);
+    expect(patient.birthDate, isNull);
+    json.remove('age');
+    expect(PatientAccount.fromJson(json).age, isNull);
+  });
+
   test('updates only the end date of the existing period', () async {
     final client = CiclaApiClient(
       config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),

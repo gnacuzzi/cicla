@@ -168,9 +168,36 @@ class _CiclaAppState extends State<CiclaApp> with WidgetsBindingObserver {
     if (patient == null) return;
     _navigator.currentState?.push<void>(
       MaterialPageRoute(
-        builder: (_) => ProfileScreen(patient: patient, onSignOut: _signedOut),
+        builder: (_) => ProfileScreen(
+          patient: patient,
+          onSignOut: _signedOut,
+          onSave: _saveProfile,
+        ),
       ),
     );
+  }
+
+  Future<PatientAccount> _saveProfile(
+    String firstName,
+    String lastName,
+    DateTime birthDate,
+  ) async {
+    final session = _session;
+    if (session == null) throw const SessionExpiredException();
+    final patient = await _api.updateProfile(
+      firstName: firstName,
+      lastName: lastName,
+      birthDate: birthDate,
+    );
+    if (!mounted || _session != session) throw const SessionExpiredException();
+    setState(
+      () => _session = AuthSession(
+        token: session.token,
+        expiresAt: session.expiresAt,
+        patient: patient,
+      ),
+    );
+    return patient;
   }
 
   Future<void> _expire({

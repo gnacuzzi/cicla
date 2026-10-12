@@ -1,9 +1,19 @@
 server:
   port: 8080
+  tomcat:
+    # Permite leer el resto de una carga rechazada para poder responder 413 en lugar de cortar la conexión.
+    max-swallow-size: 20MB
 
 spring:
   application:
     name: cicla-backend
+  servlet:
+    multipart:
+      # Límite del contrato para PDFs de análisis. La lectura diferida hace que el exceso
+      # llegue al controller y se responda con el formato de error acordado.
+      max-file-size: 10MB
+      max-request-size: 11MB
+      resolve-lazily: true
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://127.0.0.1:55432/cicla}
     username: ${SPRING_DATASOURCE_USERNAME:cicla}

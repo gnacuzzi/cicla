@@ -7,14 +7,18 @@ import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
+import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -28,6 +32,7 @@ class BloodAnalysisJdbcDaoIntegrationTest {
 
     private JdbcTemplate jdbc;
     private BloodAnalysisJdbcDao dao;
+    private TransactionTemplate transaction;
 
     @BeforeEach
     void setup() {
@@ -36,12 +41,13 @@ class BloodAnalysisJdbcDaoIntegrationTest {
         Flyway.configure().dataSource(dataSource).load().migrate();
         jdbc = new JdbcTemplate(dataSource);
         dao = new BloodAnalysisJdbcDao(jdbc);
+        transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
     }
 
     @Test
     void createsPendingAnalysisWithImmutableDocumentAndAssociatedResults() {
         byte[] pdf = "%PDF-1.7 test".getBytes(StandardCharsets.UTF_8);
-        var request = new NewBloodAnalysis(
+        var request = new NewBloodAnalysis(UUID.randomUUID(),
                 new NewAnalysisDocument("laboratorio.pdf", "application/pdf", pdf),
                 LocalDate.of(2026, 10, 10), ExtractionStatus.COMPLETED,
                 List.of(
@@ -73,7 +79,7 @@ class BloodAnalysisJdbcDaoIntegrationTest {
 
     @Test
     void keepsIncompleteExtractionFieldsNullForReview() {
-        var request = new NewBloodAnalysis(
+        var request = new NewBloodAnalysis(UUID.randomUUID(),
                 new NewAnalysisDocument("parcial.pdf", "application/pdf", "%PDF".getBytes(StandardCharsets.UTF_8)),
                 null, ExtractionStatus.PARTIAL,
                 List.of(new NewAnalysisResult(0, "TSH", "2.1", AnalysisValueType.NUMERIC,
@@ -90,7 +96,7 @@ class BloodAnalysisJdbcDaoIntegrationTest {
     void neverLoadsAnotherPatientsAnalysisOrDocument() {
         jdbc.update("INSERT INTO patients (first_name, last_name) VALUES ('Otra', 'Paciente')");
         long otherPatient = jdbc.queryForObject("SELECT max(id) FROM patients", Long.class);
-        var request = new NewBloodAnalysis(
+        var request = new NewBloodAnalysis(UUID.randomUUID(),
                 new NewAnalysisDocument("privado.pdf", "application/pdf", "%PDF".getBytes(StandardCharsets.UTF_8)),
                 null, ExtractionStatus.FAILED, List.of());
         var created = dao.createPending(1L, request);
@@ -123,7 +129,7 @@ class BloodAnalysisJdbcDaoIntegrationTest {
     }
 
     private NewBloodAnalysis analysis(String fileName, LocalDate date) {
-        return new NewBloodAnalysis(
+        return new NewBloodAnalysis(UUID.randomUUID(),
                 new NewAnalysisDocument(fileName, "application/pdf", "%PDF".getBytes(StandardCharsets.UTF_8)),
                 date, ExtractionStatus.COMPLETED,
                 List.of(new NewAnalysisResult(0, "Glucosa", "92", AnalysisValueType.NUMERIC,
@@ -139,5 +145,42 @@ class BloodAnalysisJdbcDaoIntegrationTest {
                     WHERE id = ?
                     """, analysisId);
         }
+    }
+
+    @Test
+    void findsAnalysisByIdempotencyKeyOnlyForItsPatient() {
+        long otherPatient = insertPatient();
+        UUID key = UUID.randomUUID();
+        var created = dao.createPending(1L, pdfRequest(key, "%PDF-1.7 a"));
+
+        assertEquals(created.id(), dao.findByIdempotencyKey(1L, key).orElseThrow().id());
+        assertTrue(dao.findByIdempotencyKey(otherPatient, key).isEmpty());
+        assertTrue(dao.findByIdempotencyKey(1L, UUID.randomUUID()).isEmpty());
+
+        var otherCreated = dao.createPending(otherPatient, pdfRequest(key, "%PDF-1.7 b"));
+        assertNotEquals(created.id(), otherCreated.id());
+    }
+
+    @Test
+    void duplicatedIdempotencyKeyPersistsNothing() {
+        UUID key = UUID.randomUUID();
+        transaction.executeWithoutResult(status -> dao.createPending(1L, pdfRequest(key, "%PDF-1.7 a")));
+
+        assertThrows(DuplicateIdempotencyKeyException.class, () -> transaction.executeWithoutResult(
+                status -> dao.createPending(1L, pdfRequest(key, "%PDF-1.7 b"))));
+
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM blood_analyses", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM analysis_documents", Integer.class));
+    }
+
+    private long insertPatient() {
+        jdbc.update("INSERT INTO patients (first_name, last_name) VALUES ('Otra', 'Paciente')");
+        return jdbc.queryForObject("SELECT max(id) FROM patients", Long.class);
+    }
+
+    private static NewBloodAnalysis pdfRequest(UUID key, String content) {
+        return new NewBloodAnalysis(key,
+                new NewAnalysisDocument("laboratorio.pdf", "application/pdf", content.getBytes(StandardCharsets.UTF_8)),
+                null, ExtractionStatus.FAILED, List.of());
     }
 }

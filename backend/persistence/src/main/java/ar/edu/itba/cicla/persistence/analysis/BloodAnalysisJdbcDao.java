@@ -13,8 +13,7 @@ import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -22,9 +21,9 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -44,6 +43,7 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                    d.created_at AS document_created_at
             FROM blood_analyses a
             JOIN analysis_documents d ON d.id = a.document_id
+            WHERE a.patient_id = ?
             """;
 
     private final JdbcTemplate jdbc;
@@ -65,7 +65,7 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     @Override
     public List<BloodAnalysis> findConfirmedByPatientId(long patientId) {
         String sql = ANALYSIS_SELECT + """
-                WHERE a.patient_id = ? AND a.status = 'CONFIRMED'
+                AND a.status = 'CONFIRMED'
                 ORDER BY a.analysis_date DESC NULLS LAST, a.id DESC
                 """;
         return jdbc.query(sql, this::mapAnalysis, patientId).stream()
@@ -75,8 +75,16 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
 
     @Override
     public Optional<BloodAnalysis> findById(long patientId, long analysisId) {
-        String sql = ANALYSIS_SELECT + "WHERE a.patient_id = ? AND a.id = ?";
-        return jdbc.query(sql, this::mapAnalysis, patientId, analysisId).stream()
+        return findOne(ANALYSIS_SELECT + " AND a.id = ?", patientId, analysisId);
+    }
+
+    @Override
+    public Optional<BloodAnalysis> findByIdempotencyKey(long patientId, UUID idempotencyKey) {
+        return findOne(ANALYSIS_SELECT + " AND a.idempotency_key = ?", patientId, idempotencyKey);
+    }
+
+    private Optional<BloodAnalysis> findOne(String sql, Object... args) {
+        return jdbc.query(sql, this::mapAnalysis, args).stream()
                 .findFirst()
                 .map(this::withResults);
     }
@@ -95,7 +103,6 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     }
 
     private long insertDocument(long patientId, NewAnalysisDocument document) {
-        byte[] content = document.content();
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement statement = connection.prepareStatement("""
@@ -106,9 +113,9 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
             statement.setLong(1, patientId);
             statement.setString(2, document.fileName());
             statement.setString(3, document.contentType());
-            statement.setLong(4, content.length);
-            statement.setString(5, sha256(content));
-            statement.setBytes(6, content);
+            statement.setLong(4, document.sizeBytes());
+            statement.setString(5, document.sha256());
+            statement.setBytes(6, document.content());
             return statement;
         }, keyHolder);
         return generatedId(keyHolder, "Document");
@@ -119,16 +126,20 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
         jdbc.update(connection -> {
             PreparedStatement statement = connection.prepareStatement("""
                     INSERT INTO blood_analyses
-                        (patient_id, document_id, status, extraction_status, analysis_date)
-                    VALUES (?, ?, 'PENDING_REVIEW', ?, ?)
+                        (patient_id, document_id, idempotency_key, status, extraction_status, analysis_date)
+                    VALUES (?, ?, ?, 'PENDING_REVIEW', ?, ?)
+                    ON CONFLICT (patient_id, idempotency_key) DO NOTHING
                     """, new String[]{"id"});
             statement.setLong(1, patientId);
             statement.setLong(2, documentId);
-            statement.setString(3, analysis.extractionStatus().name());
-            if (analysis.analysisDate() == null) statement.setNull(4, Types.DATE);
-            else statement.setDate(4, Date.valueOf(analysis.analysisDate()));
+            statement.setObject(3, analysis.idempotencyKey());
+            statement.setString(4, analysis.extractionStatus().name());
+            if (analysis.analysisDate() == null) statement.setNull(5, Types.DATE);
+            else statement.setDate(5, Date.valueOf(analysis.analysisDate()));
             return statement;
         }, keyHolder);
+        // La excepción revierte la transacción, incluido el documento ya insertado.
+        if (keyHolder.getKey() == null) throw new DuplicateIdempotencyKeyException();
         return generatedId(keyHolder, "Analysis");
     }
 
@@ -199,13 +210,5 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
         Number key = keyHolder.getKey();
         if (key == null) throw new IllegalStateException(resource + " id was not generated");
         return key.longValue();
-    }
-
-    private static String sha256(byte[] content) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 is not available", exception);
-        }
     }
 }
