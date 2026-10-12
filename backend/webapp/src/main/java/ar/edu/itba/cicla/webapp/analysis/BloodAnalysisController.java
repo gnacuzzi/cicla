@@ -13,11 +13,15 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -55,6 +59,15 @@ public class BloodAnalysisController {
                 .body(BloodAnalysisResponse.from(analysis));
     }
 
+    @PatchMapping("/{analysisId}")
+    public ResponseEntity<?> updatePending(@PathVariable long analysisId,
+                                           @RequestBody UpdateBloodAnalysisRequest request) {
+        return service.updatePending(CurrentPatient.id(), analysisId, request.analysisDate(), request.toResults())
+                .<ResponseEntity<?>>map(analysis -> ResponseEntity.ok(BloodAnalysisResponse.from(analysis)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(ApiError.of("ANALYSIS_NOT_FOUND", "No se encontró el análisis.")));
+    }
+
     @ExceptionHandler(InvalidAnalysisDocumentException.class)
     public ResponseEntity<ApiError> handleInvalidDocument(InvalidAnalysisDocumentException exception) {
         HttpStatus status = switch (exception.reason()) {
@@ -78,9 +91,16 @@ public class BloodAnalysisController {
     }
 
     @ExceptionHandler({IllegalArgumentException.class, MissingRequestHeaderException.class,
-            MissingServletRequestPartException.class, MultipartException.class})
+            MissingServletRequestPartException.class, MultipartException.class,
+            HttpMessageNotReadableException.class})
     public ResponseEntity<ApiError> handleInvalidRequest() {
-        return ResponseEntity.badRequest().body(ApiError.of("INVALID_REQUEST", "Revisá el archivo seleccionado."));
+        return ResponseEntity.badRequest().body(ApiError.of("INVALID_REQUEST", "Revisá los datos enviados."));
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ApiError> handleInvalidState() {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.of("INVALID_ANALYSIS_STATE", "El análisis ya no está pendiente de revisión."));
     }
 
     private static UUID parseKey(String idempotencyKey) {
