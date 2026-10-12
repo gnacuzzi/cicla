@@ -7,6 +7,7 @@ import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Service;
@@ -29,6 +30,12 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         validateDocument(analysis.document());
         validateResultPositions(analysis);
         return dao.createPending(patientId, analysis);
+    }
+
+    @Override
+    public List<BloodAnalysis> listConfirmed(long patientId) {
+        requirePositive(patientId, "patientId");
+        return List.copyOf(dao.findConfirmedByPatientId(patientId));
     }
 
     @Override
