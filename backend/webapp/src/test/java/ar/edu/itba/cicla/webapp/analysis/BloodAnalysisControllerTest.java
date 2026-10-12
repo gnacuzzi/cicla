@@ -1,0 +1,166 @@
+package ar.edu.itba.cicla.webapp.analysis;
+
+import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisService;
+import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
+import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
+import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
+import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
+import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
+import ar.edu.itba.cicla.model.analysis.exception.DocumentRejectionReason;
+import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
+import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
+import ar.edu.itba.cicla.model.auth.PatientAccount;
+import ar.edu.itba.cicla.model.auth.PatientIdentity;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+class BloodAnalysisControllerTest {
+    private static final byte[] PDF = "%PDF-1.7 contenido".getBytes(StandardCharsets.UTF_8);
+    private static final UUID KEY = UUID.fromString("5b0f1c3e-8a52-4d7e-9a8c-2f2e6f1d9a10");
+
+    private BloodAnalysisService service;
+    private MockMvc mvc;
+
+    @BeforeEach
+    void setup() {
+        var patient = new PatientAccount(1L, "Ana", "Pérez", "ana@example.com", null, "VERIFIED");
+        var identity = new PatientIdentity(patient, Instant.now().plusSeconds(3600));
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated(identity, null, List.of()));
+        service = mock(BloodAnalysisService.class);
+        mvc = MockMvcBuilders.standaloneSetup(new BloodAnalysisController(service)).build();
+    }
+
+    @AfterEach
+    void clearIdentity() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void createsPendingAnalysisForAuthenticatedPatient() throws Exception {
+        when(service.upload(eq(1L), eq(KEY), any())).thenReturn(pendingAnalysis());
+
+        mvc.perform(upload(pdf("C:\\Users\\ana\\laboratorio.pdf")).header("Idempotency-Key", KEY.toString()))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/api/analyses/37"))
+                .andExpect(jsonPath("$.id").value(37))
+                .andExpect(jsonPath("$.status").value("PENDING_REVIEW"))
+                .andExpect(jsonPath("$.extractionStatus").value("FAILED"))
+                .andExpect(jsonPath("$.analysisDate").doesNotExist())
+                .andExpect(jsonPath("$.document.id").value(81))
+                .andExpect(jsonPath("$.document.fileName").value("laboratorio.pdf"))
+                .andExpect(jsonPath("$.document.sizeBytes").value(PDF.length))
+                .andExpect(jsonPath("$.document.sha256").doesNotExist())
+                .andExpect(jsonPath("$.results").isEmpty())
+                .andExpect(jsonPath("$.extractionIssues").isEmpty());
+
+        ArgumentCaptor<NewAnalysisDocument> document = ArgumentCaptor.forClass(NewAnalysisDocument.class);
+        verify(service).upload(eq(1L), eq(KEY), document.capture());
+        assertEquals("laboratorio.pdf", document.getValue().fileName());
+        assertEquals("application/pdf", document.getValue().contentType());
+        assertArrayEquals(PDF, document.getValue().content());
+    }
+
+    @Test
+    void rejectsMissingOrMalformedIdempotencyKeyWithoutCallingService() throws Exception {
+        mvc.perform(upload(pdf("laboratorio.pdf")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        mvc.perform(upload(pdf("laboratorio.pdf")).header("Idempotency-Key", "no-es-un-uuid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void rejectsRequestWithoutDocumentPart() throws Exception {
+        mvc.perform(multipart("/api/analyses")
+                        .file(new MockMultipartFile("otro", "laboratorio.pdf", "application/pdf", PDF))
+                        .header("Idempotency-Key", KEY.toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        verifyNoInteractions(service);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "UNSUPPORTED_DOCUMENT_TYPE, 415",
+            "DOCUMENT_TOO_LARGE, 413",
+            "INVALID_PDF, 422",
+            "PASSWORD_PROTECTED_PDF, 422"})
+    void mapsDocumentRejectionsToContractErrors(DocumentRejectionReason reason, int httpStatus) throws Exception {
+        when(service.upload(anyLong(), any(), any()))
+                .thenThrow(new InvalidAnalysisDocumentException(reason, "Mensaje para la paciente."));
+
+        mvc.perform(upload(pdf("laboratorio.pdf")).header("Idempotency-Key", KEY.toString()))
+                .andExpect(status().is(httpStatus))
+                .andExpect(jsonPath("$.code").value(reason.name()))
+                .andExpect(jsonPath("$.message").value("Mensaje para la paciente."))
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    @Test
+    void uploadAboveServletLimitIsReportedAsDocumentTooLarge() throws Exception {
+        when(service.upload(anyLong(), any(), any())).thenThrow(new MaxUploadSizeExceededException(10L * 1024 * 1024));
+
+        mvc.perform(upload(pdf("laboratorio.pdf")).header("Idempotency-Key", KEY.toString()))
+                .andExpect(status().is(413))
+                .andExpect(jsonPath("$.code").value("DOCUMENT_TOO_LARGE"));
+    }
+
+    @Test
+    void reusedIdempotencyKeyIsAConflict() throws Exception {
+        when(service.upload(anyLong(), any(), any())).thenThrow(new IdempotencyKeyReusedException());
+
+        mvc.perform(upload(pdf("laboratorio.pdf")).header("Idempotency-Key", KEY.toString()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+    }
+
+    private static MockMultipartFile pdf(String fileName) {
+        return new MockMultipartFile("document", fileName, "application/pdf", PDF);
+    }
+
+    private static MockMultipartHttpServletRequestBuilder upload(MockMultipartFile file) {
+        return multipart("/api/analyses").file(file);
+    }
+
+    private static BloodAnalysis pendingAnalysis() {
+        Instant now = Instant.parse("2026-10-12T12:00:00Z");
+        var document = new AnalysisDocumentMetadata(81L, "laboratorio.pdf", "application/pdf", PDF.length,
+                "0".repeat(64), now);
+        return new BloodAnalysis(37L, 1L, document, AnalysisStatus.PENDING_REVIEW, ExtractionStatus.FAILED,
+                null, List.of(), now, now, null);
+    }
+}

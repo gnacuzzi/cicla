@@ -77,7 +77,7 @@ public class SecurityConfig {
         var config = new CorsConfiguration();
         config.setAllowedOriginPatterns(List.of("http://localhost:*", "http://127.0.0.1:*"));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Content-Type", "Authorization"));
+        config.setAllowedHeaders(List.of("Content-Type", "Authorization", "Idempotency-Key"));
         config.setExposedHeaders(List.of("Retry-After"));
         var source = new UrlBasedCorsConfigurationSource(); source.registerCorsConfiguration("/api/**", config);
         return source;

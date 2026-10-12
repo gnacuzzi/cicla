@@ -4,10 +4,15 @@ import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
 import java.util.Optional;
+import java.util.UUID;
 
 public interface BloodAnalysisDao {
+    /**
+     * @throws ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException si la paciente ya
+     *         creó un análisis con la misma clave; en ese caso no se persiste nada.
+     */
     BloodAnalysis createPending(long patientId, NewBloodAnalysis analysis);
     Optional<BloodAnalysis> findById(long patientId, long analysisId);
+    Optional<BloodAnalysis> findByIdempotencyKey(long patientId, UUID idempotencyKey);
     Optional<AnalysisDocument> findDocumentByAnalysisId(long patientId, long analysisId);
 }
-

@@ -11,16 +11,26 @@ import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
+import ar.edu.itba.cicla.model.analysis.exception.DocumentRejectionReason;
+import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
+import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
+import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -30,7 +40,7 @@ class BloodAnalysisServiceTest {
     void createsPendingAnalysisAssociatedWithAuthenticatedPatient() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
         NewBloodAnalysis request = validRequest();
-        BloodAnalysis created = persistedAnalysis();
+        BloodAnalysis created = persistedAnalysis(request);
         when(dao.createPending(7L, request)).thenReturn(created);
 
         BloodAnalysis result = new BloodAnalysisServiceImpl(dao).createPending(7L, request);
@@ -42,7 +52,7 @@ class BloodAnalysisServiceTest {
     @Test
     void readsAnalysisAndDocumentScopedToPatient() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
-        BloodAnalysis analysis = persistedAnalysis();
+        BloodAnalysis analysis = persistedAnalysis(validRequest());
         AnalysisDocument document = new AnalysisDocument(analysis.document(), new byte[]{1, 2, 3});
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(analysis));
         when(dao.findDocumentByAnalysisId(7L, 11L)).thenReturn(Optional.of(document));
@@ -71,11 +81,13 @@ class BloodAnalysisServiceTest {
     void invalidDocumentDoesNotReachPersistence() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
         BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao);
-        NewBloodAnalysis request = new NewBloodAnalysis(
+        NewBloodAnalysis request = new NewBloodAnalysis(UUID.randomUUID(),
                 new NewAnalysisDocument("analysis.txt", "text/plain", new byte[]{1}),
                 LocalDate.of(2026, 10, 10), ExtractionStatus.FAILED, List.of());
 
-        assertThrows(IllegalArgumentException.class, () -> service.createPending(7L, request));
+        var exception = assertThrows(InvalidAnalysisDocumentException.class,
+                () -> service.createPending(7L, request));
+        assertEquals(DocumentRejectionReason.UNSUPPORTED_DOCUMENT_TYPE, exception.reason());
 
         verifyNoInteractions(dao);
     }
@@ -86,8 +98,8 @@ class BloodAnalysisServiceTest {
         BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao);
         NewAnalysisResult first = result(0, "Glucosa");
         NewAnalysisResult second = result(0, "Hemoglobina");
-        NewBloodAnalysis request = new NewBloodAnalysis(
-                new NewAnalysisDocument("analysis.pdf", "application/pdf", new byte[]{1}),
+        NewBloodAnalysis request = new NewBloodAnalysis(UUID.randomUUID(),
+                new NewAnalysisDocument("analysis.pdf", "application/pdf", TestPdfs.onePage()),
                 LocalDate.of(2026, 10, 10), ExtractionStatus.COMPLETED, List.of(first, second));
 
         assertThrows(IllegalArgumentException.class, () -> service.createPending(7L, request));
@@ -95,9 +107,81 @@ class BloodAnalysisServiceTest {
         verifyNoInteractions(dao);
     }
 
+    @Test
+    void retryWithSameKeyAndDocumentReturnsOriginalAnalysis() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        NewBloodAnalysis request = validRequest();
+        BloodAnalysis original = persistedAnalysis(request);
+        when(dao.findByIdempotencyKey(7L, request.idempotencyKey())).thenReturn(Optional.of(original));
+
+        BloodAnalysis result = new BloodAnalysisServiceImpl(dao).createPending(7L, request);
+
+        assertSame(original, result);
+        verify(dao, never()).createPending(anyLong(), any());
+    }
+
+    @Test
+    void reusingKeyWithAnotherDocumentIsRejected() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        NewBloodAnalysis request = validRequest();
+        NewBloodAnalysis other = requestWith(request.idempotencyKey(), TestPdfs.withOwnerPasswordOnly());
+        when(dao.findByIdempotencyKey(7L, request.idempotencyKey()))
+                .thenReturn(Optional.of(persistedAnalysis(other)));
+
+        assertThrows(IdempotencyKeyReusedException.class,
+                () -> new BloodAnalysisServiceImpl(dao).createPending(7L, request));
+
+        verify(dao, never()).createPending(anyLong(), any());
+    }
+
+    @Test
+    void concurrentRetryReturnsAnalysisCreatedByTheOtherRequest() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        NewBloodAnalysis request = validRequest();
+        BloodAnalysis concurrent = persistedAnalysis(request);
+        when(dao.findByIdempotencyKey(7L, request.idempotencyKey()))
+                .thenReturn(Optional.empty(), Optional.of(concurrent));
+        when(dao.createPending(7L, request)).thenThrow(new DuplicateIdempotencyKeyException());
+
+        BloodAnalysis result = new BloodAnalysisServiceImpl(dao).createPending(7L, request);
+
+        assertSame(concurrent, result);
+    }
+
+    @Test
+    void uploadCreatesPendingAnalysisWithoutResultsUntilExtractionExists() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        UUID key = UUID.randomUUID();
+        NewAnalysisDocument document = new NewAnalysisDocument("analysis.pdf", "application/pdf", TestPdfs.onePage());
+        BloodAnalysis created = persistedAnalysis(requestWith(key, TestPdfs.onePage()));
+        when(dao.createPending(eq(7L), any())).thenReturn(created);
+
+        assertSame(created, new BloodAnalysisServiceImpl(dao).upload(7L, key, document));
+
+        verify(dao).createPending(eq(7L), argThat(request -> request.idempotencyKey().equals(key)
+                && request.extractionStatus() == ExtractionStatus.FAILED
+                && request.results().isEmpty() && request.analysisDate() == null));
+    }
+
+    @Test
+    void fileNamesLongerThanTheColumnDoNotReachPersistence() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        NewAnalysisDocument document = new NewAnalysisDocument("a".repeat(252) + ".pdf", "application/pdf",
+                TestPdfs.onePage());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new BloodAnalysisServiceImpl(dao).upload(7L, UUID.randomUUID(), document));
+
+        verifyNoInteractions(dao);
+    }
+
     private static NewBloodAnalysis validRequest() {
-        return new NewBloodAnalysis(
-                new NewAnalysisDocument("analysis.pdf", "application/pdf", new byte[]{1, 2, 3}),
+        return requestWith(UUID.randomUUID(), TestPdfs.onePage());
+    }
+
+    private static NewBloodAnalysis requestWith(UUID idempotencyKey, byte[] pdf) {
+        return new NewBloodAnalysis(idempotencyKey,
+                new NewAnalysisDocument("analysis.pdf", "application/pdf", pdf),
                 LocalDate.of(2026, 10, 10), ExtractionStatus.COMPLETED,
                 List.of(result(0, "Glucosa")));
     }
@@ -107,10 +191,10 @@ class BloodAnalysisServiceTest {
                 "mg/dL", null, ResultClassification.UNCLASSIFIED);
     }
 
-    private static BloodAnalysis persistedAnalysis() {
+    private static BloodAnalysis persistedAnalysis(NewBloodAnalysis request) {
         Instant now = Instant.parse("2026-10-12T12:00:00Z");
-        AnalysisDocumentMetadata document = new AnalysisDocumentMetadata(
-                21L, "analysis.pdf", "application/pdf", 3L, "hash", now);
+        AnalysisDocumentMetadata document = new AnalysisDocumentMetadata(21L, "analysis.pdf", "application/pdf",
+                request.document().sizeBytes(), request.document().sha256(), now);
         return new BloodAnalysis(11L, 7L, document, AnalysisStatus.PENDING_REVIEW,
                 ExtractionStatus.COMPLETED, LocalDate.of(2026, 10, 10), List.of(), now, now, null);
     }
