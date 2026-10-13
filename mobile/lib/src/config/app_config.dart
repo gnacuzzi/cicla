@@ -20,5 +20,12 @@ class AppConfig {
 
   Uri get analysesUri => Uri.parse('$apiBaseUrl/api/analyses');
 
+  Uri analysisUri(int analysisId) =>
+      analysesUri.replace(path: '${analysesUri.path}/$analysisId');
+
+  Uri analysisDocumentUri(int analysisId) =>
+      analysisUri(analysisId)
+          .replace(path: '${analysisUri(analysisId).path}/document');
+
   Uri get registerUri => Uri.parse('$apiBaseUrl/api/auth/register');
 }

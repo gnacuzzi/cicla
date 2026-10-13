@@ -208,6 +208,72 @@ void main() {
     expect(client.getBloodAnalyses(), throwsA(isA<CiclaApiException>()));
   });
 
+  test('loads one authenticated blood analysis by id', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/api/analyses/47');
+        expect(request.headers['Authorization'], 'Bearer test-token');
+        return http.Response(
+          jsonEncode({
+            'id': 47,
+            'status': 'CONFIRMED',
+            'extractionStatus': 'COMPLETED',
+            'analysisDate': '2026-10-10',
+            'document': {
+              'id': 81,
+              'fileName': 'laboratorio.pdf',
+              'contentType': 'application/pdf',
+              'sizeBytes': 3148,
+            },
+            'results': <Object>[],
+            'extractionIssues': <Object>[],
+          }),
+          200,
+        );
+      }),
+    )..setAccessToken('test-token');
+
+    final analysis = await client.getBloodAnalysis(47);
+
+    expect(analysis.id, 47);
+    expect(analysis.document.fileName, 'laboratorio.pdf');
+  });
+
+  test('downloads the authenticated original analysis document', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/api/analyses/47/document');
+        expect(request.headers['Authorization'], 'Bearer test-token');
+        return http.Response.bytes(
+          const [0x25, 0x50, 0x44, 0x46],
+          200,
+          headers: {'Content-Type': 'application/pdf'},
+        );
+      }),
+    )..setAccessToken('test-token');
+
+    final document = await client.getBloodAnalysisDocument(47);
+
+    expect(document, const [0x25, 0x50, 0x44, 0x46]);
+  });
+
+  test('reports failed analysis detail and document requests', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((_) async => http.Response('Not found', 404)),
+    );
+
+    expect(client.getBloodAnalysis(99), throwsA(isA<CiclaApiException>()));
+    expect(
+      client.getBloodAnalysisDocument(99),
+      throwsA(isA<CiclaApiException>()),
+    );
+  });
+
   test('parses health response when backend and database are up', () async {
     final client = CiclaApiClient(
       config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
