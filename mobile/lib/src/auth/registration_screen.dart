@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/cicla_date_picker.dart';
 import '../theme/cicla_theme.dart';
+import 'registration_success_mark.dart';
 
 class RegistrationScreen extends StatefulWidget {
   const RegistrationScreen({super.key, required this.apiClient, this.today});
@@ -215,6 +216,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         key: Key('register-$field'),
         controller: _fields[field],
         enabled: !_saving,
+        readOnly: field == 'birthDate',
+        onTap: field == 'birthDate' && !_saving ? _pickBirthDate : null,
         keyboardType: keyboard,
         textCapitalization: field == 'firstName' || field == 'lastName'
             ? TextCapitalization.words
@@ -278,24 +281,23 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             constraints: const BoxConstraints(maxWidth: 560),
             child: ListView(
               key: ValueKey(_created),
+              shrinkWrap: _created,
               padding: const EdgeInsets.all(24),
               children: _created
                   ? [
-                      const Icon(
-                        Icons.check_circle_outline,
-                        size: 64,
-                        color: CiclaColors.primary,
-                      ),
+                      const RegistrationSuccessMark(),
                       const SizedBox(height: 24),
                       Text(
                         'Tu cuenta fue creada',
-                        style: editorialStyle.copyWith(fontSize: 32),
+                        textAlign: TextAlign.center,
+                        style: editorialStyle.copyWith(fontSize: 28),
                       ),
                       const SizedBox(height: 16),
                       Text(
                         _verificationEmailSent
                             ? 'Te enviamos un correo a $_registeredEmail. Abrilo y tocá «Verificar email» para confirmar tu cuenta. Revisá también spam.'
                             : 'Tu cuenta está pendiente de verificación del correo electrónico. No pudimos enviar el correo desde este entorno.',
+                        textAlign: TextAlign.center,
                       ),
                       if (_verificationEmailSent) ...[
                         const SizedBox(height: 12),
@@ -309,10 +311,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         ),
                         if (_mailNotice != null) Text(_mailNotice!),
                       ],
-                      const SizedBox(height: 12),
                       const SizedBox(height: 28),
                       FilledButton(
-                        onPressed: () => Navigator.of(context).pop(_registeredEmail),
+                        onPressed: () =>
+                            Navigator.of(context).pop(_registeredEmail),
                         child: const Text('Ir a iniciar sesión'),
                       ),
                     ]

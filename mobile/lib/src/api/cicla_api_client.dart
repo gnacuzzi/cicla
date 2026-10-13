@@ -193,6 +193,29 @@ class CiclaApiClient {
     );
   }
 
+  Future<void> requestPasswordReset(String email) async {
+    _requireSecureTransport();
+    final response = await _httpClient
+        .post(
+          config.registerUri.replace(path: '/api/auth/forgot-password'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({'email': email.trim().toLowerCase()}),
+        )
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode == 202) return;
+    if ([400, 429, 503].contains(response.statusCode)) {
+      final error = jsonDecode(response.body) as Map<String, dynamic>;
+      throw RegistrationApiException(
+        error['message'] as String,
+        code: error['code'] as String,
+        fieldErrors: Map<String, String>.from(error['fieldErrors'] as Map),
+      );
+    }
+    throw const CiclaApiException(
+      'No pudimos enviar el correo de recuperación. Intentá de nuevo.',
+    );
+  }
+
   Future<void> resendVerification(String email) async {
     if (kReleaseMode && config.registerUri.scheme != 'https') {
       throw const CiclaApiException('El envío necesita una conexión segura.');

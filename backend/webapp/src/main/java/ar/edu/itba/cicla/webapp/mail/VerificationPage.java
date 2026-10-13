@@ -54,7 +54,23 @@ public final class VerificationPage {
     }
 
     private static String page(String title, String icon, String content) {
-        return TEMPLATE.replace("{{title}}", HtmlUtils.htmlEscape(title)).replace("{{icon}}", icon).replace("{{content}}", content);
+        boolean success = "&#10003;".equals(icon);
+        String mark = success ? """
+                <div class="success-mark" aria-hidden="true">
+                  <svg viewBox="0 0 120 120" width="120" height="120" focusable="false">
+                    <g class="success-circles">
+                      <circle cx="60" cy="60" r="56" fill="#FBE8ED"/>
+                      <circle cx="60" cy="60" r="44" fill="#F2C2CB" opacity=".7"/>
+                      <circle cx="60" cy="60" r="32" fill="#9B3D57"/>
+                    </g>
+                    <path class="success-check" d="M46 60 L56 70 L76 49" pathLength="1"
+                      fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+                """ : "<div class=\"icon\" aria-hidden=\"true\">" + icon + "</div>";
+        return TEMPLATE.replace("{{title}}", HtmlUtils.htmlEscape(title))
+                .replace("{{stateClass}}", success ? "success" : "")
+                .replace("{{icon}}", mark).replace("{{content}}", content);
     }
 
     private static String load() {

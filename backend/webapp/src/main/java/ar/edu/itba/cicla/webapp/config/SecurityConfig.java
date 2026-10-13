@@ -2,6 +2,7 @@ package ar.edu.itba.cicla.webapp.config;
 
 import ar.edu.itba.cicla.interfaces.auth.LoginService;
 import ar.edu.itba.cicla.webapp.auth.LoginRateLimitFilter;
+import ar.edu.itba.cicla.webapp.auth.PasswordResetRateLimitFilter;
 import ar.edu.itba.cicla.webapp.auth.RegistrationRateLimitFilter;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import ar.edu.itba.cicla.webapp.auth.RegistrationController;
@@ -29,16 +30,18 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @Configuration
 public class SecurityConfig {
     @Bean
-    SecurityFilterChain security(HttpSecurity http, LoginService login, ObjectMapper json, LoginRateLimitFilter loginLimiter, RegistrationRateLimitFilter registrationLimiter) throws Exception {
+    SecurityFilterChain security(HttpSecurity http, LoginService login, ObjectMapper json, LoginRateLimitFilter loginLimiter,
+            RegistrationRateLimitFilter registrationLimiter, PasswordResetRateLimitFilter passwordResetLimiter) throws Exception {
         // Credentials are explicit Bearer headers, never browser-managed cookies.
         http.csrf(csrf -> csrf.disable())
             .cors(cors -> cors.configurationSource(corsSource()))
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .requestCache(cache -> cache.disable())
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.GET, "/api/health", "/verify-email").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/health", "/verify-email", "/reset-password", "/api/auth/reset-password").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register", "/api/auth/resend-verification",
-                    "/verify-email", "/verify-email/resend").permitAll()
+                    "/verify-email", "/verify-email/resend", "/api/auth/forgot-password", "/api/auth/reset-password",
+                    "/reset-password", "/reset-password/request").permitAll()
                 .anyRequest().authenticated())
             .exceptionHandling(errors -> errors
                 .authenticationEntryPoint((request, response, exception) -> error(response, json, 401, "SESSION_EXPIRED",
@@ -47,6 +50,7 @@ public class SecurityConfig {
                         "No tenés permiso para acceder a esta información.")))
             .addFilterBefore(loginLimiter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(registrationLimiter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(passwordResetLimiter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(new OncePerRequestFilter() {
                 @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                         FilterChain chain) throws ServletException, IOException {
@@ -70,6 +74,9 @@ public class SecurityConfig {
         var registration = new FilterRegistrationBean<>(filter); registration.setEnabled(false); return registration;
     }
     @Bean FilterRegistrationBean<RegistrationRateLimitFilter> registrationFilterRegistration(RegistrationRateLimitFilter filter) {
+        var registration = new FilterRegistrationBean<>(filter); registration.setEnabled(false); return registration;
+    }
+    @Bean FilterRegistrationBean<PasswordResetRateLimitFilter> passwordResetFilterRegistration(PasswordResetRateLimitFilter filter) {
         var registration = new FilterRegistrationBean<>(filter); registration.setEnabled(false); return registration;
     }
 

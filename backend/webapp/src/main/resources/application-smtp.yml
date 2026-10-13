@@ -22,3 +22,4 @@ cicla:
   mail:
     from: ${MAIL_FROM:${MAIL_USERNAME}}
     verification-base-url: ${VERIFICATION_BASE_URL:http://127.0.0.1:8080}
+    password-reset-base-url: ${PASSWORD_RESET_BASE_URL:${cicla.mail.verification-base-url}}

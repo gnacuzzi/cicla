@@ -48,6 +48,8 @@ class MailConfigurationTest {
                     assertEquals("UTF-8", sender.getDefaultEncoding());
                     assertEquals("cicla-test@example.com", context.getEnvironment().getProperty("cicla.mail.from"));
                     assertEquals("cicla-test@example.com", context.getBean(MailConfig.SenderIdentity.class).from());
+                    assertEquals(context.getEnvironment().getProperty("cicla.mail.verification-base-url"),
+                            context.getEnvironment().getProperty("cicla.mail.password-reset-base-url"));
                     var properties = sender.getJavaMailProperties();
                     for (String key : new String[]{"mail.smtp.auth", "mail.smtp.starttls.enable",
                             "mail.smtp.starttls.required", "mail.smtp.ssl.checkserveridentity"})
