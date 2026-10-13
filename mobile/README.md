@@ -184,8 +184,8 @@ remain available through their calendar date.
 ## Patient registration (HU01.1)
 
 Choose **Registrarme** on the login screen. Complete name, surname, email,
-birth date, password and matching confirmation. Required fields are marked with `*`. Birth dates can be typed as
-`DD/MM/YYYY` or selected from the Cicla calendar, which also lets you choose a
+birth date, password and matching confirmation. Required fields are marked with `*`. Tapping the birth date field opens
+the Cicla calendar directly without the keyboard. Dates display as `DD/MM/YYYY`; the calendar also lets you choose a
 year directly and disables future dates; they must be real dates on or before
 today, with no minimum age. Names accept 1–100 trimmed characters, email up to
 254 characters, and passwords 8–128 characters (not whitespace-only). Passwords
@@ -257,7 +257,24 @@ appears only there. It calls `POST /api/auth/logout` to revoke the current serve
 credential, clears secure storage and personal routes, then returns to login.
 Other sessions and saved patient records remain intact. While submitting, actions
 are disabled; connection failures preserve the session and allow retrying.
-Password recovery remains HU01.4.
+
+### Password recovery (HU01.4)
+
+**Olvidé mi contraseña** opens a recovery form with the login email prefilled.
+The form validates required email, format, and the 254-character limit before
+calling `POST /api/auth/forgot-password`, without a Bearer credential. Successful
+requests show the same generic confirmation for all emails and explain how to
+open the email link, choose a password in the browser, and return to Cicla.
+The link expires in 30 minutes. No session is created by requesting recovery.
+
+The confirmation offers resend after 60 seconds and allows using another email.
+Sending disables duplicate requests; connection, validation, rate-limit, and
+mail errors preserve the email and allow retry. Returning to login from the
+confirmation prefills the requested email. Opening recovery clears the previous
+login password. Recovery requests use a 30-second timeout and require HTTPS in
+release builds. Recovery emails use the backend's existing `smtp` profile and
+the same credentials as email verification. Without that profile, requests
+display the controlled mail-unavailable error.
 
 Widget/client tests cover validation, password visibility, normalized requests,
 single submission, server/network errors, resend, login-to-empty-calendar,

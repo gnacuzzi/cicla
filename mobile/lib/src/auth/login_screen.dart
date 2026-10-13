@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../theme/cicla_theme.dart';
 import 'registration_screen.dart';
+import 'forgot_password_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
@@ -138,6 +139,26 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
+  Future<void> _recoverPassword() async {
+    _password.clear();
+    final email = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => ForgotPasswordScreen(
+          apiClient: widget.apiClient,
+          initialEmail: _email.text,
+        ),
+      ),
+    );
+    if (!mounted || email == null) return;
+    setState(() {
+      _email.text = email;
+      _fields = {};
+      _error = null;
+      _pendingVerification = false;
+      _mailNotice = null;
+    });
+  }
+
   InputDecoration _decoration(String label) => InputDecoration(
     labelText: '$label *',
     errorMaxLines: 3,
@@ -222,6 +243,14 @@ class _LoginScreenState extends State<LoginScreen> {
                       onChanged: (_) => _fields.remove('password'),
                     ),
                   ],
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  key: const Key('forgot-password'),
+                  onPressed: _sending || _resending ? null : _recoverPassword,
+                  child: const Text('Olvidé mi contraseña'),
                 ),
               ),
               if (_error != null) ...[

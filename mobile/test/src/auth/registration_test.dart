@@ -57,7 +57,12 @@ Future<void> fill(
   for (final entry in values.entries) {
     final field = find.byKey(Key('register-${entry.key}'));
     await tester.ensureVisible(field);
-    await tester.enterText(field, entry.value);
+    if (entry.key == 'birthDate') {
+      tester.widget<TextFormField>(field).controller!.text = entry.value;
+      await tester.pump();
+    } else {
+      await tester.enterText(field, entry.value);
+    }
   }
 }
 
@@ -391,8 +396,18 @@ void main() {
     (tester) async {
       await showRegistration(tester, CiclaApiClient(config: config));
       await fill(tester, birthday: '10/10/2026');
-      await tester.ensureVisible(find.byTooltip('Elegir fecha de nacimiento'));
-      await tester.tap(find.byTooltip('Elegir fecha de nacimiento'));
+      final birthField = find.byKey(const Key('register-birthDate'));
+      expect(
+        tester
+            .widget<TextField>(
+              find.descendant(of: birthField, matching: find.byType(TextField)),
+            )
+            .readOnly,
+        isTrue,
+      );
+      await tester.ensureVisible(birthField);
+      await tester.pumpAndSettle();
+      await tester.tap(birthField);
       await tester.pumpAndSettle();
       expect(find.text('FECHA DE NACIMIENTO'), findsOneWidget);
       expect(find.textContaining('Duración:'), findsNothing);
