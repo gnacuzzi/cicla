@@ -1,6 +1,7 @@
 package ar.edu.itba.cicla.webapp.analysis;
 
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisService;
+import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
 import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.http.converter.ByteArrayHttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -54,6 +56,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -75,7 +78,8 @@ class BloodAnalysisControllerTest {
                 .registerModule(new JavaTimeModule())
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         mvc = MockMvcBuilders.standaloneSetup(new BloodAnalysisController(service))
-                .setMessageConverters(new MappingJackson2HttpMessageConverter(json))
+                .setMessageConverters(new ByteArrayHttpMessageConverter(),
+                        new MappingJackson2HttpMessageConverter(json))
                 .build();
     }
 
@@ -137,6 +141,65 @@ class BloodAnalysisControllerTest {
                 .andExpect(jsonPath("$").isEmpty());
 
         verify(service).listConfirmed(1L);
+    }
+
+    @Test
+    void opensAuthenticatedPatientsAnalysisWithResultsAndDocumentMetadata() throws Exception {
+        BloodAnalysis analysis = confirmedReviewedAnalysis();
+        when(service.findById(1L, 37L)).thenReturn(Optional.of(analysis));
+
+        mvc.perform(get("/api/analyses/37"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(37))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.analysisDate").value("2026-10-11"))
+                .andExpect(jsonPath("$.document.id").value(81))
+                .andExpect(jsonPath("$.document.fileName").value("laboratorio.pdf"))
+                .andExpect(jsonPath("$.results.length()").value(2))
+                .andExpect(jsonPath("$.results[0].originalName").value("Glucosa en sangre"))
+                .andExpect(jsonPath("$.results[0].value").value("92"));
+
+        verify(service).findById(1L, 37L);
+    }
+
+    @Test
+    void hidesMissingOrOtherPatientsAnalysisDuringOpening() throws Exception {
+        when(service.findById(1L, 99L)).thenReturn(Optional.empty());
+
+        mvc.perform(get("/api/analyses/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ANALYSIS_NOT_FOUND"));
+
+        verify(service).findById(1L, 99L);
+    }
+
+    @Test
+    void downloadsAuthenticatedPatientsOriginalDocument() throws Exception {
+        AnalysisDocument document = new AnalysisDocument(confirmedReviewedAnalysis().document(), PDF);
+        when(service.findDocumentByAnalysisId(1L, 37L)).thenReturn(Optional.of(document));
+
+        mvc.perform(get("/api/analyses/37/document"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("application/pdf"))
+                .andExpect(header().longValue("Content-Length", PDF.length))
+                .andExpect(header().string("Content-Disposition",
+                        org.hamcrest.Matchers.allOf(
+                                org.hamcrest.Matchers.startsWith("attachment;"),
+                                org.hamcrest.Matchers.containsString("laboratorio.pdf"))))
+                .andExpect(content().bytes(PDF));
+
+        verify(service).findDocumentByAnalysisId(1L, 37L);
+    }
+
+    @Test
+    void hidesMissingOrOtherPatientsOriginalDocument() throws Exception {
+        when(service.findDocumentByAnalysisId(1L, 99L)).thenReturn(Optional.empty());
+
+        mvc.perform(get("/api/analyses/99/document"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ANALYSIS_NOT_FOUND"));
+
+        verify(service).findDocumentByAnalysisId(1L, 99L);
     }
 
     @Test

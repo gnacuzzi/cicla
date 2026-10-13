@@ -1,6 +1,7 @@
 package ar.edu.itba.cicla.webapp.analysis;
 
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisService;
+import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
@@ -8,8 +9,11 @@ import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentExcepti
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -46,6 +50,20 @@ public class BloodAnalysisController {
         return service.listConfirmed(CurrentPatient.id()).stream()
                 .map(BloodAnalysisResponse::from)
                 .toList();
+    }
+
+    @GetMapping("/{analysisId}")
+    public ResponseEntity<?> findById(@PathVariable long analysisId) {
+        return service.findById(CurrentPatient.id(), analysisId)
+                .<ResponseEntity<?>>map(analysis -> ResponseEntity.ok(BloodAnalysisResponse.from(analysis)))
+                .orElseGet(BloodAnalysisController::analysisNotFound);
+    }
+
+    @GetMapping("/{analysisId}/document")
+    public ResponseEntity<?> findDocument(@PathVariable long analysisId) {
+        return service.findDocumentByAnalysisId(CurrentPatient.id(), analysisId)
+                .<ResponseEntity<?>>map(BloodAnalysisController::documentResponse)
+                .orElseGet(BloodAnalysisController::analysisNotFound);
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -124,6 +142,23 @@ public class BloodAnalysisController {
         } catch (IllegalArgumentException exception) {
             throw new IllegalArgumentException("Idempotency-Key must be a UUID", exception);
         }
+    }
+
+    private static ResponseEntity<byte[]> documentResponse(AnalysisDocument document) {
+        ContentDisposition disposition = ContentDisposition.attachment()
+                .filename(document.metadata().fileName(), StandardCharsets.UTF_8)
+                .build();
+        byte[] content = document.content();
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .contentLength(content.length)
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .body(content);
+    }
+
+    private static ResponseEntity<ApiError> analysisNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("ANALYSIS_NOT_FOUND", "No se encontró el análisis."));
     }
 
     // Algunos clientes envían la ruta completa del archivo; solo se conserva el nombre.
