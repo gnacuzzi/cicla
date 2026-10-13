@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
@@ -352,6 +353,157 @@ void main() {
     expect(
       client.createPeriod(DateTime(2026, 10, 7)),
       throwsA(isA<CiclaApiException>()),
+    );
+  });
+
+  group('uploadBloodAnalysis', () {
+    final pdf = Uint8List.fromList(utf8.encode('%PDF-1.7 contenido'));
+    const key = '5b0f1c3e-8a52-4d7e-9a8c-2f2e6f1d9a10';
+
+    CiclaApiClient uploadClient(MockClientHandler handler) => CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient(handler),
+    )..setAccessToken('test-token');
+
+    test(
+      'sends the PDF as multipart with session and idempotency key',
+      () async {
+        final client = uploadClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.path, '/api/analyses');
+          expect(request.headers['Authorization'], 'Bearer test-token');
+          expect(request.headers['Idempotency-Key'], key);
+          expect(
+            request.headers['Content-Type'],
+            startsWith('multipart/form-data'),
+          );
+          final body = latin1.decode(request.bodyBytes);
+          expect(body, contains('name="document"; filename="laboratorio.pdf"'));
+          expect(body, contains('content-type: application/pdf'));
+          expect(body, contains('%PDF-1.7 contenido'));
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'id': 37,
+                'status': 'PENDING_REVIEW',
+                'extractionStatus': 'FAILED',
+                'analysisDate': null,
+                'document': {
+                  'id': 81,
+                  'fileName': 'laboratorio.pdf',
+                  'contentType': 'application/pdf',
+                  'sizeBytes': pdf.length,
+                },
+                'results': [],
+                'extractionIssues': [],
+              }),
+            ),
+            201,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        final analysis = await client.uploadBloodAnalysis(
+          bytes: pdf,
+          fileName: 'laboratorio.pdf',
+          idempotencyKey: key,
+        );
+
+        expect(analysis.id, 37);
+        expect(analysis.status, 'PENDING_REVIEW');
+        expect(analysis.document.fileName, 'laboratorio.pdf');
+        expect(analysis.results, isEmpty);
+      },
+    );
+
+    test(
+      'document errors keep the contract code and are not retryable',
+      () async {
+        final client = uploadClient(
+          (_) async => http.Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'code': 'PASSWORD_PROTECTED_PDF',
+                'message': 'El PDF está protegido con contraseña.',
+                'fieldErrors': {},
+              }),
+            ),
+            422,
+            headers: {'content-type': 'application/json'},
+          ),
+        );
+
+        await expectLater(
+          client.uploadBloodAnalysis(
+            bytes: pdf,
+            fileName: 'a.pdf',
+            idempotencyKey: key,
+          ),
+          throwsA(
+            isA<AnalysisUploadException>()
+                .having((error) => error.code, 'code', 'PASSWORD_PROTECTED_PDF')
+                .having(
+                  (error) => error.message,
+                  'message',
+                  'El PDF está protegido con contraseña.',
+                )
+                .having((error) => error.retryable, 'retryable', isFalse),
+          ),
+        );
+      },
+    );
+
+    test('server and connection failures can be retried', () async {
+      final unavailable = uploadClient((_) async => http.Response('', 503));
+      await expectLater(
+        unavailable.uploadBloodAnalysis(
+          bytes: pdf,
+          fileName: 'a.pdf',
+          idempotencyKey: key,
+        ),
+        throwsA(
+          isA<AnalysisUploadException>().having(
+            (e) => e.retryable,
+            'retryable',
+            isTrue,
+          ),
+        ),
+      );
+
+      final offline = uploadClient(
+        (_) async => throw http.ClientException('offline'),
+      );
+      await expectLater(
+        offline.uploadBloodAnalysis(
+          bytes: pdf,
+          fileName: 'a.pdf',
+          idempotencyKey: key,
+        ),
+        throwsA(
+          isA<AnalysisUploadException>()
+              .having((e) => e.retryable, 'retryable', isTrue)
+              .having((e) => e.code, 'code', isNull),
+        ),
+      );
+    });
+
+    test(
+      'expired session ends the session instead of reporting an upload error',
+      () async {
+        var expired = false;
+        final client = uploadClient((_) async => http.Response('', 401))
+          ..onSessionExpired = () => expired = true;
+
+        await expectLater(
+          client.uploadBloodAnalysis(
+            bytes: pdf,
+            fileName: 'a.pdf',
+            idempotencyKey: key,
+          ),
+          throwsA(isA<SessionExpiredException>()),
+        );
+        expect(expired, isTrue);
+      },
     );
   });
 }

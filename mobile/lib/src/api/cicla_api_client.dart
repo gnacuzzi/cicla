@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 import '../config/app_config.dart';
 
@@ -138,6 +140,10 @@ class CiclaApiClient {
       'Content-Type': 'application/json',
       if (token != null) 'Authorization': 'Bearer $token',
     }).timeout(const Duration(seconds: 10));
+    return _requireSameSession(token, response);
+  }
+
+  http.Response _requireSameSession(String? token, http.Response response) {
     // An old response must never repopulate a different or expired session.
     if (token != _accessToken) throw const SessionExpiredException();
     if (response.statusCode == 401) {
@@ -340,6 +346,69 @@ class CiclaApiClient {
       );
     }
     return response.bodyBytes;
+  }
+
+  Future<BloodAnalysis> uploadBloodAnalysis({
+    required Uint8List bytes,
+    required String fileName,
+    required String idempotencyKey,
+  }) async {
+    _requireSecureTransport();
+    final token = _accessToken;
+    final request = http.MultipartRequest('POST', config.analysesUri)
+      ..headers.addAll({
+        if (token != null) 'Authorization': 'Bearer $token',
+        'Idempotency-Key': idempotencyKey,
+      })
+      ..files.add(
+        http.MultipartFile.fromBytes(
+          'document',
+          bytes,
+          filename: fileName,
+          contentType: MediaType('application', 'pdf'),
+        ),
+      );
+    final http.Response response;
+    try {
+      // A 10 MB upload over mobile data needs more time than a JSON request.
+      response = await http.Response.fromStream(
+        await _httpClient.send(request).timeout(const Duration(seconds: 60)),
+      );
+    } on TimeoutException {
+      throw const AnalysisUploadException.connection();
+    } on http.ClientException {
+      throw const AnalysisUploadException.connection();
+    }
+    _requireSameSession(token, response);
+    if (response.statusCode == 201) {
+      return BloodAnalysis.fromJson(
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>,
+      );
+    }
+    if ([400, 409, 413, 415, 422].contains(response.statusCode)) {
+      final error = _errorBody(response);
+      throw AnalysisUploadException(
+        error?['message'] as String? ??
+            'No pudimos cargar el archivo. Elegí otro PDF.',
+        code: error?['code'] as String?,
+        retryable: false,
+      );
+    }
+    throw const AnalysisUploadException(
+      'No pudimos cargar el estudio. Intentá de nuevo en unos minutos.',
+      retryable: true,
+    );
+  }
+
+  static Map<String, dynamic>? _errorBody(http.Response response) {
+    try {
+      return jsonDecode(utf8.decode(response.bodyBytes))
+          as Map<String, dynamic>;
+    } on FormatException {
+      return null;
+    } on TypeError {
+      return null;
+    }
   }
 
   Future<BackendHealth> getHealth() async {
@@ -590,6 +659,25 @@ class BloodAnalysisReferenceRange {
         maximum: json['maximum'] as String?,
         originalText: json['originalText'] as String?,
       );
+}
+
+/// Error al subir un análisis. [code] es el código del contrato, como `INVALID_PDF`.
+class AnalysisUploadException extends CiclaApiException {
+  const AnalysisUploadException(
+    super.message, {
+    this.code,
+    required this.retryable,
+  });
+
+  const AnalysisUploadException.connection()
+    : code = null,
+      retryable = true,
+      super('No pudimos conectarnos. Revisá tu conexión e intentá de nuevo.');
+
+  final String? code;
+
+  /// `true` si conviene reintentar con el mismo archivo; `false` si hay que elegir otro.
+  final bool retryable;
 }
 
 class CiclaApiException implements Exception {
