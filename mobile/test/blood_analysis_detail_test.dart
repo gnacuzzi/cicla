@@ -1,0 +1,165 @@
+import 'dart:typed_data';
+
+import 'package:cicla_mobile/src/analysis/blood_analysis_detail_screen.dart';
+import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
+import 'package:cicla_mobile/src/api/cicla_api_client.dart';
+import 'package:cicla_mobile/src/config/app_config.dart';
+import 'package:cicla_mobile/src/theme/cicla_theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Future<void> showDetail(WidgetTester tester, CiclaApiClient api) async {
+  await tester.binding.setSurfaceSize(const Size(390, 844));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildCiclaTheme(),
+      home: BloodAnalysisDetailScreen(apiClient: api, analysisId: 47),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('shows the document, results, ranges and classifications', (
+    tester,
+  ) async {
+    await showDetail(tester, _DetailApi());
+
+    expect(find.text('10 de octubre de 2026'), findsOneWidget);
+    expect(find.text('laboratorio.pdf'), findsOneWidget);
+    expect(find.text('Glucosa en sangre'), findsOneWidget);
+    expect(find.text('92 mg/dL'), findsOneWidget);
+    expect(find.text('Dentro del rango'), findsOneWidget);
+    expect(find.text('Rango de referencia: 70 - 100'), findsOneWidget);
+    expect(find.text('Hemoglobina'), findsOneWidget);
+    expect(find.text('Alto'), findsOneWidget);
+  });
+
+  testWidgets('failed detail load can retry', (tester) async {
+    final api = _DetailApi()..failDetail = true;
+    await showDetail(tester, api);
+    expect(find.text('No pudimos cargar este estudio.'), findsOneWidget);
+
+    api.failDetail = false;
+    await tester.tap(find.text('Reintentar'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Glucosa en sangre'), findsOneWidget);
+    expect(api.detailCalls, 2);
+  });
+
+  testWidgets('downloads the document before building its viewer', (
+    tester,
+  ) async {
+    final api = _DetailApi();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: BloodAnalysisDocumentScreen(
+          apiClient: api,
+          analysisId: 47,
+          fileName: 'laboratorio.pdf',
+          viewerBuilder: (bytes, fileName) =>
+              Center(child: Text('$fileName · ${bytes.length} bytes')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('laboratorio.pdf · 4 bytes'), findsOneWidget);
+    expect(api.documentCalls, 1);
+  });
+
+  testWidgets('failed document load can retry', (tester) async {
+    final api = _DetailApi()..failDocument = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: BloodAnalysisDocumentScreen(
+          apiClient: api,
+          analysisId: 47,
+          fileName: 'laboratorio.pdf',
+          viewerBuilder: (_, _) => const SizedBox(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No pudimos abrir el documento original.'),
+      findsOneWidget,
+    );
+
+    api.failDocument = false;
+    await tester.tap(find.text('Reintentar'));
+    await tester.pumpAndSettle();
+
+    expect(api.documentCalls, 2);
+    expect(find.text('No pudimos abrir el documento original.'), findsNothing);
+  });
+}
+
+class _DetailApi extends CiclaApiClient {
+  _DetailApi()
+    : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
+
+  bool failDetail = false;
+  bool failDocument = false;
+  int detailCalls = 0;
+  int documentCalls = 0;
+
+  @override
+  Future<BloodAnalysis> getBloodAnalysis(int analysisId) async {
+    detailCalls++;
+    if (failDetail) throw const CiclaApiException('Offline');
+    return _analysis;
+  }
+
+  @override
+  Future<Uint8List> getBloodAnalysisDocument(int analysisId) async {
+    documentCalls++;
+    if (failDocument) throw const CiclaApiException('Offline');
+    return Uint8List.fromList(const [0x25, 0x50, 0x44, 0x46]);
+  }
+}
+
+final _analysis = BloodAnalysis(
+  id: 47,
+  status: 'CONFIRMED',
+  extractionStatus: 'COMPLETED',
+  analysisDate: '2026-10-10',
+  document: const BloodAnalysisDocument(
+    id: 81,
+    fileName: 'laboratorio.pdf',
+    contentType: 'application/pdf',
+    sizeBytes: 3148,
+  ),
+  results: const [
+    BloodAnalysisResult(
+      id: 501,
+      originalName: 'Glucosa en sangre',
+      value: '92',
+      valueType: 'NUMERIC',
+      unit: 'mg/dL',
+      referenceRange: BloodAnalysisReferenceRange(
+        minimum: '70',
+        maximum: '100',
+        originalText: '70 - 100',
+      ),
+      classification: 'WITHIN_RANGE',
+    ),
+    BloodAnalysisResult(
+      id: 502,
+      originalName: 'Hemoglobina',
+      value: '16.2',
+      valueType: 'NUMERIC',
+      unit: 'g/dL',
+      referenceRange: BloodAnalysisReferenceRange(
+        minimum: '12',
+        maximum: '15.5',
+        originalText: null,
+      ),
+      classification: 'ABOVE_RANGE',
+    ),
+  ],
+);

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
+import 'blood_analysis_detail_screen.dart';
 
 class BloodAnalysisHistoryScreen extends StatefulWidget {
   const BloodAnalysisHistoryScreen({super.key, required this.apiClient});
@@ -49,6 +50,17 @@ class _BloodAnalysisHistoryScreenState
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  void _openAnalysis(BloodAnalysis analysis) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => BloodAnalysisDetailScreen(
+          apiClient: widget.apiClient,
+          analysisId: analysis.id,
+        ),
+      ),
+    );
   }
 
   @override
@@ -107,7 +119,10 @@ class _BloodAnalysisHistoryScreenState
                   )
                 else ...[
                   for (final analysis in _analyses) ...[
-                    _AnalysisCard(analysis: analysis),
+                    _AnalysisCard(
+                      analysis: analysis,
+                      onTap: () => _openAnalysis(analysis),
+                    ),
                     const SizedBox(height: 14),
                   ],
                 ],
@@ -121,9 +136,10 @@ class _BloodAnalysisHistoryScreenState
 }
 
 class _AnalysisCard extends StatelessWidget {
-  const _AnalysisCard({required this.analysis});
+  const _AnalysisCard({required this.analysis, required this.onTap});
 
   final BloodAnalysis analysis;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -131,108 +147,119 @@ class _AnalysisCard extends StatelessWidget {
     final resultCount = analysis.results.length;
     return Container(
       key: Key('blood-analysis-${analysis.id}'),
-      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: CiclaColors.surface,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: CiclaColors.border),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: const BoxDecoration(
-                  color: CiclaColors.softRose,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.biotech_outlined,
-                  color: CiclaColors.primary,
-                  size: 21,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: const BoxDecoration(
+                      color: CiclaColors.softRose,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.biotech_outlined,
+                      color: CiclaColors.primary,
+                      size: 21,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          date == null ? 'Fecha no informada' : dateLabel(date),
+                          style: editorialStyle.copyWith(fontSize: 23),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          '$resultCount ${resultCount == 1 ? 'resultado' : 'resultados'}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: CiclaColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: CiclaColors.softRose,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.check_circle_outline_rounded,
+                          size: 14,
+                          color: CiclaColors.success,
+                        ),
+                        SizedBox(width: 5),
+                        Text(
+                          'Confirmado',
+                          style: TextStyle(
+                            color: CiclaColors.success,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      date == null ? 'Fecha no informada' : dateLabel(date),
-                      style: editorialStyle.copyWith(fontSize: 23),
+              const SizedBox(height: 18),
+              const Divider(height: 1, color: CiclaColors.border),
+              const SizedBox(height: 15),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.picture_as_pdf_outlined,
+                    size: 18,
+                    color: CiclaColors.muted,
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      analysis.document.fileName,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13),
                     ),
-                    const SizedBox(height: 5),
-                    Text(
-                      '$resultCount ${resultCount == 1 ? 'resultado' : 'resultados'}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: CiclaColors.muted,
-                      ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    _fileSizeLabel(analysis.document.sizeBytes),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: CiclaColors.muted,
                     ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: CiclaColors.softRose,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.check_circle_outline_rounded,
-                      size: 14,
-                      color: CiclaColors.success,
-                    ),
-                    SizedBox(width: 5),
-                    Text(
-                      'Confirmado',
-                      style: TextStyle(
-                        color: CiclaColors.success,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 5),
+                  const Icon(Icons.chevron_right_rounded, size: 19),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: 18),
-          const Divider(height: 1, color: CiclaColors.border),
-          const SizedBox(height: 15),
-          Row(
-            children: [
-              const Icon(
-                Icons.picture_as_pdf_outlined,
-                size: 18,
-                color: CiclaColors.muted,
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  analysis.document.fileName,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                _fileSizeLabel(analysis.document.sizeBytes),
-                style: const TextStyle(fontSize: 11, color: CiclaColors.muted),
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -289,6 +289,36 @@ class CiclaApiClient {
         .toList();
   }
 
+  Future<BloodAnalysis> getBloodAnalysis(int analysisId) async {
+    final response = await _personalRequest(
+      (headers) =>
+          _httpClient.get(config.analysisUri(analysisId), headers: headers),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Blood analysis detail failed with status ${response.statusCode}',
+      );
+    }
+    return BloodAnalysis.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<Uint8List> getBloodAnalysisDocument(int analysisId) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(
+        config.analysisDocumentUri(analysisId),
+        headers: headers,
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Blood analysis document failed with status ${response.statusCode}',
+      );
+    }
+    return response.bodyBytes;
+  }
+
   Future<BackendHealth> getHealth() async {
     final response = await _httpClient.get(config.healthUri);
 

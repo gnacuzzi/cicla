@@ -85,6 +85,19 @@ void main() {
     expect(find.byKey(const Key('blood-analysis-1')), findsOneWidget);
     expect(api.calls, 3);
   });
+
+  testWidgets('opens the selected analysis detail', (tester) async {
+    final selected = analysis(47, '2026-10-10', 'laboratorio.pdf', 3148, 1);
+    final api = _AnalysisHistoryApi()..analyses = [selected];
+
+    await showAnalysisHistory(tester, api);
+    await tester.tap(find.byKey(const Key('blood-analysis-47')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Detalle del estudio'), findsOneWidget);
+    expect(find.text('Documento original'), findsOneWidget);
+    expect(api.requestedAnalysisIds, [47]);
+  });
 }
 
 BloodAnalysis analysis(
@@ -125,11 +138,18 @@ class _AnalysisHistoryApi extends CiclaApiClient {
   List<BloodAnalysis> analyses = [];
   bool fail = false;
   int calls = 0;
+  final List<int> requestedAnalysisIds = [];
 
   @override
   Future<List<BloodAnalysis>> getBloodAnalyses() async {
     calls++;
     if (fail) throw const CiclaApiException('Offline');
     return analyses;
+  }
+
+  @override
+  Future<BloodAnalysis> getBloodAnalysis(int analysisId) async {
+    requestedAnalysisIds.add(analysisId);
+    return analyses.singleWhere((analysis) => analysis.id == analysisId);
   }
 }
