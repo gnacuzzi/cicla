@@ -4,6 +4,7 @@ import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
 import 'blood_analysis_document_screen.dart';
+import 'file_size_label.dart';
 
 class BloodAnalysisDetailScreen extends StatefulWidget {
   const BloodAnalysisDetailScreen({
@@ -183,7 +184,7 @@ class _DetailContent extends StatelessWidget {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          _fileSizeLabel(analysis.document.sizeBytes),
+                          fileSizeLabel(analysis.document.sizeBytes),
                           style: const TextStyle(
                             fontSize: 12,
                             color: CiclaColors.muted,
@@ -374,11 +375,4 @@ String? _rangeLabel(BloodAnalysisReferenceRange? range) {
   }
   if (maximum != null && maximum.isNotEmpty) return 'Hasta $maximum';
   return null;
-}
-
-String _fileSizeLabel(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  final kilobytes = bytes / 1024;
-  if (kilobytes < 1024) return '${kilobytes.toStringAsFixed(1)} KB';
-  return '${(kilobytes / 1024).toStringAsFixed(1)} MB';
 }

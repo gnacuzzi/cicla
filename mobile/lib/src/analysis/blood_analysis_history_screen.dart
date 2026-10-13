@@ -4,6 +4,8 @@ import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
 import 'blood_analysis_detail_screen.dart';
+import 'blood_analysis_upload_screen.dart';
+import 'file_size_label.dart';
 
 class BloodAnalysisHistoryScreen extends StatefulWidget {
   const BloodAnalysisHistoryScreen({super.key, required this.apiClient});
@@ -63,6 +65,14 @@ class _BloodAnalysisHistoryScreenState
     );
   }
 
+  void _openUpload() {
+    Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => BloodAnalysisUploadScreen(apiClient: widget.apiClient),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -70,6 +80,14 @@ class _BloodAnalysisHistoryScreenState
         'Estudios médicos',
         style: editorialStyle.copyWith(fontSize: 24),
       ),
+      actions: [
+        IconButton(
+          key: const Key('open-analysis-upload'),
+          tooltip: 'Cargar estudio',
+          onPressed: _openUpload,
+          icon: const Icon(Icons.add_rounded),
+        ),
+      ],
     ),
     body: SafeArea(
       child: Center(
@@ -247,7 +265,7 @@ class _AnalysisCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 10),
                   Text(
-                    _fileSizeLabel(analysis.document.sizeBytes),
+                    fileSizeLabel(analysis.document.sizeBytes),
                     style: const TextStyle(
                       fontSize: 11,
                       color: CiclaColors.muted,
@@ -263,11 +281,4 @@ class _AnalysisCard extends StatelessWidget {
       ),
     );
   }
-}
-
-String _fileSizeLabel(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  final kilobytes = bytes / 1024;
-  if (kilobytes < 1024) return '${kilobytes.toStringAsFixed(1)} KB';
-  return '${(kilobytes / 1024).toStringAsFixed(1)} MB';
 }

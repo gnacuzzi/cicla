@@ -1,0 +1,234 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:cicla_mobile/src/analysis/blood_analysis_history_screen.dart';
+import 'package:cicla_mobile/src/analysis/blood_analysis_upload_screen.dart';
+import 'package:cicla_mobile/src/analysis/selected_pdf.dart';
+import 'package:cicla_mobile/src/api/cicla_api_client.dart';
+import 'package:cicla_mobile/src/config/app_config.dart';
+import 'package:cicla_mobile/src/theme/cicla_theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final _pdfBytes = Uint8List.fromList(utf8.encode('%PDF-1.7 contenido'));
+
+SelectedPdf _pdf(String name, {int? sizeBytes}) => SelectedPdf(
+  name: name,
+  sizeBytes: sizeBytes ?? _pdfBytes.length,
+  readBytes: () async => _pdfBytes,
+);
+
+Future<void> _showUpload(
+  WidgetTester tester,
+  _UploadApi api,
+  List<SelectedPdf?> picks,
+) async {
+  var keys = 0;
+  await tester.binding.setSurfaceSize(const Size(390, 844));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildCiclaTheme(),
+      home: BloodAnalysisUploadScreen(
+        apiClient: api,
+        pickPdf: () async => picks.removeAt(0),
+        newKey: () => 'key-${++keys}',
+      ),
+    ),
+  );
+}
+
+Future<void> _choose(WidgetTester tester, {bool another = false}) async {
+  await tester.tap(
+    another
+        ? find.text('Elegir otro archivo')
+        : find.byKey(const Key('upload-choose')),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _submit(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('upload-submit')));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('uploads the chosen PDF and explains it still needs review', (
+    tester,
+  ) async {
+    final api = _UploadApi();
+    await _showUpload(tester, api, [_pdf('laboratorio.pdf')]);
+
+    await _choose(tester);
+    expect(find.text('laboratorio.pdf'), findsOneWidget);
+    expect(find.text('18 B'), findsOneWidget);
+
+    await _submit(tester);
+
+    expect(find.byKey(const Key('upload-success')), findsOneWidget);
+    expect(find.text('Guardamos tu estudio'), findsOneWidget);
+    expect(api.uploads, hasLength(1));
+    expect(api.uploads.single.fileName, 'laboratorio.pdf');
+    expect(api.uploads.single.bytes, _pdfBytes);
+    expect(api.uploads.single.key, 'key-1');
+  });
+
+  testWidgets('retrying after a lost connection reuses the same key', (
+    tester,
+  ) async {
+    final api = _UploadApi()
+      ..failures = [const AnalysisUploadException.connection()];
+    await _showUpload(tester, api, [_pdf('laboratorio.pdf')]);
+
+    await _choose(tester);
+    await _submit(tester);
+    expect(
+      find.text(
+        'No pudimos conectarnos. Revisá tu conexión e intentá de nuevo.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Reintentar'), findsOneWidget);
+    expect(find.text('laboratorio.pdf'), findsOneWidget);
+
+    await _submit(tester);
+
+    expect(find.text('Guardamos tu estudio'), findsOneWidget);
+    expect(api.uploads.map((upload) => upload.key), ['key-1', 'key-1']);
+  });
+
+  testWidgets('choosing another file uses a new key', (tester) async {
+    final api = _UploadApi()
+      ..failures = [const AnalysisUploadException.connection()];
+    await _showUpload(tester, api, [_pdf('primero.pdf'), _pdf('segundo.pdf')]);
+
+    await _choose(tester);
+    await _submit(tester);
+    await _choose(tester, another: true);
+    await _submit(tester);
+
+    expect(api.uploads.map((upload) => upload.key), ['key-1', 'key-2']);
+    expect(api.uploads.last.fileName, 'segundo.pdf');
+  });
+
+  testWidgets('rejected documents ask for another file', (tester) async {
+    final api = _UploadApi()
+      ..failures = [
+        const AnalysisUploadException(
+          'El PDF está protegido con contraseña.',
+          code: 'PASSWORD_PROTECTED_PDF',
+          retryable: false,
+        ),
+      ];
+    await _showUpload(tester, api, [_pdf('protegido.pdf')]);
+
+    await _choose(tester);
+    await _submit(tester);
+
+    expect(find.text('El PDF está protegido con contraseña.'), findsOneWidget);
+    expect(find.text('protegido.pdf'), findsNothing);
+    expect(find.byKey(const Key('upload-choose')), findsOneWidget);
+    expect(find.text('Reintentar'), findsNothing);
+  });
+
+  testWidgets('files over 10 MB are rejected without uploading', (
+    tester,
+  ) async {
+    final api = _UploadApi();
+    await _showUpload(tester, api, [
+      _pdf('grande.pdf', sizeBytes: maxAnalysisDocumentBytes + 1),
+    ]);
+
+    await _choose(tester);
+
+    expect(find.text('El PDF no puede superar los 10 MB.'), findsOneWidget);
+    expect(find.byKey(const Key('upload-submit')), findsNothing);
+    expect(api.uploads, isEmpty);
+  });
+
+  testWidgets('files that are not PDFs are rejected without uploading', (
+    tester,
+  ) async {
+    final api = _UploadApi();
+    await _showUpload(tester, api, [_pdf('foto.png')]);
+
+    await _choose(tester);
+
+    expect(find.text('El archivo debe ser un PDF.'), findsOneWidget);
+    expect(api.uploads, isEmpty);
+  });
+
+  testWidgets('cancelling the picker keeps the screen as it was', (
+    tester,
+  ) async {
+    final api = _UploadApi();
+    await _showUpload(tester, api, [null]);
+
+    await _choose(tester);
+
+    expect(find.byKey(const Key('upload-choose')), findsOneWidget);
+    expect(find.byKey(const Key('upload-error')), findsNothing);
+  });
+
+  testWidgets('history opens the upload screen from the plus button', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: BloodAnalysisHistoryScreen(apiClient: _UploadApi()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Cargar estudio'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cargar estudio'), findsWidgets);
+    expect(find.byKey(const Key('upload-choose')), findsOneWidget);
+  });
+}
+
+class _Upload {
+  const _Upload(this.bytes, this.fileName, this.key);
+
+  final Uint8List bytes;
+  final String fileName;
+  final String key;
+}
+
+class _UploadApi extends CiclaApiClient {
+  _UploadApi()
+    : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
+
+  final List<_Upload> uploads = [];
+  List<AnalysisUploadException> failures = [];
+
+  @override
+  Future<List<BloodAnalysis>> getBloodAnalyses() async => [];
+
+  @override
+  Future<BloodAnalysis> uploadBloodAnalysis({
+    required Uint8List bytes,
+    required String fileName,
+    required String idempotencyKey,
+  }) async {
+    uploads.add(_Upload(bytes, fileName, idempotencyKey));
+    if (failures.isNotEmpty) throw failures.removeAt(0);
+    return BloodAnalysis(
+      id: 37,
+      status: 'PENDING_REVIEW',
+      extractionStatus: 'FAILED',
+      analysisDate: null,
+      document: BloodAnalysisDocument(
+        id: 81,
+        fileName: fileName,
+        contentType: 'application/pdf',
+        sizeBytes: bytes.length,
+      ),
+      results: const [],
+    );
+  }
+}
