@@ -18,5 +18,7 @@ class AppConfig {
 
   Uri get symptomsUri => Uri.parse('$apiBaseUrl/api/symptoms');
 
+  Uri get analysesUri => Uri.parse('$apiBaseUrl/api/analyses');
+
   Uri get registerUri => Uri.parse('$apiBaseUrl/api/auth/register');
 }

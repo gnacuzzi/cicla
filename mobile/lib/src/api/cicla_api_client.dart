@@ -275,6 +275,20 @@ class CiclaApiClient {
         .toList();
   }
 
+  Future<List<BloodAnalysis>> getBloodAnalyses() async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(config.analysesUri, headers: headers),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Blood analysis history failed with status ${response.statusCode}',
+      );
+    }
+    return (jsonDecode(response.body) as List<dynamic>)
+        .map((item) => BloodAnalysis.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
   Future<BackendHealth> getHealth() async {
     final response = await _httpClient.get(config.healthUri);
 
@@ -409,6 +423,119 @@ class SymptomRegistration {
         patientId: json['patientId'] as int,
         date: json['date'] as String,
         symptom: json['symptom'] as String,
+      );
+}
+
+class BloodAnalysis {
+  const BloodAnalysis({
+    required this.id,
+    required this.status,
+    required this.extractionStatus,
+    required this.analysisDate,
+    required this.document,
+    required this.results,
+  });
+
+  final int id;
+  final String status;
+  final String extractionStatus;
+  final String? analysisDate;
+  final BloodAnalysisDocument document;
+  final List<BloodAnalysisResult> results;
+
+  DateTime? get date =>
+      analysisDate == null ? null : DateTime.tryParse(analysisDate!);
+
+  factory BloodAnalysis.fromJson(Map<String, dynamic> json) => BloodAnalysis(
+    id: json['id'] as int,
+    status: json['status'] as String,
+    extractionStatus: json['extractionStatus'] as String,
+    analysisDate: json['analysisDate'] as String?,
+    document: BloodAnalysisDocument.fromJson(
+      json['document'] as Map<String, dynamic>,
+    ),
+    results: (json['results'] as List<dynamic>? ?? const [])
+        .map(
+          (result) =>
+              BloodAnalysisResult.fromJson(result as Map<String, dynamic>),
+        )
+        .toList(),
+  );
+}
+
+class BloodAnalysisDocument {
+  const BloodAnalysisDocument({
+    required this.id,
+    required this.fileName,
+    required this.contentType,
+    required this.sizeBytes,
+  });
+
+  final int id;
+  final String fileName;
+  final String contentType;
+  final int sizeBytes;
+
+  factory BloodAnalysisDocument.fromJson(Map<String, dynamic> json) =>
+      BloodAnalysisDocument(
+        id: json['id'] as int,
+        fileName: json['fileName'] as String,
+        contentType: json['contentType'] as String,
+        sizeBytes: json['sizeBytes'] as int,
+      );
+}
+
+class BloodAnalysisResult {
+  const BloodAnalysisResult({
+    required this.id,
+    required this.originalName,
+    required this.value,
+    required this.valueType,
+    required this.unit,
+    required this.referenceRange,
+    required this.classification,
+  });
+
+  final int id;
+  final String? originalName;
+  final String? value;
+  final String valueType;
+  final String? unit;
+  final BloodAnalysisReferenceRange? referenceRange;
+  final String classification;
+
+  factory BloodAnalysisResult.fromJson(Map<String, dynamic> json) =>
+      BloodAnalysisResult(
+        id: json['id'] as int,
+        originalName: json['originalName'] as String?,
+        value: json['value'] as String?,
+        valueType: json['valueType'] as String,
+        unit: json['unit'] as String?,
+        referenceRange: json['referenceRange'] == null
+            ? null
+            : BloodAnalysisReferenceRange.fromJson(
+                json['referenceRange'] as Map<String, dynamic>,
+              ),
+        classification: json['classification'] as String,
+      );
+}
+
+class BloodAnalysisReferenceRange {
+  const BloodAnalysisReferenceRange({
+    required this.minimum,
+    required this.maximum,
+    required this.originalText,
+  });
+
+  final String? minimum;
+  final String? maximum;
+  final String? originalText;
+
+  factory BloodAnalysisReferenceRange.fromJson(Map<String, dynamic> json) =>
+      BloodAnalysisReferenceRange(
+        minimum: json['minimum'] as String?,
+        maximum: json['maximum'] as String?,
+        originalText: json['originalText'] as String?,
       );
 }
 

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../analysis/blood_analysis_history_screen.dart';
 import '../api/cicla_api_client.dart';
 import '../config/app_config.dart';
 import '../history/period_history_screen.dart';
@@ -103,6 +104,14 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
       ),
     );
     if (mounted) await _loadPeriods();
+  }
+
+  void _openBloodAnalysisHistory() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => BloodAnalysisHistoryScreen(apiClient: widget.apiClient),
+      ),
+    );
   }
 
   Future<void> _registerPeriod() async {
@@ -233,6 +242,11 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                     Wrap(
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        IconButton(
+                          tooltip: 'Estudios médicos',
+                          onPressed: _openBloodAnalysisHistory,
+                          icon: const Icon(Icons.biotech_outlined),
+                        ),
                         IconButton(
                           tooltip: 'Historial de períodos',
                           onPressed: _openHistory,
