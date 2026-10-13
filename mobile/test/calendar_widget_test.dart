@@ -85,6 +85,19 @@ void main() {
     expect(api.savedDates, isEmpty);
   });
 
+  testWidgets('opens blood analysis history from calendar header', (
+    tester,
+  ) async {
+    final api = _CalendarApi();
+    await showCalendar(tester, api);
+
+    await tester.tap(find.byTooltip('Estudios médicos'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Estudios médicos'), findsOneWidget);
+    expect(find.text('Todavía no tenés estudios confirmados.'), findsOneWidget);
+  });
+
   testWidgets('loads all five assigned days across a year boundary', (
     tester,
   ) async {
@@ -175,6 +188,7 @@ void main() {
     expect(find.text('Conocé tu ciclo.'), findsNothing);
     expect(find.byTooltip('Diagnóstico de desarrollo'), findsNothing);
     expect(find.byTooltip('Historial de períodos'), findsNothing);
+    expect(find.byTooltip('Estudios médicos'), findsNothing);
   });
 
   testWidgets('crosses year boundaries, swipes months, and returns to today', (
@@ -601,6 +615,9 @@ class _CalendarApi extends CiclaApiClient {
     if (loadFails) throw const CiclaApiException('Offline');
     return periods;
   }
+
+  @override
+  Future<List<BloodAnalysis>> getBloodAnalyses() async => [];
 
   @override
   Future<BackendHealth> getHealth() async =>

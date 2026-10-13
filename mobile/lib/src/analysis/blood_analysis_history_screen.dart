@@ -1,0 +1,246 @@
+import 'package:flutter/material.dart';
+
+import '../api/cicla_api_client.dart';
+import '../calendar/calendar_dates.dart';
+import '../theme/cicla_theme.dart';
+
+class BloodAnalysisHistoryScreen extends StatefulWidget {
+  const BloodAnalysisHistoryScreen({super.key, required this.apiClient});
+
+  final CiclaApiClient apiClient;
+
+  @override
+  State<BloodAnalysisHistoryScreen> createState() =>
+      _BloodAnalysisHistoryScreenState();
+}
+
+class _BloodAnalysisHistoryScreenState
+    extends State<BloodAnalysisHistoryScreen> {
+  List<BloodAnalysis> _analyses = [];
+  bool _loading = true;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      final analyses =
+          List<BloodAnalysis>.of(await widget.apiClient.getBloodAnalyses())
+            ..sort((a, b) {
+              final aDate = a.date;
+              final bDate = b.date;
+              if (aDate == null && bDate == null) return b.id.compareTo(a.id);
+              if (aDate == null) return 1;
+              if (bDate == null) return -1;
+              final byDate = bDate.compareTo(aDate);
+              return byDate == 0 ? b.id.compareTo(a.id) : byDate;
+            });
+      if (mounted) setState(() => _analyses = analyses);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(
+        'Estudios médicos',
+        style: editorialStyle.copyWith(fontSize: 24),
+      ),
+    ),
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+              children: [
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_failed) ...[
+                  const Text('No pudimos cargar tus análisis.'),
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    onPressed: _load,
+                    child: const Text('Reintentar'),
+                  ),
+                ] else if (_analyses.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: CiclaColors.softRose,
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.biotech_outlined),
+                        SizedBox(height: 16),
+                        Text('Todavía no tenés estudios confirmados.'),
+                        SizedBox(height: 8),
+                        Text(
+                          'Cuando revises y confirmes un análisis, lo vas a encontrar acá.',
+                          style: TextStyle(
+                            height: 1.6,
+                            color: CiclaColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else ...[
+                  for (final analysis in _analyses) ...[
+                    _AnalysisCard(analysis: analysis),
+                    const SizedBox(height: 14),
+                  ],
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _AnalysisCard extends StatelessWidget {
+  const _AnalysisCard({required this.analysis});
+
+  final BloodAnalysis analysis;
+
+  @override
+  Widget build(BuildContext context) {
+    final date = analysis.date;
+    final resultCount = analysis.results.length;
+    return Container(
+      key: Key('blood-analysis-${analysis.id}'),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: CiclaColors.surface,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: CiclaColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: const BoxDecoration(
+                  color: CiclaColors.softRose,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.biotech_outlined,
+                  color: CiclaColors.primary,
+                  size: 21,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      date == null ? 'Fecha no informada' : dateLabel(date),
+                      style: editorialStyle.copyWith(fontSize: 23),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      '$resultCount ${resultCount == 1 ? 'resultado' : 'resultados'}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: CiclaColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: CiclaColors.softRose,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 14,
+                      color: CiclaColors.success,
+                    ),
+                    SizedBox(width: 5),
+                    Text(
+                      'Confirmado',
+                      style: TextStyle(
+                        color: CiclaColors.success,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          const Divider(height: 1, color: CiclaColors.border),
+          const SizedBox(height: 15),
+          Row(
+            children: [
+              const Icon(
+                Icons.picture_as_pdf_outlined,
+                size: 18,
+                color: CiclaColors.muted,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  analysis.document.fileName,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                _fileSizeLabel(analysis.document.sizeBytes),
+                style: const TextStyle(fontSize: 11, color: CiclaColors.muted),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _fileSizeLabel(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  final kilobytes = bytes / 1024;
+  if (kilobytes < 1024) return '${kilobytes.toStringAsFixed(1)} KB';
+  return '${(kilobytes / 1024).toStringAsFixed(1)} MB';
+}

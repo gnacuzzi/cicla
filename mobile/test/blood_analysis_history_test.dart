@@ -1,0 +1,135 @@
+import 'package:cicla_mobile/src/analysis/blood_analysis_history_screen.dart';
+import 'package:cicla_mobile/src/api/cicla_api_client.dart';
+import 'package:cicla_mobile/src/config/app_config.dart';
+import 'package:cicla_mobile/src/theme/cicla_theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Future<void> showAnalysisHistory(
+  WidgetTester tester,
+  CiclaApiClient api,
+) async {
+  await tester.binding.setSurfaceSize(const Size(390, 844));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildCiclaTheme(),
+      home: BloodAnalysisHistoryScreen(apiClient: api),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('shows confirmed analyses newest first with document summary', (
+    tester,
+  ) async {
+    final api = _AnalysisHistoryApi()
+      ..analyses = [
+        analysis(1, '2026-08-03', 'agosto.pdf', 820, 1),
+        analysis(3, '2026-10-10', 'octubre.pdf', 3148, 5),
+        analysis(2, '2026-09-12', 'septiembre.pdf', 2048, 2),
+      ];
+
+    await showAnalysisHistory(tester, api);
+
+    final cards = tester.widgetList<Container>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Container &&
+            widget.key.toString().contains('blood-analysis-'),
+      ),
+    );
+    expect(cards.take(2).map((card) => card.key), [
+      const Key('blood-analysis-3'),
+      const Key('blood-analysis-2'),
+    ]);
+    expect(find.text('10 de octubre de 2026'), findsOneWidget);
+    expect(find.text('5 resultados'), findsOneWidget);
+    expect(find.text('octubre.pdf'), findsOneWidget);
+    expect(find.text('3.1 KB'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('blood-analysis-1')),
+      250,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byKey(const Key('blood-analysis-2'))).dy,
+      lessThan(tester.getTopLeft(find.byKey(const Key('blood-analysis-1'))).dy),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('empty history explains when analyses will appear', (
+    tester,
+  ) async {
+    await showAnalysisHistory(tester, _AnalysisHistoryApi());
+
+    expect(find.text('Todavía no tenés estudios confirmados.'), findsOneWidget);
+    expect(find.text('Confirmado'), findsNothing);
+  });
+
+  testWidgets('failed load can retry and pull to refresh', (tester) async {
+    final api = _AnalysisHistoryApi()..fail = true;
+    await showAnalysisHistory(tester, api);
+    expect(find.text('No pudimos cargar tus análisis.'), findsOneWidget);
+
+    api.fail = false;
+    await tester.tap(find.text('Reintentar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Todavía no tenés estudios confirmados.'), findsOneWidget);
+
+    api.analyses = [analysis(1, '2026-10-10', 'laboratorio.pdf', 3148, 5)];
+    await tester.drag(find.byType(ListView), const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('blood-analysis-1')), findsOneWidget);
+    expect(api.calls, 3);
+  });
+}
+
+BloodAnalysis analysis(
+  int id,
+  String date,
+  String fileName,
+  int sizeBytes,
+  int resultCount,
+) => BloodAnalysis(
+  id: id,
+  status: 'CONFIRMED',
+  extractionStatus: 'COMPLETED',
+  analysisDate: date,
+  document: BloodAnalysisDocument(
+    id: id + 100,
+    fileName: fileName,
+    contentType: 'application/pdf',
+    sizeBytes: sizeBytes,
+  ),
+  results: List.generate(
+    resultCount,
+    (index) => BloodAnalysisResult(
+      id: id * 100 + index,
+      originalName: 'Resultado $index',
+      value: '$index',
+      valueType: 'NUMERIC',
+      unit: null,
+      referenceRange: null,
+      classification: 'UNCLASSIFIED',
+    ),
+  ),
+);
+
+class _AnalysisHistoryApi extends CiclaApiClient {
+  _AnalysisHistoryApi()
+    : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
+
+  List<BloodAnalysis> analyses = [];
+  bool fail = false;
+  int calls = 0;
+
+  @override
+  Future<List<BloodAnalysis>> getBloodAnalyses() async {
+    calls++;
+    if (fail) throw const CiclaApiException('Offline');
+    return analyses;
+  }
+}
