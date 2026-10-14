@@ -6,6 +6,7 @@ import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
+import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
 import ar.edu.itba.cicla.services.analysis.FragmentClassifier.Kind;
 import ar.edu.itba.cicla.services.analysis.RowAssembler.Row;
@@ -57,16 +58,42 @@ class PdfLabReportExtractorTest {
         assertEquals(String.join("\n", expected), String.join("\n", actual), report.fileName());
     }
 
-    // Hasta extraerlos en los pasos siguientes de SCRUM-40, la fecha y el rango dejan la extracción parcial.
     @ParameterizedTest
     @MethodSource("reports")
-    void leavesDateAndRangeForTheReviewAndMarksTheExtractionPartial(LabReportFixture report) {
+    void keepsTheOriginalTextOfEachReferenceRange(LabReportFixture report) {
+        List<String> expected = report.expectedResults().stream()
+                .map(result -> result.originalName() + " <" + String.join("\n", result.referenceLines()) + ">")
+                .toList();
+
+        List<String> actual = extractor.extract(report.content()).results().stream()
+                .map(result -> result.originalName() + " <"
+                        + (result.referenceRange() == null ? "" : result.referenceRange().originalText()) + ">")
+                .toList();
+
+        assertEquals(String.join("\n", expected), String.join("\n", actual), report.fileName());
+    }
+
+    @Test
+    void decomposesSimpleRangesAndKeepsConditionedOnesAsText() {
+        List<NewAnalysisResult> results = extractor.extract(LabReportFixtures.COMPLETE_CHECKUP.content()).results();
+
+        assertEquals(new ReferenceRange("11,2", "15,7", "11,2-15,7"), rangeOf(results, "Hemoglobina (2)"));
+        assertEquals(new ReferenceRange(null, "4,5", "hasta 4,5"),
+                rangeOf(results, "Índice de Castelli (Col.Total/Col.HDL)"));
+        assertEquals(new ReferenceRange(null, null, "Hombres: mayor a 40\nMujeres: mayor a 50\nSegún NCEP-ATPIII"),
+                rangeOf(results, "HDL Colesterol"));
+        assertNull(rangeOf(results, "Neutrofilos en cayado"));
+    }
+
+    // Hasta extraer la fecha en el paso siguiente de SCRUM-40, la extracción queda parcial.
+    @ParameterizedTest
+    @MethodSource("reports")
+    void leavesTheDateForTheReviewAndMarksTheExtractionPartial(LabReportFixture report) {
         ExtractedAnalysis extraction = extractor.extract(report.content());
 
         assertEquals(ExtractionStatus.PARTIAL, extraction.status());
         assertNull(extraction.analysisDate());
         for (NewAnalysisResult result : extraction.results()) {
-            assertNull(result.referenceRange(), result.originalName());
             assertEquals(ResultClassification.UNCLASSIFIED, result.classification(), result.originalName());
         }
     }
@@ -78,6 +105,7 @@ class PdfLabReportExtractorTest {
         ExtractedAnalysis extraction = extractor.extract(LabReportFixtures.COMPLETE_CHECKUP.content());
         int hemoglobin = positionOf(extraction.results(), "Hemoglobina (2)");
         int castelli = positionOf(extraction.results(), "Índice de Castelli (Col.Total/Col.HDL)");
+        int band = positionOf(extraction.results(), "Neutrofilos en cayado");
         int vdrl = positionOf(extraction.results(), "VDRL modificada (USR)");
 
         assertTrue(extraction.issues().contains(ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_NOT_EXTRACTED)));
@@ -85,8 +113,10 @@ class PdfLabReportExtractorTest {
                 ExtractionIssue.forResult(hemoglobin, ExtractionIssueCode.UNIT_NOT_EXTRACTED)));
         assertTrue(extraction.issues().contains(
                 ExtractionIssue.forResult(castelli, ExtractionIssueCode.UNIT_NOT_EXTRACTED)));
-        assertTrue(extraction.issues().contains(
+        assertFalse(extraction.issues().contains(
                 ExtractionIssue.forResult(hemoglobin, ExtractionIssueCode.RANGE_NOT_EXTRACTED)));
+        assertTrue(extraction.issues().contains(
+                ExtractionIssue.forResult(band, ExtractionIssueCode.RANGE_NOT_EXTRACTED)));
         assertTrue(extraction.issues().stream()
                 .noneMatch(issue -> Integer.valueOf(vdrl).equals(issue.resultPosition())));
     }
@@ -124,9 +154,9 @@ class PdfLabReportExtractorTest {
     @Test
     void typesTitersAsQualitative() {
         assertEquals(AnalysisValueType.QUALITATIVE,
-                PdfLabReportExtractor.valueType(new Row(1, "FAN", "1:80", Kind.NUMBER, null)));
+                PdfLabReportExtractor.valueType(new Row(1, "FAN", "1:80", Kind.NUMBER, null, null)));
         assertEquals(AnalysisValueType.QUALITATIVE,
-                PdfLabReportExtractor.valueType(new Row(1, "FAN", "Positivo 1:160", Kind.TEXT, null)));
+                PdfLabReportExtractor.valueType(new Row(1, "FAN", "Positivo 1:160", Kind.TEXT, null, null)));
     }
 
     @Test
@@ -139,6 +169,10 @@ class PdfLabReportExtractorTest {
     void unreadableDocumentsThrow() {
         assertThrows(UncheckedIOException.class,
                 () -> extractor.extract("no es un PDF".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static ReferenceRange rangeOf(List<NewAnalysisResult> results, String name) {
+        return results.get(positionOf(results, name)).referenceRange();
     }
 
     private static int positionOf(List<NewAnalysisResult> results, String name) {

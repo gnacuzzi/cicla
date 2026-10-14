@@ -26,10 +26,11 @@ import java.util.stream.Collectors;
  */
 final class RowAssembler {
     /**
-     * Denominación, valor y unidad tal como figuran; {@code valueKind} es la forma del valor y
-     * {@code unit} es {@code null} si el documento no la informa junto al valor.
+     * Denominación, valor, unidad y rango tal como figuran; {@code valueKind} es la forma del valor.
+     * {@code unit} y {@code range} son {@code null} si el documento no los informa; un rango en varias
+     * líneas las une con "\n" (contrato, sección 3.3).
      */
-    record Row(int page, String name, String value, Kind valueKind, String unit) {}
+    record Row(int page, String name, String value, Kind valueKind, String unit, String range) {}
 
     /** Valor de una fila y la unidad que lo acompaña, si la tiene. */
     private record Measurement(Cell value, Cell unit) {
@@ -60,6 +61,8 @@ final class RowAssembler {
     private static final int MAX_TEXT_VALUE_LENGTH = 40;
     /** Líneas de metadatos ("Tipo de muestra", "Método") que pueden separar un valor de su título. */
     private static final int MAX_METADATA_LINES = 3;
+    /** Separación máxima, en tamaños de fuente, entre dos líneas de un mismo rango. */
+    private static final float MAX_RANGE_LINE_GAP = 2;
     private static final double REPEATED_PAGES_RATIO = 0.6;
     private static final double COMPARABLE_COLUMN_RATIO = 0.75;
 
@@ -238,12 +241,60 @@ final class RowAssembler {
             String finalName = stripColon(name);
             if (finalName.isEmpty()) return;
             String unit = unitAfter(line.cells(), valueIndex);
-            rows.add(new Row(value.page(), finalName, value.text(), value.kind(), unit));
+            String range = rangeAfter(index, unit == null ? valueIndex : valueIndex + 1, true);
+            rows.add(new Row(value.page(), finalName, value.text(), value.kind(), unit, range));
             Measurement absolute = absoluteValue(index, line, valueIndex);
             if (absolute != null) {
+                String absoluteRange = rangeAfter(index, line.cells().indexOf(absolute.unit()), false);
                 rows.add(new Row(value.page(), finalName + ABSOLUTE_SUFFIX, absolute.value().text(),
-                        absolute.value().kind(), absolute.unitText()));
+                        absolute.value().kind(), absolute.unitText(), absoluteRange));
             }
+        }
+
+        /**
+         * Rango de referencia de la fila de la línea {@code index}: empieza en la celda de texto o de
+         * rango que sigue a la celda {@code after} (el valor o su unidad) y sigue en las líneas de abajo
+         * que tienen una celda alineada con ese comienzo, hasta el próximo resultado. Así no se toma la
+         * columna de resultados anteriores, que está más a la derecha. Si la línea no tiene rango y
+         * {@code searchBelow} lo permite, se busca debajo, en líneas con forma de rango.
+         */
+        private String rangeAfter(int index, int after, boolean searchBelow) {
+            Line line = lines.get(index);
+            List<Cell> cells = line.cells();
+            if (after + 1 < cells.size() && isRangeText(cells.get(after + 1))) {
+                Cell start = cells.get(after + 1);
+                List<String> parts = new ArrayList<>(List.of(textFrom(cells, after + 1)));
+                float previous = line.baseline();
+                for (int next = index + 1; next < lines.size(); next++) {
+                    Line below = lines.get(next);
+                    if (endsRange(below, previous, start.fontSize())) break;
+                    int aligned = alignedWith(below.cells(), start);
+                    if (aligned < 0) break;
+                    parts.add(textFrom(below.cells(), aligned));
+                    previous = below.baseline();
+                }
+                return String.join("\n", parts);
+            }
+            return searchBelow ? rangeBelow(index) : null;
+        }
+
+        /** Rango informado en líneas propias debajo del resultado, sin columna de referencia. */
+        private String rangeBelow(int index) {
+            Line line = lines.get(index);
+            List<String> parts = new ArrayList<>();
+            float previous = line.baseline();
+            for (int next = index + 1; next < lines.size(); next++) {
+                Line below = lines.get(next);
+                if (endsRange(below, previous, line.fontSize())) break;
+                if (below.cells().getFirst().kind() == Kind.RANGE) parts.add(below.text());
+                else if (!parts.isEmpty()) break;
+                previous = below.baseline();
+            }
+            return parts.isEmpty() ? null : String.join("\n", parts);
+        }
+
+        private boolean endsRange(Line line, float previousBaseline, float fontSize) {
+            return line.baseline() - previousBaseline > MAX_RANGE_LINE_GAP * fontSize || valueIndex(line) >= 0;
         }
 
         /** Primera celda de la línea que cae en la columna de valores, o -1. */
@@ -468,6 +519,29 @@ final class RowAssembler {
 
     // ---------------------------------------------------------------------------------------------
     // Texto
+
+    private static boolean isRangeText(Cell cell) {
+        return cell.kind() == Kind.RANGE || cell.kind() == Kind.TEXT;
+    }
+
+    /**
+     * Texto desde la celda {@code start} y las de rango o texto que la siguen en la línea: un rango
+     * puede quedar partido en dos celdas ("Fase lútea:" y "22-341 pg/ml"). Se detiene antes de un
+     * número o una unidad, que pertenecen a otra columna.
+     */
+    private static String textFrom(List<Cell> cells, int start) {
+        List<String> parts = new ArrayList<>(List.of(cells.get(start).text()));
+        for (int i = start + 1; i < cells.size() && isRangeText(cells.get(i)); i++) parts.add(cells.get(i).text());
+        return String.join(" ", parts);
+    }
+
+    /** Índice de la celda alineada a la izquierda con {@code start}, o -1. */
+    private static int alignedWith(List<Cell> cells, Cell start) {
+        for (int i = 0; i < cells.size(); i++) {
+            if (Math.abs(cells.get(i).x() - start.x()) <= EDGE_TOLERANCE) return i;
+        }
+        return -1;
+    }
 
     /** Unidad informada inmediatamente después del valor, en la misma línea. */
     private static String unitAfter(List<Cell> cells, int valueIndex) {

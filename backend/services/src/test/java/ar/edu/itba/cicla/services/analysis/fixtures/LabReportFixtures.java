@@ -93,7 +93,8 @@ public final class LabReportFixtures {
                     result("NEUTROFILOS", "55,0", "%", "40,0-70,0"),
                     result("LINFOCITOS", "35,1", "%", "20,0-45,0"),
                     result("NEUTROFILOS ABSOLUTOS", "3,36", "mil/mm3", "1,80-7,00"),
-                    result("GLUCOSA EN SANGRE", "91", "mg/dl", "-Valor de referencia con ayuno de 8 hs: 70-100"),
+                    result("GLUCOSA EN SANGRE", "91", "mg/dl", "-Valor de referencia con ayuno de 8 hs: 70-100",
+                            "-Sin ayuno: mayor o igual que 200"),
                     result("UREA EN SANGRE", "31", "mg/dl", "17-49"),
                     result("CREATININA EN SANGRE", "0,70", "mg/dl", "0,50-0,90"),
                     result("ESTIMACION DE FILTRADO GLOMERULAR", "112", "ml/min", "mayor a 90"),
@@ -190,7 +191,10 @@ public final class LabReportFixtures {
         }
     }
 
-    /** Resultado esperado en el orden del documento; {@code null} indica que el dato no figura. */
+    /**
+     * Resultado esperado en el orden del documento; {@code null} indica que el dato no figura.
+     * {@code referenceLines} son las líneas del rango de referencia, en el orden del documento.
+     */
     public record ExpectedResult(String originalName, String value, String unit, List<String> referenceLines) {
         public ExpectedResult {
             referenceLines = List.copyOf(referenceLines);

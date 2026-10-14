@@ -49,6 +49,20 @@ class RowAssemblerTest {
 
     @ParameterizedTest
     @MethodSource("reports")
+    void keepsTheReferenceRangeOfEachResultLineByLine(LabReportFixture report) throws IOException {
+        List<String> expected = report.expectedResults().stream()
+                .map(result -> result.originalName() + " <" + String.join(" / ", result.referenceLines()) + ">")
+                .toList();
+
+        List<String> actual = rows(report).stream()
+                .map(row -> row.name() + " <" + (row.range() == null ? "" : row.range().replace("\n", " / ")) + ">")
+                .toList();
+
+        assertEquals(String.join("\n", expected), String.join("\n", actual), report.fileName());
+    }
+
+    @ParameterizedTest
+    @MethodSource("reports")
     void discardsRowsThatAreNotBloodResults(LabReportFixture report) throws IOException {
         List<String> names = rows(report).stream().map(Row::name).toList();
 
@@ -241,6 +255,29 @@ class RowAssemblerTest {
         assertEquals(List.of("UREMIA = 29 [mg/dL]", "Índice aterogénico = 3,0 [null]"), namesValuesAndUnits(pdf));
     }
 
+    // Una línea del rango puede quedar partida en dos celdas por el espacio entre la condición y el valor.
+    @Test
+    void joinsARangeLineSplitIntoTwoCells() throws IOException {
+        byte[] pdf = report(page(
+                text(40, 200, "ESTRADIOL"), rightAligned(239, 200, "85"), text(300, 200, "pg/ml"),
+                text(360, 200, "Fase folicular:"), text(440, 200, "12-233 pg/ml"),
+                text(360, 210, "Fase lútea:"), text(440, 210, "22-341 pg/ml")));
+
+        assertEquals(List.of("ESTRADIOL <Fase folicular: 12-233 pg/ml\nFase lútea: 22-341 pg/ml>"),
+                namesAndRanges(pdf));
+    }
+
+    // El rango termina en la primera línea que no sigue su columna, aunque más abajo haya texto alineado.
+    @Test
+    void endsTheRangeAtTheFirstLineOutsideItsColumn() throws IOException {
+        byte[] pdf = report(page(
+                text(28, 200, "UREMIA"), rightAligned(319, 200, "29"), text(335, 200, "mg/dL"), text(454, 200, "13-43"),
+                text(28, 212, "Método: Enzimático-UV"),
+                text(454, 224, "Nota al pie alineada por casualidad")));
+
+        assertEquals(List.of("UREMIA <13-43>"), namesAndRanges(pdf));
+    }
+
     private record Line(float x, float y, String text, boolean bold, float size, boolean alignRight) {}
 
     private static Line text(float x, float y, String text) {
@@ -308,6 +345,11 @@ class RowAssemblerTest {
     private static List<String> namesValuesAndUnits(byte[] pdf) throws IOException {
         return RowAssembler.assemble(FragmentClassifier.classify(PositionedTextReader.read(pdf))).stream()
                 .map(row -> row.name() + " = " + row.value() + " [" + row.unit() + "]").toList();
+    }
+
+    private static List<String> namesAndRanges(byte[] pdf) throws IOException {
+        return RowAssembler.assemble(FragmentClassifier.classify(PositionedTextReader.read(pdf))).stream()
+                .map(row -> row.name() + " <" + row.range() + ">").toList();
     }
 
     private static byte[] narrativeReport(String... lines) throws IOException {

@@ -29,8 +29,8 @@ public class PdfLabReportExtractor implements LabReportExtractor {
     }
 
     private static NewAnalysisResult result(int position, Row row) {
-        return new NewAnalysisResult(position, row.name(), row.value(), valueType(row), row.unit(), null,
-                ResultClassification.UNCLASSIFIED);
+        return new NewAnalysisResult(position, row.name(), row.value(), valueType(row), row.unit(),
+                ReferenceRangeParser.parse(row.range()), ResultClassification.UNCLASSIFIED);
     }
 
     // Un título ("1:80") es una dilución, no una medición que se pueda graficar: se trata como cualitativo.
