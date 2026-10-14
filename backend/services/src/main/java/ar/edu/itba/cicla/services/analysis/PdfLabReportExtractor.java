@@ -1,7 +1,17 @@
 package ar.edu.itba.cicla.services.analysis;
 
 import ar.edu.itba.cicla.interfaces.analysis.LabReportExtractor;
+import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
+import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
+import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
+import ar.edu.itba.cicla.model.analysis.ResultClassification;
+import ar.edu.itba.cicla.services.analysis.FragmentClassifier.Kind;
+import ar.edu.itba.cicla.services.analysis.RowAssembler.Row;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.List;
 import org.springframework.stereotype.Component;
 
 /** Extractor de informes con texto seleccionable; no aplica OCR (contrato, sección 9.1). */
@@ -9,7 +19,31 @@ import org.springframework.stereotype.Component;
 public class PdfLabReportExtractor implements LabReportExtractor {
     @Override
     public ExtractedAnalysis extract(byte[] pdf) {
-        // Se completa en los pasos siguientes de SCRUM-39 y SCRUM-41.
-        return ExtractedAnalysis.failed();
+        List<Row> rows;
+        try {
+            rows = RowAssembler.assemble(FragmentClassifier.classify(PositionedTextReader.read(pdf)));
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+        if (rows.isEmpty()) return ExtractedAnalysis.failed();
+
+        List<NewAnalysisResult> results = new ArrayList<>(rows.size());
+        for (Row row : rows) results.add(result(results.size(), row));
+        // Sin fecha, unidad ni rango la extracción queda parcial hasta SCRUM-40 (contrato, sección 9.1).
+        return new ExtractedAnalysis(null, ExtractionStatus.PARTIAL, results);
+    }
+
+    private static NewAnalysisResult result(int position, Row row) {
+        return new NewAnalysisResult(position, row.name(), row.value(), valueType(row.valueKind()), null, null,
+                ResultClassification.UNCLASSIFIED);
+    }
+
+    // Un valor con forma de rango ("Mayor de 90") no es un número exacto ni un resultado cualitativo.
+    private static AnalysisValueType valueType(Kind kind) {
+        return switch (kind) {
+            case NUMBER -> AnalysisValueType.NUMERIC;
+            case TEXT -> AnalysisValueType.QUALITATIVE;
+            default -> AnalysisValueType.UNKNOWN;
+        };
     }
 }

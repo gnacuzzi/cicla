@@ -1,0 +1,102 @@
+package ar.edu.itba.cicla.services.analysis;
+
+import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
+import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
+import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
+import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
+import ar.edu.itba.cicla.model.analysis.ResultClassification;
+import ar.edu.itba.cicla.services.analysis.fixtures.LabReportFixtures;
+import ar.edu.itba.cicla.services.analysis.fixtures.LabReportFixtures.LabReportFixture;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class PdfLabReportExtractorTest {
+    private final PdfLabReportExtractor extractor = new PdfLabReportExtractor();
+
+    static Stream<LabReportFixture> reports() {
+        return LabReportFixtures.all().stream();
+    }
+
+    @ParameterizedTest
+    @MethodSource("reports")
+    void extractsEveryExpectedNameAndValueInOrder(LabReportFixture report) {
+        List<String> expected = report.expectedResults().stream()
+                .map(result -> result.originalName() + " = " + result.value()).toList();
+
+        List<String> actual = extractor.extract(report.content()).results().stream()
+                .map(result -> result.originalName() + " = " + result.value()).toList();
+
+        assertEquals(String.join("\n", expected), String.join("\n", actual), report.fileName());
+    }
+
+    // Hasta SCRUM-40 no se extraen fecha, unidad ni rango, así que la extracción queda parcial.
+    @ParameterizedTest
+    @MethodSource("reports")
+    void leavesDateUnitAndRangeForTheReviewAndMarksTheExtractionPartial(LabReportFixture report) {
+        ExtractedAnalysis extraction = extractor.extract(report.content());
+
+        assertEquals(ExtractionStatus.PARTIAL, extraction.status());
+        assertNull(extraction.analysisDate());
+        for (NewAnalysisResult result : extraction.results()) {
+            assertNull(result.unit(), result.originalName());
+            assertNull(result.referenceRange(), result.originalName());
+            assertEquals(ResultClassification.UNCLASSIFIED, result.classification(), result.originalName());
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("reports")
+    void numbersResultsInDocumentOrderFromZero(LabReportFixture report) {
+        List<Integer> positions = extractor.extract(report.content()).results().stream()
+                .map(NewAnalysisResult::position).toList();
+
+        assertEquals(IntStream.range(0, positions.size()).boxed().toList(), positions);
+    }
+
+    @Test
+    void typesValuesByTheirShape() {
+        List<NewAnalysisResult> results = extractor.extract(LabReportFixtures.COMPLETE_CHECKUP.content()).results();
+
+        assertEquals(AnalysisValueType.NUMERIC, valueTypeOf(results, "Hemoglobina (2)"));
+        assertEquals(AnalysisValueType.NUMERIC, valueTypeOf(results, "Neutrofilos en cayado: valor absoluto"));
+        assertEquals(AnalysisValueType.QUALITATIVE, valueTypeOf(results, "VDRL modificada (USR)"));
+        // "Mayor de 90" informa una cota, no un número exacto.
+        assertEquals(AnalysisValueType.UNKNOWN, valueTypeOf(results, "IFGe"));
+    }
+
+    @Test
+    void comparatorsStayInTheNumericValue() {
+        List<NewAnalysisResult> results = extractor.extract(LabReportFixtures.THYROID_PANEL.content()).results();
+
+        assertEquals(AnalysisValueType.NUMERIC, valueTypeOf(results, "AC-ANTI PEROXIDASA ULTRASENSIBLE- ATPO"));
+    }
+
+    @Test
+    void documentsWithoutResultsFail() {
+        assertEquals(ExtractedAnalysis.failed(), extractor.extract(TestPdfs.onePage()));
+    }
+
+    // BloodAnalysisServiceImpl trata la excepción como una extracción fallida sin rechazar el documento.
+    @Test
+    void unreadableDocumentsThrow() {
+        assertThrows(UncheckedIOException.class,
+                () -> extractor.extract("no es un PDF".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static AnalysisValueType valueTypeOf(List<NewAnalysisResult> results, String name) {
+        List<NewAnalysisResult> matches = results.stream().filter(result -> result.originalName().equals(name)).toList();
+        assertTrue(matches.size() == 1, () -> "Se esperaba un único resultado " + name);
+        return matches.getFirst().valueType();
+    }
+}
