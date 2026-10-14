@@ -29,7 +29,7 @@ public class PdfLabReportExtractor implements LabReportExtractor {
     }
 
     private static NewAnalysisResult result(int position, Row row) {
-        return new NewAnalysisResult(position, row.name(), row.value(), valueType(row), null, null,
+        return new NewAnalysisResult(position, row.name(), row.value(), valueType(row), row.unit(), null,
                 ResultClassification.UNCLASSIFIED);
     }
 

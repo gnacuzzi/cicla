@@ -25,8 +25,18 @@ import java.util.stream.Collectors;
  * ("Resultado", "Valor hallado", "Interpretación", "Patrón", "Orina"), no propios de un laboratorio.
  */
 final class RowAssembler {
-    /** Denominación y valor tal como figuran; {@code valueKind} es la forma del valor. */
-    record Row(int page, String name, String value, Kind valueKind) {}
+    /**
+     * Denominación, valor y unidad tal como figuran; {@code valueKind} es la forma del valor y
+     * {@code unit} es {@code null} si el documento no la informa junto al valor.
+     */
+    record Row(int page, String name, String value, Kind valueKind, String unit) {}
+
+    /** Valor de una fila y la unidad que lo acompaña, si la tiene. */
+    private record Measurement(Cell value, Cell unit) {
+        String unitText() {
+            return unit == null ? null : unit.text();
+        }
+    }
 
     /**
      * Etiquetas que no nombran al estudio: la denominación está en el título anterior. También es
@@ -227,10 +237,12 @@ final class RowAssembler {
             }
             String finalName = stripColon(name);
             if (finalName.isEmpty()) return;
-            rows.add(new Row(value.page(), finalName, value.text(), value.kind()));
-            Cell absolute = absoluteValue(index, line, valueIndex);
+            String unit = unitAfter(line.cells(), valueIndex);
+            rows.add(new Row(value.page(), finalName, value.text(), value.kind(), unit));
+            Measurement absolute = absoluteValue(index, line, valueIndex);
             if (absolute != null) {
-                rows.add(new Row(value.page(), finalName + ABSOLUTE_SUFFIX, absolute.text(), absolute.kind()));
+                rows.add(new Row(value.page(), finalName + ABSOLUTE_SUFFIX, absolute.value().text(),
+                        absolute.value().kind(), absolute.unitText()));
             }
         }
 
@@ -337,7 +349,7 @@ final class RowAssembler {
          * derecha, como una columna de resultados anteriores, no cuenta. El valor puede estar en una
          * línea contigua cuando el laboratorio lo corta.
          */
-        private Cell absoluteValue(int index, Line line, int valueIndex) {
+        private Measurement absoluteValue(int index, Line line, int valueIndex) {
             List<Cell> cells = line.cells();
             int range = -1;
             for (int i = valueIndex + 1; i < cells.size() && range < 0; i++) {
@@ -348,9 +360,12 @@ final class RowAssembler {
                 Cell cell = cells.get(i);
                 if (cell.kind() == Kind.NUMBER) {
                     boolean withUnit = i + 1 < cells.size() && cells.get(i + 1).kind() == Kind.UNIT;
-                    return withUnit ? cell : null;
+                    return withUnit ? new Measurement(cell, cells.get(i + 1)) : null;
                 }
-                if (cell.kind() == Kind.UNIT) return valueNextTo(index, cells.get(range).right(), cell);
+                if (cell.kind() == Kind.UNIT) {
+                    Cell value = valueNextTo(index, cells.get(range).right(), cell);
+                    return value == null ? null : new Measurement(value, cell);
+                }
             }
             return null;
         }
@@ -453,6 +468,13 @@ final class RowAssembler {
 
     // ---------------------------------------------------------------------------------------------
     // Texto
+
+    /** Unidad informada inmediatamente después del valor, en la misma línea. */
+    private static String unitAfter(List<Cell> cells, int valueIndex) {
+        if (valueIndex + 1 >= cells.size()) return null;
+        Cell next = cells.get(valueIndex + 1);
+        return next.kind() == Kind.UNIT ? next.text() : null;
+    }
 
     private static boolean isGenericLabel(String normalizedName) {
         return GENERIC_LABELS.contains(normalizedName) || normalizedName.startsWith("resultado");

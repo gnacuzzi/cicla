@@ -38,6 +38,17 @@ class RowAssemblerTest {
 
     @ParameterizedTest
     @MethodSource("reports")
+    void keepsTheUnitReportedNextToEachValue(LabReportFixture report) throws IOException {
+        List<String> expected = report.expectedResults().stream()
+                .map(result -> result.originalName() + " [" + result.unit() + "]").toList();
+
+        List<String> actual = rows(report).stream().map(row -> row.name() + " [" + row.unit() + "]").toList();
+
+        assertEquals(String.join("\n", expected), String.join("\n", actual), report.fileName());
+    }
+
+    @ParameterizedTest
+    @MethodSource("reports")
     void discardsRowsThatAreNotBloodResults(LabReportFixture report) throws IOException {
         List<String> names = rows(report).stream().map(Row::name).toList();
 
@@ -207,6 +218,29 @@ class RowAssemblerTest {
         assertEquals(List.of("GLUCEMIA = 88", "Anticuerpos antinucleares (FAN) = Negativo"), namesAndValues(pdf));
     }
 
+    @Test
+    void keepsTheUnitGluedToTheValueOrAfterAnOutOfRangeMark() throws IOException {
+        byte[] pdf = report(page(
+                text(28, 200, "Hemoglobina"), rightAligned(345, 200, "11.7 g/dl"), text(450, 200, "12.0-16.0"),
+                text(28, 212, "Neutrófilos Cayados"), rightAligned(345, 212, "0%"),
+                text(28, 224, "HEMATOCRITO"), rightAligned(345, 224, "35,0"), text(352, 224, "*"),
+                text(362, 224, "%"), text(450, 224, "36,0-46,0")));
+
+        assertEquals(List.of("Hemoglobina = 11.7 [g/dl]", "Neutrófilos Cayados = 0 [%]", "HEMATOCRITO = 35,0 [%]"),
+                namesValuesAndUnits(pdf));
+    }
+
+    // Sin unidad junto al valor, la unidad queda vacía aunque el rango la mencione.
+    @Test
+    void doesNotTakeTheUnitFromTheRange() throws IOException {
+        byte[] pdf = report(page(
+                text(28, 200, "UREMIA"), rightAligned(319, 200, "29"), text(335, 200, "mg/dL"), text(454, 200, "13-43"),
+                text(28, 212, "Índice aterogénico"), rightAligned(319, 212, "3,0"),
+                text(454, 212, "hasta 4,5 mg/dL")));
+
+        assertEquals(List.of("UREMIA = 29 [mg/dL]", "Índice aterogénico = 3,0 [null]"), namesValuesAndUnits(pdf));
+    }
+
     private record Line(float x, float y, String text, boolean bold, float size, boolean alignRight) {}
 
     private static Line text(float x, float y, String text) {
@@ -269,6 +303,11 @@ class RowAssemblerTest {
     private static List<String> namesAndValues(byte[] pdf) throws IOException {
         return RowAssembler.assemble(FragmentClassifier.classify(PositionedTextReader.read(pdf))).stream()
                 .map(row -> row.name() + " = " + row.value()).toList();
+    }
+
+    private static List<String> namesValuesAndUnits(byte[] pdf) throws IOException {
+        return RowAssembler.assemble(FragmentClassifier.classify(PositionedTextReader.read(pdf))).stream()
+                .map(row -> row.name() + " = " + row.value() + " [" + row.unit() + "]").toList();
     }
 
     private static byte[] narrativeReport(String... lines) throws IOException {

@@ -21,6 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -44,31 +45,46 @@ class PdfLabReportExtractorTest {
         assertEquals(String.join("\n", expected), String.join("\n", actual), report.fileName());
     }
 
-    // Hasta SCRUM-40 no se extraen fecha, unidad ni rango, así que la extracción queda parcial.
     @ParameterizedTest
     @MethodSource("reports")
-    void leavesDateUnitAndRangeForTheReviewAndMarksTheExtractionPartial(LabReportFixture report) {
+    void keepsTheUnitOfEachResult(LabReportFixture report) {
+        List<String> expected = report.expectedResults().stream()
+                .map(result -> result.originalName() + " [" + result.unit() + "]").toList();
+
+        List<String> actual = extractor.extract(report.content()).results().stream()
+                .map(result -> result.originalName() + " [" + result.unit() + "]").toList();
+
+        assertEquals(String.join("\n", expected), String.join("\n", actual), report.fileName());
+    }
+
+    // Hasta extraerlos en los pasos siguientes de SCRUM-40, la fecha y el rango dejan la extracción parcial.
+    @ParameterizedTest
+    @MethodSource("reports")
+    void leavesDateAndRangeForTheReviewAndMarksTheExtractionPartial(LabReportFixture report) {
         ExtractedAnalysis extraction = extractor.extract(report.content());
 
         assertEquals(ExtractionStatus.PARTIAL, extraction.status());
         assertNull(extraction.analysisDate());
         for (NewAnalysisResult result : extraction.results()) {
-            assertNull(result.unit(), result.originalName());
             assertNull(result.referenceRange(), result.originalName());
             assertEquals(ResultClassification.UNCLASSIFIED, result.classification(), result.originalName());
         }
     }
 
-    // Mientras no se extraen, la fecha y la unidad y el rango de cada resultado numérico quedan señalados.
+    // Un resultado numérico que el documento informa sin unidad (un índice) queda señalado igual
+    // (contrato, sección 3.4); uno cualitativo, no.
     @Test
     void flagsWhatIsMissingForTheReview() {
         ExtractedAnalysis extraction = extractor.extract(LabReportFixtures.COMPLETE_CHECKUP.content());
         int hemoglobin = positionOf(extraction.results(), "Hemoglobina (2)");
+        int castelli = positionOf(extraction.results(), "Índice de Castelli (Col.Total/Col.HDL)");
         int vdrl = positionOf(extraction.results(), "VDRL modificada (USR)");
 
         assertTrue(extraction.issues().contains(ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_NOT_EXTRACTED)));
-        assertTrue(extraction.issues().contains(
+        assertFalse(extraction.issues().contains(
                 ExtractionIssue.forResult(hemoglobin, ExtractionIssueCode.UNIT_NOT_EXTRACTED)));
+        assertTrue(extraction.issues().contains(
+                ExtractionIssue.forResult(castelli, ExtractionIssueCode.UNIT_NOT_EXTRACTED)));
         assertTrue(extraction.issues().contains(
                 ExtractionIssue.forResult(hemoglobin, ExtractionIssueCode.RANGE_NOT_EXTRACTED)));
         assertTrue(extraction.issues().stream()
@@ -108,9 +124,9 @@ class PdfLabReportExtractorTest {
     @Test
     void typesTitersAsQualitative() {
         assertEquals(AnalysisValueType.QUALITATIVE,
-                PdfLabReportExtractor.valueType(new Row(1, "FAN", "1:80", Kind.NUMBER)));
+                PdfLabReportExtractor.valueType(new Row(1, "FAN", "1:80", Kind.NUMBER, null)));
         assertEquals(AnalysisValueType.QUALITATIVE,
-                PdfLabReportExtractor.valueType(new Row(1, "FAN", "Positivo 1:160", Kind.TEXT)));
+                PdfLabReportExtractor.valueType(new Row(1, "FAN", "Positivo 1:160", Kind.TEXT, null)));
     }
 
     @Test
