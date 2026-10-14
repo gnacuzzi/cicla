@@ -71,15 +71,17 @@ class PdfLabReportExtractorTest {
         assertEquals(AnalysisValueType.NUMERIC, valueTypeOf(results, "Hemoglobina (2)"));
         assertEquals(AnalysisValueType.NUMERIC, valueTypeOf(results, "Neutrofilos en cayado: valor absoluto"));
         assertEquals(AnalysisValueType.QUALITATIVE, valueTypeOf(results, "VDRL modificada (USR)"));
-        // "Mayor de 90" informa una cota, no un número exacto.
-        assertEquals(AnalysisValueType.UNKNOWN, valueTypeOf(results, "IFGe"));
     }
 
+    // Un límite informado con símbolo o con palabras no es una medición exacta (contrato, sección 3.2).
     @Test
-    void comparatorsStayInTheNumericValue() {
-        List<NewAnalysisResult> results = extractor.extract(LabReportFixtures.THYROID_PANEL.content()).results();
+    void typesValuesWithAComparatorAsBounds() {
+        List<NewAnalysisResult> checkup = extractor.extract(LabReportFixtures.COMPLETE_CHECKUP.content()).results();
+        List<NewAnalysisResult> thyroid = extractor.extract(LabReportFixtures.THYROID_PANEL.content()).results();
 
-        assertEquals(AnalysisValueType.NUMERIC, valueTypeOf(results, "AC-ANTI PEROXIDASA ULTRASENSIBLE- ATPO"));
+        assertEquals(AnalysisValueType.NUMERIC_BOUND, valueTypeOf(checkup, "IFGe"));
+        assertEquals(AnalysisValueType.NUMERIC_BOUND,
+                valueTypeOf(thyroid, "AC-ANTI PEROXIDASA ULTRASENSIBLE- ATPO"));
     }
 
     @Test

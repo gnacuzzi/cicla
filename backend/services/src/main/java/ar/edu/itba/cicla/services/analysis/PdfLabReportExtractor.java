@@ -6,7 +6,6 @@ import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
-import ar.edu.itba.cicla.services.analysis.FragmentClassifier.Kind;
 import ar.edu.itba.cicla.services.analysis.RowAssembler.Row;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -34,13 +33,14 @@ public class PdfLabReportExtractor implements LabReportExtractor {
     }
 
     private static NewAnalysisResult result(int position, Row row) {
-        return new NewAnalysisResult(position, row.name(), row.value(), valueType(row.valueKind()), null, null,
+        return new NewAnalysisResult(position, row.name(), row.value(), valueType(row), null, null,
                 ResultClassification.UNCLASSIFIED);
     }
 
-    // Un valor con forma de rango ("Mayor de 90") no es un número exacto ni un resultado cualitativo.
-    private static AnalysisValueType valueType(Kind kind) {
-        return switch (kind) {
+    // Un intervalo informado como valor ("2 - 4") no es un número exacto ni un límite: queda sin tipo.
+    private static AnalysisValueType valueType(Row row) {
+        if (FragmentClassifier.isBound(row.value())) return AnalysisValueType.NUMERIC_BOUND;
+        return switch (row.valueKind()) {
             case NUMBER -> AnalysisValueType.NUMERIC;
             case TEXT -> AnalysisValueType.QUALITATIVE;
             default -> AnalysisValueType.UNKNOWN;

@@ -43,6 +43,15 @@ class FragmentClassifierTest {
         assertEquals(kind, FragmentClassifier.kindOf(text));
     }
 
+    @ParameterizedTest(name = "\"{0}\" es un límite: {1}")
+    @CsvSource(delimiter = '|', value = {
+            "< 15,0|true", "<5|true", ">200|true", "≤ 0,5|true", "Mayor de 90|true", "menor a 0,5|true",
+            "mayor o igual a 90|true", "hasta 10|true",
+            "92|false", "4,7|false", "2 - 4|false", "Negativo|false", "Mayor o igual a 90 (según|false"})
+    void recognizesValuesBoundedByAComparator(String text, boolean bound) {
+        assertEquals(bound, FragmentClassifier.isBound(text));
+    }
+
     @ParameterizedTest(name = "\"{0}\" se separa en \"{1}\" y \"{2}\"")
     @CsvSource(delimiter = '|', value = {
             "4.59 x 10^6/ul|4.59|x 10^6/ul", "0%|0|%", "60,2 %|60,2|%", "16 mm|16|mm", "5 /uL|5|/uL",

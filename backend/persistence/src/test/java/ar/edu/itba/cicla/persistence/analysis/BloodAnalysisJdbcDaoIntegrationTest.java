@@ -1,5 +1,6 @@
 package ar.edu.itba.cicla.persistence.analysis;
 
+import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
@@ -12,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -91,6 +93,23 @@ class BloodAnalysisJdbcDaoIntegrationTest {
         assertNull(created.analysisDate());
         assertNull(created.results().getFirst().unit());
         assertNull(created.results().getFirst().referenceRange());
+    }
+
+    // La restricción de la tabla tiene que admitir todos los tipos del contrato, incluido NUMERIC_BOUND.
+    @Test
+    void storesEveryValueType() {
+        AnalysisValueType[] types = AnalysisValueType.values();
+        List<NewAnalysisResult> results = IntStream.range(0, types.length)
+                .mapToObj(position -> new NewAnalysisResult(position, "Resultado " + position, "< 5",
+                        types[position], null, null, ResultClassification.UNCLASSIFIED))
+                .toList();
+        var request = new NewBloodAnalysis(UUID.randomUUID(),
+                new NewAnalysisDocument("tipos.pdf", "application/pdf", "%PDF".getBytes(StandardCharsets.UTF_8)),
+                null, ExtractionStatus.PARTIAL, results);
+
+        var created = dao.createPending(1L, request);
+
+        assertEquals(List.of(types), created.results().stream().map(AnalysisResult::valueType).toList());
     }
 
     @Test

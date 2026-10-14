@@ -67,6 +67,11 @@ final class FragmentClassifier {
         return Kind.TEXT;
     }
 
+    /** Número acotado por un comparador ("< 15,0", "Mayor de 90", "hasta 10"), no una medición exacta. */
+    static boolean isBound(String text) {
+        return BOUND.matcher(text.strip()).matches();
+    }
+
     private static boolean isRange(String text) {
         return INTERVAL.matcher(text).find() || BOUND.matcher(text).find();
     }
