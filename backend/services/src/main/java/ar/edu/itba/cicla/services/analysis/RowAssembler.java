@@ -1,0 +1,396 @@
+package ar.edu.itba.cicla.services.analysis;
+
+import ar.edu.itba.cicla.services.analysis.FragmentClassifier.Cell;
+import ar.edu.itba.cicla.services.analysis.FragmentClassifier.Kind;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.ToDoubleFunction;
+import java.util.stream.Collectors;
+
+/**
+ * Reconstruye las filas "denominación → valor" de un informe a partir de sus celdas, sin depender
+ * del diseño de un laboratorio: la columna de valores se deduce de cómo se alinean los números en
+ * cada página. Ante la duda no se emite la fila, porque es preferible que la paciente agregue un
+ * resultado en la revisión a que confirme uno mal asociado.
+ *
+ * <p>Las únicas palabras que se reconocen son términos genéricos de los informes en español
+ * ("Resultado", "Valor hallado", "Interpretación", "Orina"), no propios de un laboratorio.
+ */
+final class RowAssembler {
+    /** Denominación y valor tal como figuran; {@code valueKind} es la forma del valor. */
+    record Row(int page, String name, String value, Kind valueKind) {}
+
+    /** Etiquetas que no nombran al estudio: la denominación está en el título anterior. */
+    private static final Set<String> GENERIC_LABELS = Set.of("resultado", "resultados", "valor hallado", "valor",
+            "resultado final");
+    /** Filas que no se extraen (contrato, sección 9.1). */
+    private static final Set<String> IGNORED_LABELS = Set.of("interpretacion");
+    /** Encabezados de columna que pueden caer en la columna de valores. */
+    private static final Set<String> COLUMN_HEADINGS = Set.of("resultado", "resultados", "valor", "valores",
+            "unidad", "unidades");
+    private static final String URINE = "orina";
+    private static final String ABSOLUTE_SUFFIX = ": valor absoluto";
+
+    private static final float EDGE_TOLERANCE = 8;
+    private static final float CLUSTER_TOLERANCE = 6;
+    private static final int MAX_TEXT_VALUE_LENGTH = 40;
+
+    private RowAssembler() {}
+
+    static List<Row> assemble(List<Cell> cells) {
+        List<Row> rows = new ArrayList<>();
+        UrineSection urine = new UrineSection();
+        Map<Integer, List<Cell>> byPage = withoutRepeatedHeaderAndFooter(cells).stream()
+                .collect(Collectors.groupingBy(Cell::page, TreeMap::new, Collectors.toList()));
+        for (List<Cell> page : byPage.values()) new PageAssembler(page, urine, rows).assemble();
+        return rows;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Cabecera y pie
+
+    /** En informes de varias páginas, lo que se repite en el mismo lugar de todas es cabecera o pie. */
+    private static List<Cell> withoutRepeatedHeaderAndFooter(List<Cell> cells) {
+        Set<Integer> pages = cells.stream().map(Cell::page).collect(Collectors.toSet());
+        if (pages.size() < 2) return cells;
+        Map<String, Set<Integer>> pagesByKey = new HashMap<>();
+        for (Cell cell : cells) pagesByKey.computeIfAbsent(repetitionKey(cell), key -> new HashSet<>()).add(cell.page());
+        return cells.stream().filter(cell -> pagesByKey.get(repetitionKey(cell)).size() < pages.size()).toList();
+    }
+
+    // Los números de página cambian entre páginas, por eso en el texto se ignoran los dígitos.
+    private static String repetitionKey(Cell cell) {
+        String text = cell.kind() == Kind.TEXT ? cell.text().replaceAll("\\d", "#") : cell.text();
+        return text + "@" + Math.round(cell.x() / 4) + "," + Math.round(cell.baseline() / 3);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Una página
+
+    private record Line(float baseline, List<Cell> cells) {
+        float fontSize() {
+            return (float) cells.stream().mapToDouble(Cell::fontSize).max().orElse(0);
+        }
+
+        boolean bold() {
+            return cells.getFirst().bold();
+        }
+
+        String text() {
+            return cells.stream().map(Cell::text).collect(Collectors.joining(" "));
+        }
+    }
+
+    /** Columna de valores de una página: borde (izquierdo o derecho) donde se alinean los números. */
+    private record Column(boolean rightAligned, float edge, float left, float right) {
+        boolean anchors(Cell cell) {
+            float position = rightAligned ? cell.right() : cell.x();
+            return Math.abs(position - edge) <= EDGE_TOLERANCE;
+        }
+
+        boolean overlaps(Cell cell) {
+            return cell.x() <= right && cell.right() >= left;
+        }
+    }
+
+    /** Recuerda si el texto actual pertenece a un examen de orina, que no se extrae. */
+    private static final class UrineSection {
+        private Line heading;
+
+        boolean active() {
+            return heading != null;
+        }
+
+        // La sección la abre el primer título que menciona la orina y solo la cierra otro título igual
+        // o más destacado; las líneas de método que vuelven a mencionarla no la reemplazan.
+        void update(Line line) {
+            if (normalize(line.text()).contains(URINE)) {
+                if (heading == null) heading = line;
+            } else if (heading != null && line.fontSize() >= heading.fontSize() - 0.1f
+                    && (line.bold() || !heading.bold())) {
+                heading = null;
+            }
+        }
+    }
+
+    private static final class PageAssembler {
+        private final List<Line> lines;
+        private final Column column;
+        private final UrineSection urine;
+        private final List<Row> rows;
+        private final Set<Line> consumed = new HashSet<>();
+        private boolean numericRowSeen;
+
+        PageAssembler(List<Cell> cells, UrineSection urine, List<Row> rows) {
+            List<Cell> useful = cells.stream()
+                    .filter(cell -> cell.kind() != Kind.FLAG && cell.kind() != Kind.NOISE && cell.kind() != Kind.DATE)
+                    .toList();
+            this.lines = lines(useful);
+            this.column = valueColumn(useful);
+            this.urine = urine;
+            this.rows = rows;
+        }
+
+        void assemble() {
+            for (int index = 0; index < lines.size(); index++) {
+                Line line = lines.get(index);
+                if (consumed.contains(line)) continue;
+                int valueIndex = column == null ? -1 : valueIndex(line);
+                if (valueIndex < 0) {
+                    urine.update(line);
+                    continue;
+                }
+                if (line.cells().get(valueIndex).kind() == Kind.NUMBER) numericRowSeen = true;
+                if (!urine.active()) addRows(index, line, valueIndex);
+            }
+        }
+
+        private void addRows(int index, Line line, int valueIndex) {
+            Cell value = line.cells().get(valueIndex);
+            List<Cell> label = line.cells().subList(0, valueIndex);
+            if (label.stream().anyMatch(cell -> cell.kind() != Kind.TEXT)) return;
+            String name;
+            float labelFont;
+            if (label.isEmpty()) {
+                // Solo un valor numérico puede tomar la denominación de la línea de arriba.
+                Line above = value.kind() == Kind.NUMBER ? nameAbove(index) : null;
+                if (above == null) return;
+                name = above.text();
+                labelFont = above.fontSize();
+                consumed.add(above);
+            } else {
+                name = joined(label);
+                labelFont = label.getFirst().fontSize();
+            }
+            String normalizedName = normalize(stripColon(name));
+            if (IGNORED_LABELS.contains(normalizedName) || normalizedName.contains(URINE)) return;
+            if (GENERIC_LABELS.contains(normalizedName)) {
+                Line heading = headingAbove(index, labelFont);
+                if (heading == null) return;
+                name = heading.text();
+            } else {
+                Line continuation = continuationBelow(index, label.isEmpty() ? null : label.getFirst());
+                if (continuation != null) {
+                    name = name + " " + continuation.text();
+                    consumed.add(continuation);
+                }
+            }
+            String finalName = stripColon(name);
+            if (finalName.isEmpty()) return;
+            rows.add(new Row(value.page(), finalName, value.text(), value.kind()));
+            Cell absolute = absoluteValue(index, line, valueIndex);
+            if (absolute != null) {
+                rows.add(new Row(value.page(), finalName + ABSOLUTE_SUFFIX, absolute.text(), absolute.kind()));
+            }
+        }
+
+        /** Primera celda de la línea que cae en la columna de valores, o -1. */
+        private int valueIndex(Line line) {
+            List<Cell> cells = line.cells();
+            for (int index = 0; index < cells.size(); index++) {
+                Cell cell = cells.get(index);
+                boolean candidate = switch (cell.kind()) {
+                    case NUMBER, RANGE -> column.anchors(cell);
+                    case TEXT -> isTextValue(cell, index);
+                    default -> false;
+                };
+                if (candidate) return index;
+                if (cell.x() > column.right()) return -1;
+            }
+            return -1;
+        }
+
+        // Un valor textual ("Negativo") necesita una denominación a su izquierda y aparece después de
+        // la primera fila numérica, para no confundirlo con los encabezados de columna.
+        private boolean isTextValue(Cell cell, int index) {
+            return index > 0 && numericRowSeen && column.overlaps(cell)
+                    && cell.text().length() <= MAX_TEXT_VALUE_LENGTH && !cell.text().endsWith(":")
+                    && !COLUMN_HEADINGS.contains(normalize(cell.text()));
+        }
+
+        /** Línea inmediatamente superior, sin valores, que contiene la denominación de una fila. */
+        private Line nameAbove(int index) {
+            if (index == 0) return null;
+            Line row = lines.get(index);
+            Line above = lines.get(index - 1);
+            if (consumed.contains(above) || valueIndex(above) >= 0) return null;
+            if (above.cells().stream().anyMatch(cell -> cell.kind() != Kind.TEXT)) return null;
+            return row.baseline() - above.baseline() <= 1.3f * above.fontSize() ? above : null;
+        }
+
+        /** Título más cercano por encima, destacado al menos como la etiqueta genérica. */
+        private Line headingAbove(int index, float labelFont) {
+            for (int previous = index - 1; previous >= 0 && previous >= index - 6; previous--) {
+                Line line = lines.get(previous);
+                if (valueIndex(line) >= 0) return null;
+                if (line.bold() || line.fontSize() >= labelFont) return line;
+            }
+            return null;
+        }
+
+        /**
+         * Línea inferior que continúa la denominación: muy cercana y con el mismo estilo, en mayúsculas
+         * como el nombre, o entre paréntesis como "(RDW)".
+         */
+        private Line continuationBelow(int index, Cell label) {
+            if (index + 1 >= lines.size()) return null;
+            Line row = lines.get(index);
+            Line below = lines.get(index + 1);
+            if (consumed.contains(below) || valueIndex(below) >= 0 || below.cells().size() != 1) return null;
+            Cell text = below.cells().getFirst();
+            if (text.kind() != Kind.TEXT) return null;
+            float distance = below.baseline() - row.baseline();
+            if (text.text().startsWith("(")) return distance <= 2 * text.fontSize() ? below : null;
+            if (label == null || distance > 1.3f * label.fontSize()) return null;
+            boolean sameStyle = label.bold() == text.bold() && Math.abs(label.fontSize() - text.fontSize()) <= 0.5f
+                    && text.x() >= label.x() - 2 && text.x() <= label.x() + 12;
+            return sameStyle && isUpperCase(label.text()) && isUpperCase(text.text()) ? below : null;
+        }
+
+        /**
+         * Segundo valor de la fila con su propia unidad (fórmula absoluta). Un número sin unidad a la
+         * derecha, como una columna de resultados anteriores, no cuenta. El valor puede estar en una
+         * línea contigua cuando el laboratorio lo corta.
+         */
+        private Cell absoluteValue(int index, Line line, int valueIndex) {
+            List<Cell> cells = line.cells();
+            int range = -1;
+            for (int i = valueIndex + 1; i < cells.size() && range < 0; i++) {
+                if (cells.get(i).kind() == Kind.RANGE) range = i;
+            }
+            if (range < 0) return null;
+            for (int i = range + 1; i < cells.size(); i++) {
+                Cell cell = cells.get(i);
+                if (cell.kind() == Kind.NUMBER) {
+                    boolean withUnit = i + 1 < cells.size() && cells.get(i + 1).kind() == Kind.UNIT;
+                    return withUnit ? cell : null;
+                }
+                if (cell.kind() == Kind.UNIT) return valueNextTo(index, cells.get(range).right(), cell);
+            }
+            return null;
+        }
+
+        /** Número en una línea contigua, entre el rango anterior y la unidad que lo acompaña. */
+        private Cell valueNextTo(int index, float after, Cell unit) {
+            for (int neighbour : new int[]{index + 1, index - 1}) {
+                if (neighbour < 0 || neighbour >= lines.size()) continue;
+                Line line = lines.get(neighbour);
+                if (Math.abs(line.baseline() - lines.get(index).baseline()) > 1.3f * unit.fontSize()) continue;
+                for (Cell cell : line.cells()) {
+                    if (cell.kind() == Kind.NUMBER && cell.x() >= after && cell.right() <= unit.x() + 1) {
+                        consumed.add(line);
+                        return cell;
+                    }
+                }
+            }
+            return null;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Líneas y columnas
+
+    /** Agrupa celdas cuyas líneas base están a menos de media altura de fuente. */
+    private static List<Line> lines(List<Cell> cells) {
+        List<Cell> sorted = cells.stream().sorted(Comparator.comparingDouble(Cell::baseline)).toList();
+        List<Line> lines = new ArrayList<>();
+        List<Cell> current = new ArrayList<>();
+        float start = 0;
+        float font = 0;
+        for (Cell cell : sorted) {
+            if (!current.isEmpty() && cell.baseline() - start > 0.5f * Math.max(font, cell.fontSize())) {
+                lines.add(line(current));
+                current = new ArrayList<>();
+            }
+            if (current.isEmpty()) {
+                start = cell.baseline();
+                font = 0;
+            }
+            current.add(cell);
+            font = Math.max(font, cell.fontSize());
+        }
+        if (!current.isEmpty()) lines.add(line(current));
+        return lines;
+    }
+
+    private static Line line(List<Cell> cells) {
+        List<Cell> ordered = cells.stream().sorted(Comparator.comparingDouble(Cell::x)).toList();
+        float baseline = (float) cells.stream().mapToDouble(Cell::baseline).max().orElse(0);
+        return new Line(baseline, ordered);
+    }
+
+    /**
+     * Columna donde se alinean más valores numéricos, por el borde derecho o por el izquierdo según
+     * el laboratorio. Si otra columna tiene una cantidad parecida (por ejemplo, resultados anteriores)
+     * se prefiere la de más a la izquierda, que es la que sigue a la denominación.
+     */
+    private static Column valueColumn(List<Cell> cells) {
+        List<Cell> numbers = cells.stream().filter(cell -> cell.kind() == Kind.NUMBER).toList();
+        if (numbers.isEmpty()) return null;
+        List<List<Cell>> byRight = clusters(numbers, Cell::right);
+        List<List<Cell>> byLeft = clusters(numbers, Cell::x);
+        int bestRight = byRight.stream().mapToInt(List::size).max().orElse(0);
+        int bestLeft = byLeft.stream().mapToInt(List::size).max().orElse(0);
+        List<Cell> right = leftmostLarge(byRight, bestRight);
+        List<Cell> left = leftmostLarge(byLeft, bestLeft);
+        boolean rightAligned = bestRight > bestLeft || (bestRight == bestLeft && minX(right) < minX(left));
+        List<Cell> members = rightAligned ? right : left;
+        double edge = members.stream().mapToDouble(rightAligned ? Cell::right : Cell::x).average().orElse(0);
+        return new Column(rightAligned, (float) edge, minX(members),
+                (float) members.stream().mapToDouble(Cell::right).max().orElse(0));
+    }
+
+    private static List<List<Cell>> clusters(List<Cell> cells, ToDoubleFunction<Cell> edge) {
+        List<Cell> sorted = cells.stream().sorted(Comparator.comparingDouble(edge)).toList();
+        List<List<Cell>> clusters = new ArrayList<>();
+        List<Cell> current = new ArrayList<>();
+        for (Cell cell : sorted) {
+            if (!current.isEmpty() && edge.applyAsDouble(cell) - edge.applyAsDouble(current.getLast()) > CLUSTER_TOLERANCE) {
+                clusters.add(current);
+                current = new ArrayList<>();
+            }
+            current.add(cell);
+        }
+        if (!current.isEmpty()) clusters.add(current);
+        return clusters;
+    }
+
+    private static List<Cell> leftmostLarge(List<List<Cell>> clusters, int best) {
+        return clusters.stream().filter(cluster -> cluster.size() * 2 >= best)
+                .min(Comparator.comparingDouble(RowAssembler::minX)).orElse(List.of());
+    }
+
+    private static float minX(List<Cell> cells) {
+        return (float) cells.stream().mapToDouble(Cell::x).min().orElse(Float.MAX_VALUE);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Texto
+
+    private static String joined(List<Cell> cells) {
+        return cells.stream().map(Cell::text).collect(Collectors.joining(" "));
+    }
+
+    /** Quita el ":" final que algunos laboratorios agregan a la denominación (contrato, sección 9.1). */
+    private static String stripColon(String name) {
+        return name.strip().replaceAll("\\s*:$", "").strip();
+    }
+
+    private static boolean isUpperCase(String text) {
+        return text.chars().anyMatch(Character::isLetter) && text.equals(text.toUpperCase(Locale.ROOT));
+    }
+
+    /** Minúsculas y sin tildes, para comparar con términos genéricos. */
+    static String normalize(String text) {
+        String decomposed = Normalizer.normalize(stripColon(text), Normalizer.Form.NFD);
+        return decomposed.replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
+    }
+}
