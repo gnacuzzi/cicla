@@ -26,9 +26,24 @@ final class PositionedTextReader {
      * Texto contiguo de una página: una palabra o varias separadas por espacios simples. Un espacio
      * mayor, como el que separa columnas, inicia otro fragmento. Las coordenadas están en puntos con
      * origen en la esquina superior izquierda: {@code x} y {@code right} delimitan el fragmento y
-     * {@code baseline} es su línea base.
+     * {@code baseline} es su línea base. {@code charStarts} y {@code charEnds} guardan dónde empieza y
+     * termina cada carácter del texto, para poder dividirlo con precisión.
      */
-    record Fragment(int page, String text, float x, float right, float baseline, float fontSize, boolean bold) {}
+    record Fragment(int page, String text, float x, float right, float baseline, float fontSize, boolean bold,
+                    float[] charStarts, float[] charEnds) {
+        /** Fragmento sin posiciones por carácter: se reparten en partes iguales. */
+        Fragment(int page, String text, float x, float right, float baseline, float fontSize, boolean bold) {
+            this(page, text, x, right, baseline, fontSize, bold, evenly(text, x, right, true),
+                    evenly(text, x, right, false));
+        }
+
+        private static float[] evenly(String text, float x, float right, boolean starts) {
+            float[] positions = new float[text.length()];
+            float width = (right - x) / Math.max(1, text.length());
+            for (int i = 0; i < positions.length; i++) positions[i] = x + width * (starts ? i : i + 1);
+            return positions;
+        }
+    }
 
     static List<Fragment> read(byte[] pdf) throws IOException {
         try (PDDocument document = Loader.loadPDF(pdf)) {
@@ -72,9 +87,10 @@ final class PositionedTextReader {
             if (visible.isEmpty()) return;
             TextPosition first = visible.getFirst();
             TextPosition last = visible.getLast();
-            fragments.add(new Fragment(getCurrentPageNo(), text(visible), first.getXDirAdj(),
+            PositionedText text = text(visible);
+            fragments.add(new Fragment(getCurrentPageNo(), text.text(), first.getXDirAdj(),
                     last.getXDirAdj() + last.getWidthDirAdj(), first.getYDirAdj(), first.getFontSizeInPt(),
-                    isBold(first.getFont())));
+                    isBold(first.getFont()), text.starts(), text.ends()));
         }
     }
 
@@ -91,24 +107,55 @@ final class PositionedTextReader {
         return run.subList(start, end);
     }
 
-    // Algunos PDFs dibujan cada palabra por separado, sin un carácter de espacio entre ellas.
-    private static String text(List<TextPosition> positions) {
+    private record PositionedText(String text, float[] starts, float[] ends) {}
+
+    /**
+     * Arma el texto visible con la posición de cada carácter. Algunos PDFs dibujan cada palabra por
+     * separado, sin un carácter de espacio entre ellas: ahí se agrega un espacio. Los espacios seguidos,
+     * incluidos los no separables, se reducen a uno.
+     */
+    private static PositionedText text(List<TextPosition> positions) {
         StringBuilder text = new StringBuilder();
+        List<Float> starts = new ArrayList<>();
+        List<Float> ends = new ArrayList<>();
         TextPosition previous = null;
         for (TextPosition position : positions) {
-            if (previous != null && !isBlank(previous) && !isBlank(position)
-                    && position.getXDirAdj() - (previous.getXDirAdj() + previous.getWidthDirAdj())
-                    > previous.getWidthOfSpace() / 2) {
-                text.append(' ');
+            float start = position.getXDirAdj();
+            float end = start + position.getWidthDirAdj();
+            if (isBlank(position)) {
+                append(text, starts, ends, " ", start, end);
+            } else {
+                if (previous != null && !isBlank(previous)
+                        && start - (previous.getXDirAdj() + previous.getWidthDirAdj()) > previous.getWidthOfSpace() / 2) {
+                    append(text, starts, ends, " ", start, start);
+                }
+                append(text, starts, ends, normalize(position.getUnicode()), start, end);
             }
-            text.append(position.getUnicode());
             previous = position;
         }
-        return normalize(text.toString().replaceAll("\\s+", " "));
+        float[] startArray = new float[starts.size()];
+        float[] endArray = new float[ends.size()];
+        for (int i = 0; i < startArray.length; i++) {
+            startArray[i] = starts.get(i);
+            endArray[i] = ends.get(i);
+        }
+        return new PositionedText(text.toString(), startArray, endArray);
     }
 
+    private static void append(StringBuilder text, List<Float> starts, List<Float> ends, String characters,
+                               float start, float end) {
+        for (char character : characters.toCharArray()) {
+            if (character == ' ' && (text.isEmpty() || text.charAt(text.length() - 1) == ' ')) continue;
+            text.append(character);
+            starts.add(start);
+            ends.add(end);
+        }
+    }
+
+    // El espacio no separable (U+00A0) se usa en algunos informes para la sangría.
     private static boolean isBlank(TextPosition position) {
-        return position.getUnicode() == null || position.getUnicode().isBlank();
+        String unicode = position.getUnicode();
+        return unicode == null || unicode.chars().allMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c));
     }
 
     // Igual que PDFTextStripper, solo descompone ligaduras y formas de presentación (como "ﬁ"); el

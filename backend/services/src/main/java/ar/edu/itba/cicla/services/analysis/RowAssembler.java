@@ -28,11 +28,14 @@ final class RowAssembler {
     /** Denominación y valor tal como figuran; {@code valueKind} es la forma del valor. */
     record Row(int page, String name, String value, Kind valueKind) {}
 
-    /** Etiquetas que no nombran al estudio: la denominación está en el título anterior. */
-    private static final Set<String> GENERIC_LABELS = Set.of("resultado", "resultados", "valor hallado", "valor",
-            "resultado final");
-    /** Filas que no se extraen (contrato, sección 9.1). */
-    private static final Set<String> IGNORED_LABELS = Set.of("interpretacion");
+    /**
+     * Etiquetas que no nombran al estudio: la denominación está en el título anterior. También es
+     * genérica cualquier etiqueta que empiece con "resultado" ("Resultado / Título").
+     */
+    private static final Set<String> GENERIC_LABELS = Set.of("valor hallado", "valor");
+    /** Filas que no son resultados: la interpretación (contrato, sección 9.1) y los comentarios. */
+    private static final Set<String> IGNORED_LABELS = Set.of("interpretacion", "observaciones", "observacion",
+            "comentarios", "comentario", "nota");
     /** Encabezados de columna que pueden caer en la columna de valores. */
     private static final Set<String> COLUMN_HEADINGS = Set.of("resultado", "resultados", "valor", "valores",
             "unidad", "unidades");
@@ -42,34 +45,52 @@ final class RowAssembler {
     private static final float EDGE_TOLERANCE = 8;
     private static final float CLUSTER_TOLERANCE = 6;
     private static final int MAX_TEXT_VALUE_LENGTH = 40;
+    private static final double REPEATED_PAGES_RATIO = 0.6;
+    private static final double COMPARABLE_COLUMN_RATIO = 0.75;
 
     private RowAssembler() {}
 
     static List<Row> assemble(List<Cell> cells) {
-        List<Row> rows = new ArrayList<>();
-        UrineSection urine = new UrineSection();
+        DocumentState document = new DocumentState();
         Map<Integer, List<Cell>> byPage = withoutRepeatedHeaderAndFooter(cells).stream()
                 .collect(Collectors.groupingBy(Cell::page, TreeMap::new, Collectors.toList()));
-        for (List<Cell> page : byPage.values()) new PageAssembler(page, urine, rows).assemble();
-        return rows;
+        for (List<Cell> page : byPage.values()) new PageAssembler(page, document).assemble();
+        return document.rows;
     }
 
     // ---------------------------------------------------------------------------------------------
     // Cabecera y pie
 
-    /** En informes de varias páginas, lo que se repite en el mismo lugar de todas es cabecera o pie. */
+    /**
+     * En informes de varias páginas, una línea que se repite completa en el mismo lugar de la mayoría
+     * de las páginas es cabecera o pie. Se compara la línea entera, no cada celda, porque una etiqueta
+     * como "Resultado:" puede caer en la misma posición en varias páginas por casualidad. No se exigen
+     * todas las páginas porque algunas (por ejemplo, una de notas) omiten la cabecera.
+     */
     private static List<Cell> withoutRepeatedHeaderAndFooter(List<Cell> cells) {
-        Set<Integer> pages = cells.stream().map(Cell::page).collect(Collectors.toSet());
-        if (pages.size() < 2) return cells;
+        Map<Integer, List<Line>> linesByPage = new TreeMap<>();
+        cells.stream().collect(Collectors.groupingBy(Cell::page))
+                .forEach((page, pageCells) -> linesByPage.put(page, lines(pageCells)));
+        if (linesByPage.size() < 2) return cells;
+        int repeated = Math.max(2, (int) Math.ceil(linesByPage.size() * REPEATED_PAGES_RATIO));
         Map<String, Set<Integer>> pagesByKey = new HashMap<>();
-        for (Cell cell : cells) pagesByKey.computeIfAbsent(repetitionKey(cell), key -> new HashSet<>()).add(cell.page());
-        return cells.stream().filter(cell -> pagesByKey.get(repetitionKey(cell)).size() < pages.size()).toList();
+        linesByPage.forEach((page, lines) -> lines.forEach(
+                line -> pagesByKey.computeIfAbsent(repetitionKey(line), key -> new HashSet<>()).add(page)));
+        // Una línea con unidad o rango es un resultado, nunca cabecera ni pie.
+        return linesByPage.values().stream().flatMap(List::stream)
+                .filter(line -> pagesByKey.get(repetitionKey(line)).size() < repeated || hasUnitOrRange(line))
+                .flatMap(line -> line.cells().stream()).toList();
     }
 
-    // Los números de página cambian entre páginas, por eso en el texto se ignoran los dígitos.
-    private static String repetitionKey(Cell cell) {
-        String text = cell.kind() == Kind.TEXT ? cell.text().replaceAll("\\d", "#") : cell.text();
-        return text + "@" + Math.round(cell.x() / 4) + "," + Math.round(cell.baseline() / 3);
+    private static boolean hasUnitOrRange(Line line) {
+        return line.cells().stream().anyMatch(cell -> cell.kind() == Kind.UNIT || cell.kind() == Kind.RANGE);
+    }
+
+    // Los números de página cambian entre páginas ("Página 2 de 13", "Página 12 de 13"), por eso cada
+    // número se reemplaza por un mismo símbolo.
+    private static String repetitionKey(Line line) {
+        return line.text().replaceAll("\\d+", "#") + "@" + Math.round(line.cells().getFirst().x() / 4) + ","
+                + Math.round(line.baseline() / 3);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -121,22 +142,35 @@ final class RowAssembler {
         }
     }
 
+    /** Lo que se arrastra de una página a la siguiente. */
+    private static final class DocumentState {
+        private final List<Row> rows = new ArrayList<>();
+        private final UrineSection urine = new UrineSection();
+        private Column lastColumn;
+        private boolean numericRowSeen;
+    }
+
     private static final class PageAssembler {
         private final List<Line> lines;
         private final Column column;
         private final UrineSection urine;
         private final List<Row> rows;
+        private final DocumentState document;
         private final Set<Line> consumed = new HashSet<>();
-        private boolean numericRowSeen;
 
-        PageAssembler(List<Cell> cells, UrineSection urine, List<Row> rows) {
+        // Una página sin números (por ejemplo, solo con un resultado cualitativo) usa la columna de la
+        // página anterior.
+        PageAssembler(List<Cell> cells, DocumentState document) {
             List<Cell> useful = cells.stream()
                     .filter(cell -> cell.kind() != Kind.FLAG && cell.kind() != Kind.NOISE && cell.kind() != Kind.DATE)
                     .toList();
+            Column own = valueColumn(useful);
             this.lines = lines(useful);
-            this.column = valueColumn(useful);
-            this.urine = urine;
-            this.rows = rows;
+            this.column = own != null ? own : document.lastColumn;
+            if (own != null) document.lastColumn = own;
+            this.document = document;
+            this.urine = document.urine;
+            this.rows = document.rows;
         }
 
         void assemble() {
@@ -148,7 +182,7 @@ final class RowAssembler {
                     urine.update(line);
                     continue;
                 }
-                if (line.cells().get(valueIndex).kind() == Kind.NUMBER) numericRowSeen = true;
+                if (line.cells().get(valueIndex).kind() == Kind.NUMBER) document.numericRowSeen = true;
                 if (!urine.active()) addRows(index, line, valueIndex);
             }
         }
@@ -172,7 +206,7 @@ final class RowAssembler {
             }
             String normalizedName = normalize(stripColon(name));
             if (IGNORED_LABELS.contains(normalizedName) || normalizedName.contains(URINE)) return;
-            if (GENERIC_LABELS.contains(normalizedName)) {
+            if (isGenericLabel(normalizedName)) {
                 Line heading = headingAbove(index, labelFont);
                 if (heading == null) return;
                 name = heading.text();
@@ -198,20 +232,33 @@ final class RowAssembler {
             for (int index = 0; index < cells.size(); index++) {
                 Cell cell = cells.get(index);
                 boolean candidate = switch (cell.kind()) {
-                    case NUMBER, RANGE -> column.anchors(cell);
+                    case NUMBER, RANGE -> column.anchors(cell) || (index > 0 && followedByUnitOrRange(cells, index));
                     case TEXT -> isTextValue(cell, index);
                     default -> false;
                 };
                 if (candidate) return index;
-                if (cell.x() > column.right()) return -1;
+                if (cell.kind() != Kind.TEXT && cell.x() > column.right()) return -1;
             }
             return -1;
+        }
+
+        /**
+         * Un número fuera de la columna principal es un valor si lo sigue su unidad o su rango, como
+         * cuando un laboratorio alinea algunas determinaciones en otra posición. Los números de la
+         * cabecera ("Página 1 de 2", el protocolo) no tienen unidad.
+         */
+        private boolean followedByUnitOrRange(List<Cell> cells, int index) {
+            if (index + 1 >= cells.size() || cells.get(index - 1).kind() != Kind.TEXT) return false;
+            Kind next = cells.get(index + 1).kind();
+            return next == Kind.UNIT || (next == Kind.RANGE && cells.get(index).kind() == Kind.NUMBER);
         }
 
         // Un valor textual ("Negativo") necesita una denominación a su izquierda y aparece después de
         // la primera fila numérica, para no confundirlo con los encabezados de columna.
         private boolean isTextValue(Cell cell, int index) {
-            return index > 0 && numericRowSeen && column.overlaps(cell)
+            // Un texto que empieza con un número y no se reconoció como valor con unidad ("2 U.T.") es dudoso.
+            return index > 0 && document.numericRowSeen && column.overlaps(cell)
+                    && !Character.isDigit(cell.text().charAt(0))
                     && cell.text().length() <= MAX_TEXT_VALUE_LENGTH && !cell.text().endsWith(":")
                     && !COLUMN_HEADINGS.contains(normalize(cell.text()));
         }
@@ -238,7 +285,7 @@ final class RowAssembler {
 
         /**
          * Línea inferior que continúa la denominación: muy cercana y con el mismo estilo, en mayúsculas
-         * como el nombre, o entre paréntesis como "(RDW)".
+         * como el nombre o siguiendo la frase en minúscula, o entre paréntesis como "(RDW)".
          */
         private Line continuationBelow(int index, Cell label) {
             if (index + 1 >= lines.size()) return null;
@@ -252,7 +299,9 @@ final class RowAssembler {
             if (label == null || distance > 1.3f * label.fontSize()) return null;
             boolean sameStyle = label.bold() == text.bold() && Math.abs(label.fontSize() - text.fontSize()) <= 0.5f
                     && text.x() >= label.x() - 2 && text.x() <= label.x() + 12;
-            return sameStyle && isUpperCase(label.text()) && isUpperCase(text.text()) ? below : null;
+            boolean continues = (isUpperCase(label.text()) && isUpperCase(text.text()))
+                    || Character.isLowerCase(text.text().charAt(0));
+            return sameStyle && continues ? below : null;
         }
 
         /**
@@ -363,8 +412,10 @@ final class RowAssembler {
         return clusters;
     }
 
+    // Una columna alternativa necesita casi tantos números como la mejor, para que un número suelto
+    // (como el de página) no desplace a la columna de valores.
     private static List<Cell> leftmostLarge(List<List<Cell>> clusters, int best) {
-        return clusters.stream().filter(cluster -> cluster.size() * 2 >= best)
+        return clusters.stream().filter(cluster -> cluster.size() >= best * COMPARABLE_COLUMN_RATIO)
                 .min(Comparator.comparingDouble(RowAssembler::minX)).orElse(List.of());
     }
 
@@ -374,6 +425,10 @@ final class RowAssembler {
 
     // ---------------------------------------------------------------------------------------------
     // Texto
+
+    private static boolean isGenericLabel(String normalizedName) {
+        return GENERIC_LABELS.contains(normalizedName) || normalizedName.startsWith("resultado");
+    }
 
     private static String joined(List<Cell> cells) {
         return cells.stream().map(Cell::text).collect(Collectors.joining(" "));

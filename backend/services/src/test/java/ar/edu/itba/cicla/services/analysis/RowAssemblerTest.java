@@ -65,6 +65,149 @@ class RowAssemblerTest {
                 .isEmpty());
     }
 
+    // Casos encontrados en informes reales de distintos laboratorios, reproducidos con datos inventados.
+
+    @Test
+    void ignoresIndentationWithNonBreakingSpacesAndNamesGenericLabelsFromTheirHeading() throws IOException {
+        byte[] pdf = report(page(
+                text(40, 200, "HEMOGRAMA", true), text(40, 220, "\u00a0\u00a0\u00a0HEMATOCRITO"),
+                text(230, 220, "38,8"), text(300, 220, "%"), text(360, 220, "35,0 - 48,0 %"),
+                text(40, 240, "RECUENTO DE PLAQUETAS", true), text(40, 252, "Método: de prueba", false, 6.5f),
+                text(40, 264, "\u00a0\u00a0VALOR HALLADO"), text(230, 264, "265.000"), text(300, 264, "/mm3"),
+                text(360, 264, "165000 - 396000 /mm3")));
+
+        assertEquals(List.of("HEMATOCRITO = 38,8", "RECUENTO DE PLAQUETAS = 265.000"), namesAndValues(pdf));
+    }
+
+    @Test
+    void acceptsAValueOutsideTheMainColumnWhenItsUnitFollows() throws IOException {
+        byte[] pdf = report(page(
+                text(28, 200, "UREMIA"), text(300, 200, "29"), text(335, 200, "mg/dL"), text(454, 200, "13-43"),
+                text(28, 220, "URICEMIA"), text(300, 220, "4,10"), text(335, 220, "mg/dL"), text(454, 220, "2,40-5,70"),
+                text(28, 240, "Creatininemia"), text(270, 240, "0,81"), text(300, 240, "mg/dL"),
+                text(454, 240, "0,51-0,95"), text(28, 260, "Página"), text(90, 260, "1")));
+
+        assertEquals(List.of("UREMIA = 29", "URICEMIA = 4,10", "Creatininemia = 0,81"), namesAndValues(pdf));
+    }
+
+    @Test
+    void splitsAValueGluedToItsUnitAtTheExactCharacter() throws IOException {
+        byte[] pdf = report(page(
+                text(28, 200, "Neutrófilos Segmentados"), rightAligned(345, 200, "56 %"),
+                text(28, 212, "Neutrófilos Cayados"), rightAligned(345, 212, "0%"),
+                text(28, 224, "Linfocitos"), rightAligned(345, 224, "31 %"),
+                text(28, 236, "Hemoglobina"), rightAligned(345, 236, "11.7 g/dl"), text(450, 236, "12.0-16.0")));
+
+        assertEquals(List.of("Neutrófilos Segmentados = 56", "Neutrófilos Cayados = 0", "Linfocitos = 31",
+                "Hemoglobina = 11.7"), namesAndValues(pdf));
+    }
+
+    // Una página con un único resultado textual no tiene números: usa la columna de la anterior.
+    @Test
+    void readsQualitativeResultsOnAPageWithoutNumbers() throws IOException {
+        byte[] pdf = report(
+                page(header(1, 2), text(28, 200, "GLUCEMIA"), rightAligned(319, 200, "88"),
+                        text(335, 200, "mg/dL"), text(454, 200, "70-99")),
+                page(header(2, 2), text(28, 200, "VDRL modificada (USR)"), rightAligned(319, 200, "No reactivo"),
+                        text(454, 200, "No reactivo")));
+
+        assertEquals(List.of("GLUCEMIA = 88", "VDRL modificada (USR) = No reactivo"), namesAndValues(pdf));
+    }
+
+    // Las cabeceras repetidas se descartan aunque el número de página cambie de cifras, pero una
+    // etiqueta "Resultado:" que cae en el mismo lugar en varias páginas se conserva.
+    @Test
+    void discardsRepeatedHeadersButKeepsRepeatedResultLabels() throws IOException {
+        String[] studies = {"FERRITINA", "VDRL", "UREA"};
+        String[] values = {"19", "Negativo", "111"};
+        List<List<Line>> pages = new java.util.ArrayList<>();
+        for (int index = 0; index < studies.length; index++) {
+            boolean qualitative = values[index].equals("Negativo");
+            pages.add(page(header(index + 9, 11), text(28, 200, studies[index], true),
+                    text(28, 220, "Resultado:"), rightAligned(319, 220, values[index]),
+                    text(335, 220, qualitative ? "" : "mg/dl"), text(454, 220, "hasta 20")));
+        }
+
+        assertEquals(List.of("FERRITINA = 19", "VDRL = Negativo", "UREA = 111"),
+                namesAndValues(report(pages.toArray(List[]::new))));
+    }
+
+    @Test
+    void joinsANameThatContinuesInLowerCaseAndIgnoresObservations() throws IOException {
+        byte[] pdf = report(page(
+                text(28, 200, "Proteínas totales"), rightAligned(319, 200, "7,30"), text(335, 200, "g/dl"),
+                text(28, 220, "Actividad lítica funcional de la vía"), rightAligned(319, 220, "71,09"),
+                text(335, 220, "U/mL"), text(28, 230, "clásica del complemento (CH 50)"),
+                text(28, 250, "Observaciones"), text(260, 250, "Perfil sin particularidades.")));
+
+        assertEquals(List.of("Proteínas totales = 7,30",
+                "Actividad lítica funcional de la vía clásica del complemento (CH 50) = 71,09"), namesAndValues(pdf));
+    }
+
+    private record Line(float x, float y, String text, boolean bold, float size, boolean alignRight) {}
+
+    private static Line text(float x, float y, String text) {
+        return text(x, y, text, false);
+    }
+
+    private static Line text(float x, float y, String text, boolean bold) {
+        return text(x, y, text, bold, 8);
+    }
+
+    private static Line text(float x, float y, String text, boolean bold, float size) {
+        return new Line(x, y, text, bold, size, false);
+    }
+
+    private static Line rightAligned(float right, float y, String text) {
+        return new Line(right, y, text, true, 8, true);
+    }
+
+    private static Line[] header(int page, int pages) {
+        return new Line[]{text(28, 120, "Paciente : PACIENTE DE PRUEBA"), text(362, 120, "Página " + page + " de " + pages),
+                text(28, 132, "Protocolo Nº : 830000000001")};
+    }
+
+    private static List<Line> page(Object... items) {
+        List<Line> lines = new java.util.ArrayList<>();
+        for (Object item : items) {
+            if (item instanceof Line line) lines.add(line);
+            else lines.addAll(List.of((Line[]) item));
+        }
+        return lines;
+    }
+
+    @SafeVarargs
+    private static byte[] report(List<Line>... pages) throws IOException {
+        try (PDDocument document = new PDDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            PDType1Font regular = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+            PDType1Font bold = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
+            for (List<Line> lines : pages) {
+                PDPage page = new PDPage(PDRectangle.A4);
+                document.addPage(page);
+                try (PDPageContentStream content = new PDPageContentStream(document, page)) {
+                    for (Line line : lines) {
+                        if (line.text().isEmpty()) continue;
+                        PDType1Font font = line.bold() ? bold : regular;
+                        float x = line.alignRight()
+                                ? line.x() - font.getStringWidth(line.text()) / 1000 * line.size() : line.x();
+                        content.beginText();
+                        content.setFont(font, line.size());
+                        content.newLineAtOffset(x, PDRectangle.A4.getHeight() - line.y());
+                        content.showText(line.text());
+                        content.endText();
+                    }
+                }
+            }
+            document.save(output);
+            return output.toByteArray();
+        }
+    }
+
+    private static List<String> namesAndValues(byte[] pdf) throws IOException {
+        return RowAssembler.assemble(FragmentClassifier.classify(PositionedTextReader.read(pdf))).stream()
+                .map(row -> row.name() + " = " + row.value()).toList();
+    }
+
     private static byte[] narrativeReport(String... lines) throws IOException {
         try (PDDocument document = new PDDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             PDPage page = new PDPage(PDRectangle.A4);

@@ -27,7 +27,9 @@ final class FragmentClassifier {
     private static final Pattern BOUND = Pattern.compile(
             "(?:\\bhasta|\\b(?:menor|mayor)(?:\\s+o\\s+igual)?\\s+(?:a|de|que)|[<>≤≥])\\s*" + NUMBER,
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-    private static final Pattern DATE = Pattern.compile("\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?|\\d{1,2}:\\d{2}(?::\\d{2})?");
+    private static final String TIME = "\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s*h)?";
+    private static final Pattern DATE = Pattern.compile(
+            "\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?(?:\\s+" + TIME + ")?|" + TIME);
     private static final Pattern FLAG = Pattern.compile("[↑↓*]+");
     private static final Pattern FLAGS_INSIDE = Pattern.compile("\\s*[↑↓]+\\s*");
     private static final Pattern LONG_DIGITS = Pattern.compile("\\d{10,}");
@@ -75,6 +77,8 @@ final class FragmentClassifier {
         if (MULTIPLIER.matcher(text).matches()) return true;
         // Un texto que empieza con un número es un valor, tal vez seguido de su unidad ("0%", "5 /uL").
         if (Character.isDigit(text.charAt(0)) || "<>≤≥".indexOf(text.charAt(0)) >= 0) return false;
+        // "/03/2026" es el resto de una fecha, no una unidad como "/mm3".
+        if (text.matches("/\\d.*")) return false;
         // Con "/" se aceptan espacios ("mL /min/ 1,73 m2"); sin "/" no, para no tomar "RDW % (4)".
         if (text.contains("/")) return !text.matches(".*\\p{L}{9,}.*");
         return text.matches("\\S*%\\S*");
@@ -86,14 +90,23 @@ final class FragmentClassifier {
         if (matcher.matches() && isUnit(matcher.group(2).strip())) {
             String value = matcher.group(1).strip();
             String unit = matcher.group(2).strip();
-            // Sin la posición de cada carácter, el corte se estima en proporción a la longitud del texto.
-            float width = fragment.right() - fragment.x();
-            float valueRight = fragment.x() + width * value.length() / text.length();
-            float unitX = fragment.right() - width * unit.length() / text.length();
+            int valueStart = text.indexOf(value);
+            int unitStart = text.lastIndexOf(unit);
+            float valueRight = edge(fragment, valueStart + value.length() - 1, false);
+            float unitX = edge(fragment, unitStart, true);
             return List.of(cell(fragment, Kind.NUMBER, value, fragment.x(), valueRight),
                     cell(fragment, Kind.UNIT, unit, unitX, fragment.right()));
         }
         return List.of(cell(fragment, Kind.TEXT, text, fragment.x(), fragment.right()));
+    }
+
+    /** Borde de un carácter del fragmento; si no se conoce su posición, se estima por proporción. */
+    private static float edge(Fragment fragment, int index, boolean start) {
+        float[] positions = start ? fragment.charStarts() : fragment.charEnds();
+        boolean known = positions.length == fragment.text().length() && index >= 0 && index < positions.length;
+        if (known) return positions[index];
+        float width = fragment.right() - fragment.x();
+        return fragment.x() + width * Math.max(0, index + (start ? 0 : 1)) / Math.max(1, fragment.text().length());
     }
 
     private static Cell cell(Fragment fragment, Kind kind, String text, float x, float right) {

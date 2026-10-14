@@ -32,7 +32,7 @@ class FragmentClassifierTest {
             "menor a 200|RANGE", "Mayor o igual a 90 (según|RANGE", "Fase folicular: 12-233 pg/ml|RANGE",
             "-Valor de referencia con ayuno de 8 hs: 70-100|RANGE",
             // Marcas, fechas y ruido.
-            "↑|FLAG", "↓|FLAG", "15/03/2026|DATE", "10/01/26|DATE", "02/3|DATE", "08:30|DATE",
+            "↑|FLAG", "↓|FLAG", "15/03/2026|DATE", "10/01/26|DATE", "02/3|DATE", "08:30|DATE", "15/03/2026 09:12|DATE", "20/06/2024 07:27 h|DATE",
             "1111111011101110011000001101001111111|NOISE",
             // Texto: denominaciones, títulos, notas y valores cualitativos.
             "GLUCEMIA|TEXT", "Hemoglobina (2)|TEXT", "RDW % (4)|TEXT", "Glóbulos rojos:|TEXT",
