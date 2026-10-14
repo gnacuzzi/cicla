@@ -392,6 +392,31 @@ class CiclaApiClient {
     );
   }
 
+  Future<BloodAnalysis> confirmBloodAnalysis({
+    required int analysisId,
+    required DateTime analysisDate,
+    required List<BloodAnalysisResultUpdate> results,
+  }) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.put(
+        config.analysisConfirmationUri(analysisId),
+        headers: {...headers, 'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'analysisDate': _formatDate(analysisDate),
+          'results': results.map((result) => result.toJson()).toList(),
+        }),
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Blood analysis confirmation failed with status ${response.statusCode}',
+      );
+    }
+    return BloodAnalysis.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
   Future<BloodAnalysis> uploadBloodAnalysis({
     required Uint8List bytes,
     required String fileName,

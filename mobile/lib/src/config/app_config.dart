@@ -27,5 +27,9 @@ class AppConfig {
       analysisUri(analysisId)
           .replace(path: '${analysisUri(analysisId).path}/document');
 
+  Uri analysisConfirmationUri(int analysisId) =>
+      analysisUri(analysisId)
+          .replace(path: '${analysisUri(analysisId).path}/confirmation');
+
   Uri get registerUri => Uri.parse('$apiBaseUrl/api/auth/register');
 }

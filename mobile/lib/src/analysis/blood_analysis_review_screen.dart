@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
+import 'blood_analysis_detail_screen.dart';
 import 'blood_analysis_document_screen.dart';
 import 'file_size_label.dart';
 
@@ -82,31 +83,14 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
   Future<void> _confirmRemoveResult(_EditableResult result) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Row(
-          children: [
-            const Expanded(child: Text('¿Eliminar resultado?')),
-            IconButton(
-              key: const Key('cancel-remove-analysis-result'),
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              tooltip: 'Cerrar',
-              icon: const Icon(Icons.close_rounded),
-            ),
-          ],
-        ),
-        content: const Text(
-          'Este resultado dejará de formar parte del borrador cuando guardes los cambios.',
-        ),
-        actions: [
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              key: const Key('confirm-remove-analysis-result'),
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Eliminar'),
-            ),
-          ),
-        ],
+      builder: (dialogContext) => _DecisionDialog(
+        title: '¿Eliminar resultado?',
+        message: 'Este resultado dejará de formar parte del borrador cuando guardes los cambios.',
+        actionLabel: 'Eliminar',
+        closeKey: const Key('cancel-remove-analysis-result'),
+        actionKey: const Key('confirm-remove-analysis-result'),
+        onClose: () => Navigator.of(dialogContext).pop(false),
+        onAction: () => Navigator.of(dialogContext).pop(true),
       ),
     );
     if (confirmed == true && mounted) _removeResult(result);
@@ -159,6 +143,85 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
       if (mounted) {
         setState(() {
           _error = 'No pudimos guardar los cambios. Intentá de nuevo.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  String? _confirmationError() {
+    if (_analysisDate == null) {
+      return 'Agregá la fecha del análisis antes de confirmar.';
+    }
+    if (_results.isEmpty) {
+      return 'Agregá al menos un resultado antes de confirmar.';
+    }
+    if (_results.any(
+      (result) =>
+          !_hasText(result.name) &&
+          !_hasText(result.value) &&
+          !_hasText(result.unit) &&
+          !_hasText(result.minimum) &&
+          !_hasText(result.maximum) &&
+          !_hasText(result.rangeText),
+    )) {
+      return 'Hay un resultado vacío. Completalo o eliminalo antes de confirmar.';
+    }
+    if (_results.any(
+      (result) => !_hasText(result.name) || !_hasText(result.value),
+    )) {
+      return 'Completá la denominación y el valor de todos los resultados antes de confirmar.';
+    }
+    return null;
+  }
+
+  Future<void> _requestConfirmation() async {
+    if (_saving) return;
+    final validationError = _confirmationError();
+    if (validationError != null) {
+      setState(() => _error = validationError);
+      return;
+    }
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => _DecisionDialog(
+        title: '¿Confirmar estudio?',
+        message: 'El estudio se agregará a tu historial. Después de confirmarlo, ya no vas a poder editar sus datos.',
+        actionLabel: 'Confirmar estudio',
+        closeKey: const Key('cancel-analysis-confirmation'),
+        actionKey: const Key('confirm-analysis'),
+        onClose: () => Navigator.of(dialogContext).pop(false),
+        onAction: () => Navigator.of(dialogContext).pop(true),
+      ),
+    );
+    if (accepted == true && mounted) await _confirm();
+  }
+
+  Future<void> _confirm() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final confirmed = await widget.apiClient.confirmBloodAnalysis(
+        analysisId: _analysis.id,
+        analysisDate: _analysisDate!,
+        results: _results.map((result) => result.toUpdate()).toList(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement<void, void>(
+        MaterialPageRoute(
+          builder: (_) => BloodAnalysisDetailScreen(
+            apiClient: widget.apiClient,
+            analysisId: confirmed.id,
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = 'No pudimos confirmar el estudio. Intentá de nuevo.';
         });
       }
     } finally {
@@ -277,6 +340,7 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
         onEdit: _startEditing,
         onCancel: _cancelEditing,
         onSave: _save,
+        onConfirm: _requestConfirmation,
       ),
     ),
   );
@@ -741,6 +805,7 @@ class _ReviewActions extends StatelessWidget {
     required this.onEdit,
     required this.onCancel,
     required this.onSave,
+    required this.onConfirm,
   });
 
   final bool editing;
@@ -749,6 +814,7 @@ class _ReviewActions extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onCancel;
   final VoidCallback onSave;
+  final VoidCallback onConfirm;
 
   @override
   Widget build(BuildContext context) => Material(
@@ -762,57 +828,154 @@ class _ReviewActions extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 560),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
-            child: editing
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (error != null) ...[
+                  Text(
+                    error!,
+                    key: const Key('analysis-update-error'),
+                    style: const TextStyle(
+                      color: CiclaColors.error,
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (editing)
+                  Row(
                     children: [
-                      if (error != null) ...[
-                        Text(
-                          error!,
-                          key: const Key('analysis-update-error'),
-                          style: const TextStyle(
-                            color: CiclaColors.error,
-                            height: 1.35,
+                      Expanded(
+                        child: SizedBox(
+                          height: 56,
+                          child: OutlinedButton(
+                            key: const Key('cancel-analysis-edit'),
+                            onPressed: saving ? null : onCancel,
+                            child: const Text('Cancelar'),
                           ),
                         ),
-                        const SizedBox(height: 10),
-                      ],
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: OutlinedButton(
-                              key: const Key('cancel-analysis-edit'),
-                              onPressed: saving ? null : onCancel,
-                              child: const Text('Cancelar'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            flex: 3,
-                            child: FilledButton(
-                              key: const Key('save-analysis-corrections'),
-                              onPressed: saving ? null : onSave,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: SizedBox(
+                          height: 56,
+                          child: FilledButton(
+                            key: const Key('save-analysis-corrections'),
+                            onPressed: saving ? null : onSave,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
                               child: Text(
                                 saving ? 'Guardando…' : 'Guardar cambios',
                                 maxLines: 1,
+                                textAlign: TextAlign.center,
                               ),
                             ),
                           ),
-                        ],
+                        ),
                       ),
                     ],
                   )
-                : FilledButton.icon(
-                    key: const Key('edit-analysis-data'),
-                    onPressed: onEdit,
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('Editar datos'),
+                else
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SizedBox(
+                          height: 56,
+                          child: OutlinedButton(
+                            key: const Key('edit-analysis-data'),
+                            onPressed: saving ? null : onEdit,
+                            child: const Text('Editar datos'),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: SizedBox(
+                          height: 56,
+                          child: FilledButton(
+                            key: const Key('request-analysis-confirmation'),
+                            onPressed: saving ? null : onConfirm,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                saving ? 'Confirmando…' : 'Confirmar estudio',
+                                maxLines: 1,
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
+              ],
+            ),
           ),
         ),
       ),
+    ),
+  );
+}
+
+class _DecisionDialog extends StatelessWidget {
+  const _DecisionDialog({
+    required this.title,
+    required this.message,
+    required this.actionLabel,
+    required this.closeKey,
+    required this.actionKey,
+    required this.onClose,
+    required this.onAction,
+  });
+
+  final String title;
+  final String message;
+  final String actionLabel;
+  final Key closeKey;
+  final Key actionKey;
+  final VoidCallback onClose;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+    child: Stack(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 32),
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(message, style: const TextStyle(height: 1.45)),
+              const SizedBox(height: 24),
+              FilledButton(
+                key: actionKey,
+                onPressed: onAction,
+                child: Text(actionLabel),
+              ),
+            ],
+          ),
+        ),
+        Positioned(
+          top: 4,
+          right: 4,
+          child: IconButton(
+            key: closeKey,
+            onPressed: onClose,
+            tooltip: 'Cerrar',
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ),
+      ],
     ),
   );
 }

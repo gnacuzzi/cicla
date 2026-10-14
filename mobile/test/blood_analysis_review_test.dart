@@ -32,6 +32,19 @@ void main() {
     expect(find.textContaining('Negativo'), findsOneWidget);
     expect(find.byKey(const Key('edit-analysis-data')), findsOneWidget);
     expect(find.byType(TextFormField), findsNothing);
+    expect(
+      tester.getSize(find.byKey(const Key('edit-analysis-data'))),
+      tester.getSize(find.byKey(const Key('request-analysis-confirmation'))),
+    );
+    expect(
+      tester.getCenter(find.text('Confirmar estudio')).dx,
+      closeTo(
+        tester
+            .getCenter(find.byKey(const Key('request-analysis-confirmation')))
+            .dx,
+        0.1,
+      ),
+    );
 
     await tester.drag(find.byType(ListView), const Offset(0, -500));
     await tester.pumpAndSettle();
@@ -60,6 +73,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Editar estudio'), findsOneWidget);
     expect(find.byKey(const Key('save-analysis-corrections')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('cancel-analysis-edit'))),
+      tester.getSize(find.byKey(const Key('save-analysis-corrections'))),
+    );
+    expect(
+      tester.getCenter(find.text('Guardar cambios')).dx,
+      closeTo(
+        tester.getCenter(find.byKey(const Key('save-analysis-corrections'))).dx,
+        0.1,
+      ),
+    );
 
     await tester.scrollUntilVisible(
       find.byKey(const Key('result-unit-501')),
@@ -294,6 +318,128 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('result-value-501')), findsNothing);
   });
+
+  testWidgets('confirms the reviewed study and opens its confirmed detail', (
+    tester,
+  ) async {
+    final api = _ReviewApi();
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: BloodAnalysisReviewScreen(
+          apiClient: api,
+          analysis: _numericPendingAnalysis,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('request-analysis-confirmation')));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Confirmar estudio?'), findsOneWidget);
+    expect(find.textContaining('se agregará a tu historial'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('cancel-analysis-confirmation')));
+    await tester.pumpAndSettle();
+    expect(api.confirmationCount, 0);
+    expect(find.text('Revisar estudio'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('request-analysis-confirmation')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-analysis')));
+    await tester.pumpAndSettle();
+
+    expect(api.confirmationCount, 1);
+    expect(api.confirmedResults, hasLength(1));
+    expect(api.confirmedResults.single.originalName, 'Glucosa');
+    expect(find.text('Detalle del estudio'), findsOneWidget);
+    expect(find.text('Análisis de sangre confirmado'), findsOneWidget);
+  });
+
+  testWidgets('allows confirmation when a result has no reference range', (
+    tester,
+  ) async {
+    final api = _ReviewApi();
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: BloodAnalysisReviewScreen(
+          apiClient: api,
+          analysis: _pendingAnalysisWithoutReferenceRange,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('request-analysis-confirmation')));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Confirmar estudio?'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('confirm-analysis')));
+    await tester.pumpAndSettle();
+
+    expect(api.confirmationCount, 1);
+    expect(api.confirmedResults.single.referenceRange, isNull);
+    expect(find.text('Análisis de sangre confirmado'), findsOneWidget);
+  });
+
+  testWidgets('requires complete data before opening confirmation', (
+    tester,
+  ) async {
+    final api = _ReviewApi();
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: BloodAnalysisReviewScreen(
+          apiClient: api,
+          analysis: _pendingAnalysis,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('request-analysis-confirmation')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('¿Confirmar estudio?'), findsNothing);
+    expect(
+      find.text('Agregá la fecha del análisis antes de confirmar.'),
+      findsOneWidget,
+    );
+    expect(api.confirmationCount, 0);
+  });
+
+  testWidgets('identifies an empty legacy result when confirming', (
+    tester,
+  ) async {
+    final api = _ReviewApi();
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: BloodAnalysisReviewScreen(
+          apiClient: api,
+          analysis: _pendingAnalysisWithEmptyResult,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('request-analysis-confirmation')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('¿Confirmar estudio?'), findsNothing);
+    expect(
+      find.text(
+        'Hay un resultado vacío. Completalo o eliminalo antes de confirmar.',
+      ),
+      findsOneWidget,
+    );
+    expect(api.confirmationCount, 0);
+  });
 }
 
 class _ReviewApi extends CiclaApiClient {
@@ -301,6 +447,9 @@ class _ReviewApi extends CiclaApiClient {
     : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
 
   List<BloodAnalysisResultUpdate> savedResults = [];
+  List<BloodAnalysisResultUpdate> confirmedResults = [];
+  int confirmationCount = 0;
+  BloodAnalysis? confirmedAnalysis;
 
   @override
   Future<BloodAnalysis> updatePendingBloodAnalysis({
@@ -329,6 +478,40 @@ class _ReviewApi extends CiclaApiClient {
       ],
     );
   }
+
+  @override
+  Future<BloodAnalysis> confirmBloodAnalysis({
+    required int analysisId,
+    required DateTime analysisDate,
+    required List<BloodAnalysisResultUpdate> results,
+  }) async {
+    confirmationCount++;
+    confirmedResults = results;
+    confirmedAnalysis = BloodAnalysis(
+      id: analysisId,
+      status: 'CONFIRMED',
+      extractionStatus: 'COMPLETED',
+      analysisDate: analysisDate.toIso8601String().split('T').first,
+      document: _numericPendingAnalysis.document,
+      results: [
+        for (var index = 0; index < results.length; index++)
+          BloodAnalysisResult(
+            id: results[index].id ?? 700 + index,
+            originalName: results[index].originalName,
+            value: results[index].value,
+            valueType: results[index].valueType ?? 'UNKNOWN',
+            unit: results[index].unit,
+            referenceRange: results[index].referenceRange,
+            classification: results[index].classification,
+          ),
+      ],
+    );
+    return confirmedAnalysis!;
+  }
+
+  @override
+  Future<BloodAnalysis> getBloodAnalysis(int analysisId) async =>
+      confirmedAnalysis ?? _numericPendingAnalysis;
 }
 
 const _pendingAnalysis = BloodAnalysis(
@@ -396,6 +579,71 @@ const _numericPendingAnalysis = BloodAnalysis(
         maximum: null,
         originalText: _multilineRange,
       ),
+      classification: 'UNCLASSIFIED',
+    ),
+  ],
+);
+
+const _pendingAnalysisWithoutReferenceRange = BloodAnalysis(
+  id: 39,
+  status: 'PENDING_REVIEW',
+  extractionStatus: 'PARTIAL',
+  analysisDate: '2026-10-10',
+  document: BloodAnalysisDocument(
+    id: 83,
+    fileName: 'sin-rango.pdf',
+    contentType: 'application/pdf',
+    sizeBytes: 1024,
+  ),
+  results: [
+    BloodAnalysisResult(
+      id: 701,
+      originalName: 'Índice aterogénico',
+      value: '2,4',
+      valueType: 'NUMERIC',
+      unit: null,
+      referenceRange: null,
+      classification: 'UNCLASSIFIED',
+    ),
+  ],
+  extractionIssues: [
+    BloodAnalysisExtractionIssue(
+      resultId: 701,
+      field: 'referenceRange',
+      code: 'RANGE_NOT_EXTRACTED',
+      message: 'No se pudo identificar el rango de referencia.',
+    ),
+  ],
+);
+
+const _pendingAnalysisWithEmptyResult = BloodAnalysis(
+  id: 40,
+  status: 'PENDING_REVIEW',
+  extractionStatus: 'PARTIAL',
+  analysisDate: '2026-10-10',
+  document: BloodAnalysisDocument(
+    id: 84,
+    fileName: 'resultado-vacio.pdf',
+    contentType: 'application/pdf',
+    sizeBytes: 1024,
+  ),
+  results: [
+    BloodAnalysisResult(
+      id: 801,
+      originalName: 'Glucosa',
+      value: '92',
+      valueType: 'NUMERIC',
+      unit: 'mg/dL',
+      referenceRange: null,
+      classification: 'UNCLASSIFIED',
+    ),
+    BloodAnalysisResult(
+      id: 802,
+      originalName: '',
+      value: '',
+      valueType: 'UNKNOWN',
+      unit: null,
+      referenceRange: null,
       classification: 'UNCLASSIFIED',
     ),
   ],

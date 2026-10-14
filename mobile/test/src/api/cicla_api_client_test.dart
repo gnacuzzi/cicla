@@ -352,6 +352,93 @@ void main() {
     expect(updated.extractionIssues, isEmpty);
   });
 
+  test(
+    'confirms an authenticated blood analysis with its reviewed data',
+    () async {
+      final client = CiclaApiClient(
+        config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+        httpClient: MockClient((request) async {
+          expect(request.method, 'PUT');
+          expect(request.url.path, '/api/analyses/37/confirmation');
+          expect(request.headers['Authorization'], 'Bearer test-token');
+          expect(request.headers['Content-Type'], contains('application/json'));
+          expect(jsonDecode(request.body), {
+            'analysisDate': '2026-10-11',
+            'results': [
+              {
+                'id': 501,
+                'originalName': 'Glucosa',
+                'value': '92',
+                'valueType': 'NUMERIC',
+                'unit': 'mg/dL',
+                'referenceRange': {
+                  'minimum': '70',
+                  'maximum': '99',
+                  'originalText': '70-99',
+                },
+                'classification': 'UNCLASSIFIED',
+              },
+            ],
+          });
+          return http.Response(
+            jsonEncode({
+              'id': 37,
+              'status': 'CONFIRMED',
+              'extractionStatus': 'COMPLETED',
+              'analysisDate': '2026-10-11',
+              'document': {
+                'id': 81,
+                'fileName': 'laboratorio.pdf',
+                'contentType': 'application/pdf',
+                'sizeBytes': 3148,
+              },
+              'results': [
+                {
+                  'id': 501,
+                  'originalName': 'Glucosa',
+                  'value': '92',
+                  'valueType': 'NUMERIC',
+                  'unit': 'mg/dL',
+                  'referenceRange': {
+                    'minimum': '70',
+                    'maximum': '99',
+                    'originalText': '70-99',
+                  },
+                  'classification': 'UNCLASSIFIED',
+                },
+              ],
+              'extractionIssues': <Object>[],
+            }),
+            200,
+          );
+        }),
+      )..setAccessToken('test-token');
+
+      final confirmed = await client.confirmBloodAnalysis(
+        analysisId: 37,
+        analysisDate: DateTime(2026, 10, 11),
+        results: const [
+          BloodAnalysisResultUpdate(
+            id: 501,
+            originalName: 'Glucosa',
+            value: '92',
+            valueType: 'NUMERIC',
+            unit: 'mg/dL',
+            referenceRange: BloodAnalysisReferenceRange(
+              minimum: '70',
+              maximum: '99',
+              originalText: '70-99',
+            ),
+            classification: 'UNCLASSIFIED',
+          ),
+        ],
+      );
+
+      expect(confirmed.status, 'CONFIRMED');
+      expect(confirmed.analysisDate, '2026-10-11');
+    },
+  );
+
   test('loads one authenticated blood analysis by id', () async {
     final client = CiclaApiClient(
       config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
