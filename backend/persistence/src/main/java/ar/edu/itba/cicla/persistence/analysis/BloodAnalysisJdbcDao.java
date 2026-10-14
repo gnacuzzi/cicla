@@ -7,6 +7,8 @@ import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
+import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
+import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
@@ -59,6 +61,7 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
         long documentId = insertDocument(patientId, analysis.document());
         long analysisId = insertAnalysis(patientId, documentId, analysis);
         for (NewAnalysisResult result : analysis.results()) insertResult(analysisId, result);
+        for (ExtractionIssue issue : analysis.extractionIssues()) insertIssue(analysisId, issue);
         return findById(patientId, analysisId)
                 .orElseThrow(() -> new IllegalStateException("Created analysis could not be loaded"));
     }
@@ -75,6 +78,9 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                 """, analysisDate == null ? null : Date.valueOf(analysisDate), analysisId, patientId);
         if (updated == 0) return Optional.empty();
 
+        // Hasta acordar cómo se resuelven al editar el borrador (contrato, sección 3.4), las
+        // advertencias se eliminan: así nunca señalan un resultado que cambió de posición.
+        deleteIssues(analysisId);
         jdbc.update("DELETE FROM blood_analysis_results WHERE analysis_id = ?", analysisId);
         for (NewAnalysisResult result : results) insertResult(analysisId, result);
 
@@ -94,6 +100,8 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                 """, analysisDate == null ? null : Date.valueOf(analysisDate), analysisId, patientId);
         if (updated == 0) return Optional.empty();
 
+        // Las advertencias nunca forman parte del historial confirmado.
+        deleteIssues(analysisId);
         jdbc.update("DELETE FROM blood_analysis_results WHERE analysis_id = ?", analysisId);
         for (NewAnalysisResult result : results) insertResult(analysisId, result);
 
@@ -194,6 +202,28 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                 range == null ? null : range.originalText(), result.classification().name());
     }
 
+    private void insertIssue(long analysisId, ExtractionIssue issue) {
+        jdbc.update("""
+                        INSERT INTO blood_analysis_extraction_issues (analysis_id, result_position, code)
+                        VALUES (?, ?, ?)
+                        """,
+                analysisId, issue.resultPosition(), issue.code().name());
+    }
+
+    private void deleteIssues(long analysisId) {
+        jdbc.update("DELETE FROM blood_analysis_extraction_issues WHERE analysis_id = ?", analysisId);
+    }
+
+    private List<ExtractionIssue> findIssues(long analysisId) {
+        return jdbc.query("""
+                SELECT result_position, code
+                FROM blood_analysis_extraction_issues
+                WHERE analysis_id = ?
+                ORDER BY id
+                """, (rs, row) -> new ExtractionIssue(rs.getObject("result_position", Integer.class),
+                ExtractionIssueCode.valueOf(rs.getString("code"))), analysisId);
+    }
+
     private List<AnalysisResult> findResults(long analysisId) {
         return jdbc.query("""
                 SELECT id, analysis_id, position, original_name, value_text, value_type, unit,
@@ -207,7 +237,8 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     private BloodAnalysis withResults(BloodAnalysis analysis) {
         return new BloodAnalysis(analysis.id(), analysis.patientId(), analysis.document(),
                 analysis.status(), analysis.extractionStatus(), analysis.analysisDate(),
-                findResults(analysis.id()), analysis.createdAt(), analysis.updatedAt(), analysis.confirmedAt());
+                findResults(analysis.id()), findIssues(analysis.id()), analysis.createdAt(), analysis.updatedAt(),
+                analysis.confirmedAt());
     }
 
     private BloodAnalysis mapAnalysis(ResultSet rs, int row) throws SQLException {
@@ -216,7 +247,7 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
         return new BloodAnalysis(rs.getLong("id"), rs.getLong("patient_id"),
                 mapDocument(rs, "document_"), AnalysisStatus.valueOf(rs.getString("status")),
                 ExtractionStatus.valueOf(rs.getString("extraction_status")),
-                analysisDate == null ? null : analysisDate.toLocalDate(), List.of(),
+                analysisDate == null ? null : analysisDate.toLocalDate(), List.of(), List.of(),
                 instant(rs, "created_at"), instant(rs, "updated_at"),
                 confirmedAt == null ? null : confirmedAt.toInstant());
     }

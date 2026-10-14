@@ -5,6 +5,8 @@ import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
 import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
+import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
+import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
@@ -160,6 +162,32 @@ class BloodAnalysisControllerTest {
                 .andExpect(jsonPath("$.results[0].value").value("92"));
 
         verify(service).findById(1L, 37L);
+    }
+
+    // Las advertencias se guardan por posición del resultado y la respuesta las expone con su identificador.
+    @Test
+    void reportsExtractionIssuesWithTheResultTheyPointTo() throws Exception {
+        BloodAnalysis corrected = correctedPendingAnalysis();
+        BloodAnalysis analysis = new BloodAnalysis(corrected.id(), corrected.patientId(), corrected.document(),
+                corrected.status(), ExtractionStatus.PARTIAL, corrected.analysisDate(), corrected.results(),
+                List.of(ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_REVIEW_REQUIRED),
+                        ExtractionIssue.forResult(1, ExtractionIssueCode.UNIT_NOT_EXTRACTED)),
+                corrected.createdAt(), corrected.updatedAt(), corrected.confirmedAt());
+        when(service.findById(1L, 37L)).thenReturn(Optional.of(analysis));
+
+        mvc.perform(get("/api/analyses/37"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.extractionIssues.length()").value(2))
+                .andExpect(jsonPath("$.extractionIssues[0].resultId").doesNotExist())
+                .andExpect(jsonPath("$.extractionIssues[0].field").value("analysisDate"))
+                .andExpect(jsonPath("$.extractionIssues[0].code").value("DATE_REVIEW_REQUIRED"))
+                .andExpect(jsonPath("$.extractionIssues[0].message")
+                        .value("Revisá que la fecha extraída coincida con el documento."))
+                .andExpect(jsonPath("$.extractionIssues[1].resultId").value(502))
+                .andExpect(jsonPath("$.extractionIssues[1].field").value("unit"))
+                .andExpect(jsonPath("$.extractionIssues[1].code").value("UNIT_NOT_EXTRACTED"))
+                .andExpect(jsonPath("$.extractionIssues[1].message")
+                        .value("No se pudo identificar la unidad. Revisala en el documento."));
     }
 
     @Test
@@ -446,7 +474,7 @@ class BloodAnalysisControllerTest {
         var document = new AnalysisDocumentMetadata(81L, "laboratorio.pdf", "application/pdf", PDF.length,
                 "0".repeat(64), now);
         return new BloodAnalysis(37L, 1L, document, AnalysisStatus.PENDING_REVIEW, ExtractionStatus.FAILED,
-                null, List.of(), now, now, null);
+                null, List.of(), List.of(), now, now, null);
     }
 
     private static BloodAnalysis confirmedAnalysis(long id, LocalDate date, String fileName) {
@@ -454,7 +482,7 @@ class BloodAnalysisControllerTest {
         var document = new AnalysisDocumentMetadata(id + 100, fileName, "application/pdf", PDF.length,
                 "0".repeat(64), now);
         return new BloodAnalysis(id, 1L, document, AnalysisStatus.CONFIRMED, ExtractionStatus.COMPLETED,
-                date, List.of(), now, now, now);
+                date, List.of(), List.of(), now, now, now);
     }
 
     private static BloodAnalysis correctedPendingAnalysis() {
@@ -466,14 +494,14 @@ class BloodAnalysisControllerTest {
                 new AnalysisResult(502L, pending.id(), 1, "Anticuerpos", "Negativo",
                         AnalysisValueType.UNKNOWN, null, null, ResultClassification.UNCLASSIFIED));
         return new BloodAnalysis(pending.id(), pending.patientId(), pending.document(), pending.status(),
-                pending.extractionStatus(), LocalDate.of(2026, 10, 11), results, pending.createdAt(),
+                pending.extractionStatus(), LocalDate.of(2026, 10, 11), results, List.of(), pending.createdAt(),
                 pending.updatedAt(), pending.confirmedAt());
     }
 
     private static BloodAnalysis confirmedReviewedAnalysis() {
         BloodAnalysis reviewed = correctedPendingAnalysis();
         return new BloodAnalysis(reviewed.id(), reviewed.patientId(), reviewed.document(), AnalysisStatus.CONFIRMED,
-                reviewed.extractionStatus(), reviewed.analysisDate(), reviewed.results(), reviewed.createdAt(),
-                reviewed.updatedAt(), Instant.parse("2026-10-12T13:00:00Z"));
+                reviewed.extractionStatus(), reviewed.analysisDate(), reviewed.results(), List.of(),
+                reviewed.createdAt(), reviewed.updatedAt(), Instant.parse("2026-10-12T13:00:00Z"));
     }
 }

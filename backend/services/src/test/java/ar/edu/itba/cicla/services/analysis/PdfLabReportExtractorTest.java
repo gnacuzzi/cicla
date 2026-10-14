@@ -2,6 +2,8 @@ package ar.edu.itba.cicla.services.analysis;
 
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
+import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
+import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
@@ -57,6 +59,22 @@ class PdfLabReportExtractorTest {
         }
     }
 
+    // Mientras no se extraen, la fecha y la unidad y el rango de cada resultado numérico quedan señalados.
+    @Test
+    void flagsWhatIsMissingForTheReview() {
+        ExtractedAnalysis extraction = extractor.extract(LabReportFixtures.COMPLETE_CHECKUP.content());
+        int hemoglobin = positionOf(extraction.results(), "Hemoglobina (2)");
+        int vdrl = positionOf(extraction.results(), "VDRL modificada (USR)");
+
+        assertTrue(extraction.issues().contains(ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_NOT_EXTRACTED)));
+        assertTrue(extraction.issues().contains(
+                ExtractionIssue.forResult(hemoglobin, ExtractionIssueCode.UNIT_NOT_EXTRACTED)));
+        assertTrue(extraction.issues().contains(
+                ExtractionIssue.forResult(hemoglobin, ExtractionIssueCode.RANGE_NOT_EXTRACTED)));
+        assertTrue(extraction.issues().stream()
+                .noneMatch(issue -> Integer.valueOf(vdrl).equals(issue.resultPosition())));
+    }
+
     @ParameterizedTest
     @MethodSource("reports")
     void numbersResultsInDocumentOrderFromZero(LabReportFixture report) {
@@ -107,8 +125,14 @@ class PdfLabReportExtractorTest {
                 () -> extractor.extract("no es un PDF".getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static int positionOf(List<NewAnalysisResult> results, String name) {
+        return results.stream().filter(result -> result.originalName().equals(name)).findFirst().orElseThrow()
+                .position();
+    }
+
     private static AnalysisValueType valueTypeOf(List<NewAnalysisResult> results, String name) {
-        List<NewAnalysisResult> matches = results.stream().filter(result -> result.originalName().equals(name)).toList();
+        List<NewAnalysisResult> matches = results.stream()
+                .filter(result -> result.originalName().equals(name)).toList();
         assertTrue(matches.size() == 1, () -> "Se esperaba un único resultado " + name);
         return matches.getFirst().valueType();
     }

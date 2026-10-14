@@ -3,7 +3,6 @@ package ar.edu.itba.cicla.services.analysis;
 import ar.edu.itba.cicla.interfaces.analysis.LabReportExtractor;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
-import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
 import ar.edu.itba.cicla.services.analysis.RowAssembler.Row;
@@ -24,12 +23,9 @@ public class PdfLabReportExtractor implements LabReportExtractor {
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
-        if (rows.isEmpty()) return ExtractedAnalysis.failed();
-
         List<NewAnalysisResult> results = new ArrayList<>(rows.size());
         for (Row row : rows) results.add(result(results.size(), row));
-        // Sin fecha, unidad ni rango la extracción queda parcial hasta SCRUM-40 (contrato, sección 9.1).
-        return new ExtractedAnalysis(null, ExtractionStatus.PARTIAL, results);
+        return ExtractedAnalysis.of(null, results);
     }
 
     private static NewAnalysisResult result(int position, Row row) {

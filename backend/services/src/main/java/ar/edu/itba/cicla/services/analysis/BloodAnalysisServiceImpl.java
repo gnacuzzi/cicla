@@ -50,7 +50,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         if (previous.isPresent()) return previous.get();
         ExtractedAnalysis extraction = extract(document);
         return insert(patientId, new NewBloodAnalysis(idempotencyKey, document, extraction.analysisDate(),
-                extraction.status(), extraction.results()));
+                extraction.status(), extraction.results(), extraction.issues()));
     }
 
     @Override

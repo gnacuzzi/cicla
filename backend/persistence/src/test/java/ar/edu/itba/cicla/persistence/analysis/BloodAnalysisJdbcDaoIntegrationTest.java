@@ -2,6 +2,8 @@ package ar.edu.itba.cicla.persistence.analysis;
 
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
+import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
+import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
@@ -110,6 +112,65 @@ class BloodAnalysisJdbcDaoIntegrationTest {
         var created = dao.createPending(1L, request);
 
         assertEquals(List.of(types), created.results().stream().map(AnalysisResult::valueType).toList());
+    }
+
+    @Test
+    void storesExtractionIssuesWithThePendingAnalysis() {
+        var issues = List.of(ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_NOT_EXTRACTED),
+                ExtractionIssue.forResult(0, ExtractionIssueCode.UNIT_NOT_EXTRACTED),
+                ExtractionIssue.forResult(1, ExtractionIssueCode.RANGE_NOT_EXTRACTED));
+
+        var created = dao.createPending(1L, analysisWithIssues(issues));
+
+        assertEquals(issues, created.extractionIssues());
+        assertEquals(issues, dao.findById(1L, created.id()).orElseThrow().extractionIssues());
+    }
+
+    @Test
+    void rejectsAnIssueForAResultThatDoesNotExist() {
+        var issues = List.of(ExtractionIssue.forResult(5, ExtractionIssueCode.UNIT_NOT_EXTRACTED));
+
+        assertThrows(DataIntegrityViolationException.class, () -> dao.createPending(1L, analysisWithIssues(issues)));
+    }
+
+    // Hasta acordar cómo se resuelven al editar (contrato, sección 3.4), editar el borrador las elimina.
+    @Test
+    void editingTheDraftRemovesItsExtractionIssues() {
+        var created = dao.createPending(1L, analysisWithIssues(List.of(
+                ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_NOT_EXTRACTED),
+                ExtractionIssue.forResult(1, ExtractionIssueCode.UNIT_NOT_EXTRACTED))));
+
+        var updated = dao.updatePending(1L, created.id(), null, List.of(
+                new NewAnalysisResult(0, "Hemoglobina", "13,2", AnalysisValueType.NUMERIC, null, null,
+                        ResultClassification.UNCLASSIFIED))).orElseThrow();
+
+        assertTrue(updated.extractionIssues().isEmpty());
+    }
+
+    @Test
+    void confirmingRemovesTheExtractionIssues() {
+        var created = dao.createPending(1L, analysisWithIssues(List.of(
+                ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_REVIEW_REQUIRED),
+                ExtractionIssue.forResult(0, ExtractionIssueCode.RANGE_NOT_EXTRACTED))));
+
+        var confirmed = dao.confirmPending(1L, created.id(), LocalDate.of(2026, 3, 15), List.of(
+                new NewAnalysisResult(0, "Glucemia", "91", AnalysisValueType.NUMERIC, "mg/dl", null,
+                        ResultClassification.UNCLASSIFIED))).orElseThrow();
+
+        assertTrue(confirmed.extractionIssues().isEmpty());
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM blood_analysis_extraction_issues WHERE analysis_id = ?", Integer.class,
+                created.id()));
+    }
+
+    private static NewBloodAnalysis analysisWithIssues(List<ExtractionIssue> issues) {
+        return new NewBloodAnalysis(UUID.randomUUID(),
+                new NewAnalysisDocument("advertencias.pdf", "application/pdf", "%PDF".getBytes(StandardCharsets.UTF_8)),
+                null, ExtractionStatus.PARTIAL, List.of(
+                new NewAnalysisResult(0, "Glucemia", "91", AnalysisValueType.NUMERIC, null, null,
+                        ResultClassification.UNCLASSIFIED),
+                new NewAnalysisResult(1, "Uremia", "29", AnalysisValueType.NUMERIC, "mg/dl", null,
+                        ResultClassification.UNCLASSIFIED)), issues);
     }
 
     @Test

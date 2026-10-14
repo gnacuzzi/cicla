@@ -9,6 +9,8 @@ import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
+import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
+import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
@@ -48,14 +50,17 @@ class BloodAnalysisServiceTest {
         UUID key = UUID.randomUUID();
         NewAnalysisDocument document = new NewAnalysisDocument("analysis.pdf", "application/pdf", TestPdfs.onePage());
         List<NewAnalysisResult> extracted = List.of(result(0, "GLUCEMIA"), result(1, "UREMIA"));
-        LabReportExtractor extractor = pdf -> new ExtractedAnalysis(null, ExtractionStatus.PARTIAL, extracted);
+        List<ExtractionIssue> issues = List.of(ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_NOT_EXTRACTED),
+                ExtractionIssue.forResult(1, ExtractionIssueCode.UNIT_NOT_EXTRACTED));
+        LabReportExtractor extractor = pdf -> new ExtractedAnalysis(null, ExtractionStatus.PARTIAL, extracted, issues);
         BloodAnalysis created = persistedAnalysis(requestWith(key, TestPdfs.onePage()));
         when(dao.createPending(eq(7L), any())).thenReturn(created);
 
         assertSame(created, new BloodAnalysisServiceImpl(dao, extractor).upload(7L, key, document));
 
         verify(dao).createPending(eq(7L), argThat(request -> request.extractionStatus() == ExtractionStatus.PARTIAL
-                && request.results().equals(extracted) && request.analysisDate() == null));
+                && request.results().equals(extracted) && request.extractionIssues().equals(issues)
+                && request.analysisDate() == null));
     }
 
     @Test
@@ -77,7 +82,7 @@ class BloodAnalysisServiceTest {
     void extractionWithRepeatedPositionsIsTreatedAsFailed() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
         LabReportExtractor inconsistent = pdf -> new ExtractedAnalysis(null, ExtractionStatus.PARTIAL,
-                List.of(result(0, "GLUCEMIA"), result(0, "UREMIA")));
+                List.of(result(0, "GLUCEMIA"), result(0, "UREMIA")), List.of());
         NewAnalysisDocument document = new NewAnalysisDocument("analysis.pdf", "application/pdf", TestPdfs.onePage());
         when(dao.createPending(eq(7L), any())).thenReturn(persistedAnalysis(validRequest()));
 
@@ -278,8 +283,8 @@ class BloodAnalysisServiceTest {
         List<NewAnalysisResult> correctedResults = List.of(result(0, "Glucosa"));
         BloodAnalysis updated = new BloodAnalysis(
                 current.id(), current.patientId(), current.document(), current.status(),
-                current.extractionStatus(), correctedDate, current.results(), current.createdAt(),
-                current.updatedAt(), current.confirmedAt());
+                current.extractionStatus(), correctedDate, current.results(), current.extractionIssues(),
+                current.createdAt(), current.updatedAt(), current.confirmedAt());
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
         when(dao.updatePending(7L, 11L, correctedDate, correctedResults))
                 .thenReturn(Optional.of(updated));
@@ -311,8 +316,8 @@ class BloodAnalysisServiceTest {
         BloodAnalysis pending = persistedAnalysis(validRequest());
         BloodAnalysis confirmed = new BloodAnalysis(
                 pending.id(), pending.patientId(), pending.document(), AnalysisStatus.CONFIRMED,
-                pending.extractionStatus(), pending.analysisDate(), pending.results(), pending.createdAt(),
-                pending.updatedAt(), Instant.parse("2026-10-12T13:00:00Z"));
+                pending.extractionStatus(), pending.analysisDate(), pending.results(), pending.extractionIssues(),
+                pending.createdAt(), pending.updatedAt(), Instant.parse("2026-10-12T13:00:00Z"));
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(confirmed));
         BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
 
@@ -463,7 +468,7 @@ class BloodAnalysisServiceTest {
         AnalysisDocumentMetadata document = new AnalysisDocumentMetadata(21L, "analysis.pdf", "application/pdf",
                 request.document().sizeBytes(), request.document().sha256(), now);
         return new BloodAnalysis(11L, 7L, document, AnalysisStatus.PENDING_REVIEW,
-                ExtractionStatus.COMPLETED, LocalDate.of(2026, 10, 10), List.of(), now, now, null);
+                ExtractionStatus.COMPLETED, LocalDate.of(2026, 10, 10), List.of(), List.of(), now, now, null);
     }
 
     private static BloodAnalysis confirmedAnalysis(long id, LocalDate analysisDate) {
@@ -471,7 +476,7 @@ class BloodAnalysisServiceTest {
         AnalysisDocumentMetadata document = new AnalysisDocumentMetadata(
                 id + 10, "analysis.pdf", "application/pdf", 3L, "hash", now);
         return new BloodAnalysis(id, 7L, document, AnalysisStatus.CONFIRMED,
-                ExtractionStatus.COMPLETED, analysisDate, List.of(), now, now, now);
+                ExtractionStatus.COMPLETED, analysisDate, List.of(), List.of(), now, now, now);
     }
 
     private static BloodAnalysis confirmedAnalysis(BloodAnalysis pending, LocalDate analysisDate,
@@ -482,7 +487,7 @@ class BloodAnalysisServiceTest {
                         result.referenceRange(), result.classification()))
                 .toList();
         return new BloodAnalysis(pending.id(), pending.patientId(), pending.document(), AnalysisStatus.CONFIRMED,
-                pending.extractionStatus(), analysisDate, results, pending.createdAt(), pending.updatedAt(),
+                pending.extractionStatus(), analysisDate, results, List.of(), pending.createdAt(), pending.updatedAt(),
                 Instant.parse("2026-10-12T13:00:00Z"));
     }
 }
