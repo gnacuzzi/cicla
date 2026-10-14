@@ -14,11 +14,14 @@ import java.util.Objects;
 public final class LabReportFixtures {
     private static final String DIRECTORY = "/analysis/lab-reports/";
 
-    /** Fecha de ingreso de ambos informes; no confundir con la fecha de nacimiento de la cabecera. */
-    private static final LocalDate ADMISSION_DATE = LocalDate.of(2026, 3, 15);
+    /**
+     * Fecha del análisis en todos los informes (ingreso, toma de muestra o fecha de la orden, según el
+     * laboratorio). No confundir con la fecha de nacimiento ni con la de impresión de la cabecera.
+     */
+    private static final LocalDate ANALYSIS_DATE = LocalDate.of(2026, 3, 15);
 
-    public static final LabReportFixture THYROID_PANEL = new LabReportFixture("panel-tiroideo.pdf", 1,
-            ADMISSION_DATE, List.of(
+    public static final LabReportFixture THYROID_PANEL = new LabReportFixture("panel-tiroideo.pdf", 1, true,
+            ANALYSIS_DATE, List.of(
                     result("GLUCEMIA", "91", "mg/dl", "70-99", "Glucemia en ayuno", "alterada: 100-125", "Embarazadas: 70-92", "Según ADA 2016"),
                     result("AC-ANTI PEROXIDASA ULTRASENSIBLE- ATPO", "< 15,0", "UI/ml", "hasta 34,0"),
                     result("T4L-TIROXINA LIBRE", "1,18", "ng/dl", "de 0,93 a 1,70", "Valores embarazadas:", "1er. trimestre: 0,90 - 1,50", "2do trimestre: 0,80 - 1,30", "3er. trimestre: 0,70 - 1,20"),
@@ -27,8 +30,8 @@ public final class LabReportFixtures {
 
     // Por decisión de extracción se descartan la interpretación textual de la
     // serología y el examen de orina, cuyas filas comparten nombre con biomarcadores de sangre.
-    public static final LabReportFixture COMPLETE_CHECKUP = new LabReportFixture("chequeo-completo.pdf", 5,
-            ADMISSION_DATE, List.of(
+    public static final LabReportFixture COMPLETE_CHECKUP = new LabReportFixture("chequeo-completo.pdf", 5, true,
+            ANALYSIS_DATE, List.of(
                     result("Recuento de Glóbulos Rojos(1)", "4,62", "10e12/L", "3,93-5,22"),
                     result("Hemoglobina (2)", "13,1", "g/dl", "11,2-15,7"),
                     result("Hematocrito (3)", "39", "%", "34-45"),
@@ -77,10 +80,86 @@ public final class LabReportFixtures {
                     "Hemoglobina", "Urobilinógeno", "Glucosa", "Bilirrubina", "Cetonas", "Células Epiteliales",
                     "Leucocitos", "Hematíes", "Mucus"));
 
+    // Otro laboratorio: tipografía monoespaciada, nombres en mayúsculas con sangría, marcas ↑ ↓ que no
+    // forman parte del valor y rangos de la glucosa en líneas debajo del resultado.
+    public static final LabReportFixture UPPERCASE_WITH_FLAGS = new LabReportFixture(
+            "informe-mayusculas-con-marcas.pdf", 2, false, ANALYSIS_DATE, List.of(
+                    result("RECUENTO DE GLOBULOS ROJOS", "4,52", "millones/mm3", "3,80-5,10"),
+                    result("HEMATOCRITO", "35,0", "%", "36,0-46,0"),
+                    result("HEMOGLOBINA", "11,6", "g/dl", "12,0-16,0"),
+                    result("VOLUMEN CORPUSCULAR MEDIO", "84,0", "fl", "80,0-100,0"),
+                    result("RDW", "15,2", "%", "11,5-14,5"),
+                    result("RECUENTO DE GLOBULOS BLANCOS", "6,10", "mil/mm3", "4,00-10,00"),
+                    result("NEUTROFILOS", "55,0", "%", "40,0-70,0"),
+                    result("LINFOCITOS", "35,1", "%", "20,0-45,0"),
+                    result("NEUTROFILOS ABSOLUTOS", "3,36", "mil/mm3", "1,80-7,00"),
+                    result("GLUCOSA EN SANGRE", "91", "mg/dl", "-Valor de referencia con ayuno de 8 hs: 70-100"),
+                    result("UREA EN SANGRE", "31", "mg/dl", "17-49"),
+                    result("CREATININA EN SANGRE", "0,70", "mg/dl", "0,50-0,90"),
+                    result("ESTIMACION DE FILTRADO GLOMERULAR", "112", "ml/min", "mayor a 90"),
+                    result("COLESTEROL TOTAL", "212", "mg/dl", "menor a 200"),
+                    result("COLESTEROL HDL", "48", "mg/dl", "mayor a 40"),
+                    result("TRIGLICERIDOS", "120", "mg/dl", "menor a 150")),
+            List.of("ASPECTO", "PROTEINAS", "GLUCOSA"));
+
+    // Otro laboratorio: columna de resultados anteriores que no se extrae, separador de miles,
+    // "VALOR HALLADO" que toma el nombre del título, una fila de FUM que no es un resultado y un código
+    // de barras impreso como texto.
+    public static final LabReportFixture PREVIOUS_RESULT_COLUMN = new LabReportFixture(
+            "informe-con-resultado-anterior.pdf", 2, false, ANALYSIS_DATE, List.of(
+                    result("RECUENTO DE GLOBULOS ROJOS", "4.510.000", "/mm3", "4000000 - 5500000 /mm3"),
+                    result("HEMATOCRITO", "38,8", "%", "35,0 - 48,0 %"),
+                    result("DOSAJE DE HEMOGLOBINA", "12,9", "g/dl", "11,0 - 15,0 g/dl"),
+                    result("VOLUMEN CORPUSCULAR MEDIO", "86,0", "fL", "75,0 - 94,0 fL"),
+                    result("HEMOGLOBINA CORPUSCULAR MEDIA", "28,6", "pg"),
+                    result("CARACTERISTICAS DE LA SERIE ROJA", "Se observan elementos normales.", null),
+                    result("RECUENTO DE GLOBULOS BLANCOS", "7.300", "/mm3", "4200 - 11000 /mm3"),
+                    result("NEUTRÓFILOS SEGMENTADOS", "58", "%"),
+                    result("LINFOCITOS", "33", "%"),
+                    result("RECUENTO DE PLAQUETAS", "265.000", "/mm3", "165000 - 396000 /mm3"),
+                    result("GLUCEMIA", "94", "mg/dl", "70 -110 mg/dl"),
+                    result("TSH", "2,35", "mUI/L", "0,55 - 4,78 mUI/L"),
+                    result("ESTRADIOL", "85", "pg/ml", "Fase folicular: 12-233 pg/ml",
+                            "Pico ovulatorio: 41-398 pg/ml", "Fase lútea: 22-341 pg/ml")),
+            List.of("VALOR HALLADO", "FECHA DE ULTIMA MENSTRUACION (FUM)"));
+
+    // Otro laboratorio: nombres con ":" final que se quita, fórmula relativa y absoluta en la misma
+    // fila (la absoluta se denomina "<nombre>: valor absoluto"), nombres cortados en dos líneas y
+    // valores absolutos una línea por debajo del resto de su fila.
+    public static final LabReportFixture RELATIVE_AND_ABSOLUTE_FORMULA = new LabReportFixture(
+            "informe-formula-relativa-y-absoluta.pdf", 2, false, ANALYSIS_DATE, List.of(
+                    result("Glóbulos rojos", "4.380.000", "/mm3.", "4.000.000 a 5.200.000 /mm3."),
+                    result("Hematocrito", "40,1", "%", "36,0 a 46,0 %"),
+                    result("Hemoglobina", "13,2", "g/dl", "12,0 a 16,0 g/dl"),
+                    result("Volumen Corpuscular Medio (VCM)", "91,5", "fl", "80,0 a 100,0 fl"),
+                    result("Hb. Corpuscular Media (HCM)", "30,1", "pg.", "26,0 a 34,0 pg."),
+                    result("Indice de Distribución Eritrocitaria (RDW)", "12,9", "%", "11,5 a 14,5 %"),
+                    result("Serie roja", "Normal", null),
+                    result("Glóbulos blancos", "7.100", "/mm3.", "4.500 a 10.500 /mm3."),
+                    result("Neutrófilos en cayado", "1,0", "%", "0,0 a 2,0 %"),
+                    result("Neutrófilos en cayado: valor absoluto", "71", "/mm3.", "0 a 200 /mm3."),
+                    result("Neutrófilos segmentados", "60,2", "%", "42,0 a 72,0 %"),
+                    result("Neutrófilos segmentados: valor absoluto", "4.274", "/mm3.", "1.800 a 7.700 /mm3."),
+                    result("Eosinófilos", "2,1", "%", "0,2 a 5,0 %"),
+                    result("Eosinófilos: valor absoluto", "149", "/mm3.", "100 a 700 /mm3."),
+                    result("Linfocitos", "30,5", "%", "25,0 a 45,0 %"),
+                    result("Linfocitos: valor absoluto", "2.166", "/mm3.", "1.500 a 4.800 /mm3."),
+                    result("Monocitos", "6,2", "%", "0,4 a 10,0 %"),
+                    result("Monocitos: valor absoluto", "440", "/mm3.", "180 a 700 /mm3."),
+                    result("Serie blanca", "Normal", null),
+                    result("Recuento de Plaquetas", "290.000", "/mm3.", "150.000 a 450.000 /mm3."),
+                    result("Eritrosedimentación", "9", "mm", "Hasta 15 mm"),
+                    result("Glucemia", "89", "mg/dl", "70 a 110 mg/dl"),
+                    result("Colesterol total", "182", "mg/dl", "Hasta 200 mg/dl")),
+            List.of("Serie roja: recuento e índices hematimétricos",
+                    "Serie blanca: recuento y formula leucocitaria relativa y absoluta",
+                    "Fórmula Relativa", "Fórmula Absoluta"));
+
     private LabReportFixtures() {}
 
     public static List<LabReportFixture> all() {
-        return List.of(THYROID_PANEL, COMPLETE_CHECKUP);
+        return List.of(THYROID_PANEL, COMPLETE_CHECKUP, UPPERCASE_WITH_FLAGS, PREVIOUS_RESULT_COLUMN,
+                RELATIVE_AND_ABSOLUTE_FORMULA);
     }
 
     private static ExpectedResult result(String originalName, String value, String unit, String... referenceLines) {
@@ -88,11 +167,14 @@ public final class LabReportFixtures {
     }
 
     /**
+     * @param ownerPasswordProtected si el PDF se abre sin contraseña pero no permite modificarlo, como
+     *                               los informes del primer laboratorio.
      * @param discardedNames denominaciones que figuran en el documento pero que el extractor no debe
      *                       devolver como resultado.
      */
-    public record LabReportFixture(String fileName, int pages, LocalDate analysisDate,
-                                   List<ExpectedResult> expectedResults, List<String> discardedNames) {
+    public record LabReportFixture(String fileName, int pages, boolean ownerPasswordProtected,
+                                   LocalDate analysisDate, List<ExpectedResult> expectedResults,
+                                   List<String> discardedNames) {
         public LabReportFixture {
             expectedResults = List.copyOf(expectedResults);
             discardedNames = List.copyOf(discardedNames);

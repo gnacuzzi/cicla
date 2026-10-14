@@ -2,10 +2,12 @@ package ar.edu.itba.cicla.services.analysis;
 
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisDao;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisService;
+import ar.edu.itba.cicla.interfaces.analysis.LabReportExtractor;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
+import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
@@ -19,48 +21,84 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
 public class BloodAnalysisServiceImpl implements BloodAnalysisService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(BloodAnalysisServiceImpl.class);
     private static final int MAX_FILE_NAME_LENGTH = 255;
 
     private final BloodAnalysisDao dao;
+    private final LabReportExtractor extractor;
 
-    public BloodAnalysisServiceImpl(BloodAnalysisDao dao) {
+    public BloodAnalysisServiceImpl(BloodAnalysisDao dao, LabReportExtractor extractor) {
         this.dao = dao;
+        this.extractor = extractor;
     }
 
-    // queda sin resultados para que la paciente los cargue manualmente.
+    // La clave se consulta antes de extraer para que un reintento no vuelva a procesar el PDF.
     @Override
     public BloodAnalysis upload(long patientId, UUID idempotencyKey, NewAnalysisDocument document) {
         if (idempotencyKey == null) throw new IllegalArgumentException("idempotencyKey is required");
         if (document == null) throw new IllegalArgumentException("document is required");
-        return createPending(patientId,
-                new NewBloodAnalysis(idempotencyKey, document, null, ExtractionStatus.FAILED, List.of()));
+        requirePositive(patientId, "patientId");
+        validateDocument(document);
+
+        Optional<BloodAnalysis> previous = previousUpload(patientId, idempotencyKey, document);
+        if (previous.isPresent()) return previous.get();
+        ExtractedAnalysis extraction = extract(document);
+        return insert(patientId, new NewBloodAnalysis(idempotencyKey, document, extraction.analysisDate(),
+                extraction.status(), extraction.results()));
     }
 
     @Override
     public BloodAnalysis createPending(long patientId, NewBloodAnalysis analysis) {
         requirePositive(patientId, "patientId");
         if (analysis == null) throw new IllegalArgumentException("analysis is required");
-        String fileName = analysis.document().fileName();
+        validateDocument(analysis.document());
+        validateResultPositions(analysis.results());
+
+        Optional<BloodAnalysis> previous = previousUpload(patientId, analysis.idempotencyKey(), analysis.document());
+        return previous.orElseGet(() -> insert(patientId, analysis));
+    }
+
+    private static void validateDocument(NewAnalysisDocument document) {
+        String fileName = document.fileName();
         if (fileName.isBlank() || fileName.length() > MAX_FILE_NAME_LENGTH) {
             throw new IllegalArgumentException("document fileName must have between 1 and 255 characters");
         }
-        PdfDocumentValidator.validate(analysis.document());
-        validateResultPositions(analysis.results());
+        PdfDocumentValidator.validate(document);
+    }
 
-        String sha256 = analysis.document().sha256();
-        Optional<BloodAnalysis> previous = dao.findByIdempotencyKey(patientId, analysis.idempotencyKey());
-        if (previous.isPresent()) return retried(previous.get(), sha256);
+    private Optional<BloodAnalysis> previousUpload(long patientId, UUID idempotencyKey,
+                                                   NewAnalysisDocument document) {
+        return dao.findByIdempotencyKey(patientId, idempotencyKey)
+                .map(previous -> retried(previous, document.sha256()));
+    }
+
+    // Una extracción que falla no rechaza el documento: la paciente completa los datos en la revisión.
+    private ExtractedAnalysis extract(NewAnalysisDocument document) {
+        try {
+            ExtractedAnalysis extraction = extractor.extract(document.content());
+            validateResultPositions(extraction.results());
+            return extraction;
+        } catch (RuntimeException exception) {
+            // Solo el tipo de error: el mensaje podría incluir texto del informe, que es un dato de salud.
+            LOGGER.warn("Blood analysis extraction failed: {}", exception.getClass().getName());
+            return ExtractedAnalysis.failed();
+        }
+    }
+
+    private BloodAnalysis insert(long patientId, NewBloodAnalysis analysis) {
         try {
             return dao.createPending(patientId, analysis);
         } catch (DuplicateIdempotencyKeyException exception) {
             // Otra solicitud con la misma clave se creó entre la búsqueda y la inserción.
             BloodAnalysis concurrent = dao.findByIdempotencyKey(patientId, analysis.idempotencyKey())
                     .orElseThrow(() -> exception);
-            return retried(concurrent, sha256);
+            return retried(concurrent, analysis.document().sha256());
         }
     }
 

@@ -35,10 +35,10 @@ class LabReportFixturesTest {
 
     @ParameterizedTest
     @MethodSource("reports")
-    void reportOpensWithoutPasswordButCannotBeModified(LabReportFixture report) throws IOException {
+    void reportOpensWithoutPasswordAndKeepsItsProtection(LabReportFixture report) throws IOException {
         try (PDDocument pdf = Loader.loadPDF(report.content())) {
-            assertTrue(pdf.isEncrypted());
-            assertFalse(pdf.getCurrentAccessPermission().canModify());
+            assertEquals(report.ownerPasswordProtected(), pdf.isEncrypted());
+            assertEquals(!report.ownerPasswordProtected(), pdf.getCurrentAccessPermission().canModify());
             assertEquals(report.pages(), pdf.getNumberOfPages());
         }
     }
