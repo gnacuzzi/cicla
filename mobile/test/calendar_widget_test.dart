@@ -620,6 +620,9 @@ class _CalendarApi extends CiclaApiClient {
   Future<List<BloodAnalysis>> getBloodAnalyses() async => [];
 
   @override
+  Future<List<BloodAnalysis>> getPendingBloodAnalyses() async => [];
+
+  @override
   Future<BackendHealth> getHealth() async =>
       const BackendHealth(status: 'UP', application: 'UP', database: 'UP');
 

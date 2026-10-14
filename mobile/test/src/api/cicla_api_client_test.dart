@@ -209,6 +209,66 @@ void main() {
     expect(client.getBloodAnalyses(), throwsA(isA<CiclaApiException>()));
   });
 
+  test(
+    'loads pending analyses with extraction issues and numeric bounds',
+    () async {
+      final client = CiclaApiClient(
+        config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+        httpClient: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/api/analyses');
+          expect(request.url.queryParameters['status'], 'PENDING_REVIEW');
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 37,
+                'status': 'PENDING_REVIEW',
+                'extractionStatus': 'PARTIAL',
+                'analysisDate': null,
+                'document': {
+                  'id': 81,
+                  'fileName': 'pendiente.pdf',
+                  'contentType': 'application/pdf',
+                  'sizeBytes': 1200,
+                },
+                'results': [
+                  {
+                    'id': 501,
+                    'originalName': 'Anticuerpos',
+                    'value': '< 5',
+                    'valueType': 'NUMERIC_BOUND',
+                    'unit': null,
+                    'referenceRange': null,
+                    'classification': 'UNCLASSIFIED',
+                  },
+                ],
+                'extractionIssues': [
+                  {
+                    'resultId': 501,
+                    'field': 'unit',
+                    'code': 'UNIT_NOT_EXTRACTED',
+                    'message': 'Revisá la unidad.',
+                  },
+                ],
+              },
+            ]),
+            200,
+          );
+        }),
+      );
+
+      final analyses = await client.getPendingBloodAnalyses();
+
+      expect(analyses.single.status, 'PENDING_REVIEW');
+      expect(analyses.single.results.single.valueType, 'NUMERIC_BOUND');
+      expect(analyses.single.extractionIssues.single.resultId, 501);
+      expect(
+        analyses.single.extractionIssues.single.code,
+        'UNIT_NOT_EXTRACTED',
+      );
+    },
+  );
+
   test('loads one authenticated blood analysis by id', () async {
     final client = CiclaApiClient(
       config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),

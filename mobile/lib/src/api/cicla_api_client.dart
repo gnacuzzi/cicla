@@ -318,6 +318,23 @@ class CiclaApiClient {
         .toList();
   }
 
+  Future<List<BloodAnalysis>> getPendingBloodAnalyses() async {
+    final uri = config.analysesUri.replace(
+      queryParameters: const {'status': 'PENDING_REVIEW'},
+    );
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(uri, headers: headers),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Pending blood analysis load failed with status ${response.statusCode}',
+      );
+    }
+    return (jsonDecode(response.body) as List<dynamic>)
+        .map((item) => BloodAnalysis.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
   Future<BloodAnalysis> getBloodAnalysis(int analysisId) async {
     final response = await _personalRequest(
       (headers) =>
@@ -556,6 +573,7 @@ class BloodAnalysis {
     required this.analysisDate,
     required this.document,
     required this.results,
+    this.extractionIssues = const [],
   });
 
   final int id;
@@ -564,6 +582,7 @@ class BloodAnalysis {
   final String? analysisDate;
   final BloodAnalysisDocument document;
   final List<BloodAnalysisResult> results;
+  final List<BloodAnalysisExtractionIssue> extractionIssues;
 
   DateTime? get date =>
       analysisDate == null ? null : DateTime.tryParse(analysisDate!);
@@ -582,7 +601,36 @@ class BloodAnalysis {
               BloodAnalysisResult.fromJson(result as Map<String, dynamic>),
         )
         .toList(),
+    extractionIssues: (json['extractionIssues'] as List<dynamic>? ?? const [])
+        .map(
+          (issue) => BloodAnalysisExtractionIssue.fromJson(
+            issue as Map<String, dynamic>,
+          ),
+        )
+        .toList(),
   );
+}
+
+class BloodAnalysisExtractionIssue {
+  const BloodAnalysisExtractionIssue({
+    required this.resultId,
+    required this.field,
+    required this.code,
+    required this.message,
+  });
+
+  final int? resultId;
+  final String field;
+  final String code;
+  final String message;
+
+  factory BloodAnalysisExtractionIssue.fromJson(Map<String, dynamic> json) =>
+      BloodAnalysisExtractionIssue(
+        resultId: json['resultId'] as int?,
+        field: json['field'] as String,
+        code: json['code'] as String,
+        message: json['message'] as String,
+      );
 }
 
 class BloodAnalysisDocument {

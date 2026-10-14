@@ -156,6 +156,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
 
         assertThrows(IllegalArgumentException.class, () -> service.createPending(0, validRequest()));
+        assertThrows(IllegalArgumentException.class, () -> service.listPending(0));
         assertThrows(IllegalArgumentException.class, () -> service.listConfirmed(0));
         assertThrows(IllegalArgumentException.class, () -> service.findById(7L, 0));
         assertThrows(IllegalArgumentException.class, () -> service.findDocumentByAnalysisId(-1, 11L));
@@ -175,6 +176,19 @@ class BloodAnalysisServiceTest {
         assertEquals(List.of(newest, oldest), result);
         assertThrows(UnsupportedOperationException.class, () -> result.add(newest));
         verify(dao).findConfirmedByPatientId(7L);
+    }
+
+    @Test
+    void listsPendingAnalysesInPersistenceOrderUsingPatientScope() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysis pending = persistedAnalysis(validRequest());
+        when(dao.findPendingByPatientId(7L)).thenReturn(List.of(pending));
+
+        List<BloodAnalysis> result = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION).listPending(7L);
+
+        assertEquals(List.of(pending), result);
+        assertThrows(UnsupportedOperationException.class, () -> result.add(pending));
+        verify(dao).findPendingByPatientId(7L);
     }
 
     @Test

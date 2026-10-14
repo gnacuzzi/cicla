@@ -50,6 +50,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -143,6 +144,30 @@ class BloodAnalysisControllerTest {
                 .andExpect(jsonPath("$").isEmpty());
 
         verify(service).listConfirmed(1L);
+    }
+
+    @Test
+    void listsAuthenticatedPatientsPendingAnalysesWhenRequested() throws Exception {
+        BloodAnalysis pending = correctedPendingAnalysis();
+        when(service.listPending(1L)).thenReturn(List.of(pending));
+
+        mvc.perform(get("/api/analyses").queryParam("status", "PENDING_REVIEW"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(37))
+                .andExpect(jsonPath("$[0].status").value("PENDING_REVIEW"));
+
+        verify(service).listPending(1L);
+        verify(service, never()).listConfirmed(anyLong());
+    }
+
+    @Test
+    void rejectsUnsupportedAnalysisStatusFilter() throws Exception {
+        mvc.perform(get("/api/analyses").queryParam("status", "DELETED"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        verifyNoInteractions(service);
     }
 
     @Test

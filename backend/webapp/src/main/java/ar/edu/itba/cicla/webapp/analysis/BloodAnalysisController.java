@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
@@ -46,8 +47,13 @@ public class BloodAnalysisController {
     }
 
     @GetMapping
-    public List<BloodAnalysisResponse> listConfirmed() {
-        return service.listConfirmed(CurrentPatient.id()).stream()
+    public List<BloodAnalysisResponse> list(@RequestParam(required = false) String status) {
+        List<BloodAnalysis> analyses = switch (status == null ? "CONFIRMED" : status) {
+            case "CONFIRMED" -> service.listConfirmed(CurrentPatient.id());
+            case "PENDING_REVIEW" -> service.listPending(CurrentPatient.id());
+            default -> throw new IllegalArgumentException("Unsupported analysis status");
+        };
+        return analyses.stream()
                 .map(BloodAnalysisResponse::from)
                 .toList();
     }

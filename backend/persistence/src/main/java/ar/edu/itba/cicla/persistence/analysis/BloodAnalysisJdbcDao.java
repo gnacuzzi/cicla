@@ -109,6 +109,17 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     }
 
     @Override
+    public List<BloodAnalysis> findPendingByPatientId(long patientId) {
+        String sql = ANALYSIS_SELECT + """
+                AND a.status = 'PENDING_REVIEW'
+                ORDER BY a.updated_at DESC, a.id DESC
+                """;
+        return jdbc.query(sql, this::mapAnalysis, patientId).stream()
+                .map(this::withResults)
+                .toList();
+    }
+
+    @Override
     public List<BloodAnalysis> findConfirmedByPatientId(long patientId) {
         String sql = ANALYSIS_SELECT + """
                 AND a.status = 'CONFIRMED'

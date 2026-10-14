@@ -71,6 +71,11 @@ void main() {
     expect(api.uploads.single.fileName, 'laboratorio.pdf');
     expect(api.uploads.single.bytes, _pdfBytes);
     expect(api.uploads.single.key, 'key-1');
+
+    await tester.tap(find.byKey(const Key('review-uploaded-analysis')));
+    await tester.pumpAndSettle();
+    expect(find.text('Revisar estudio'), findsOneWidget);
+    expect(find.byKey(const Key('review-no-results')), findsOneWidget);
   });
 
   testWidgets('retrying after a lost connection reuses the same key', (

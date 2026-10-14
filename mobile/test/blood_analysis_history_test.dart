@@ -98,6 +98,48 @@ void main() {
     expect(find.text('Documento original'), findsOneWidget);
     expect(api.requestedAnalysisIds, [47]);
   });
+
+  testWidgets('shows pending analyses and reopens their review', (
+    tester,
+  ) async {
+    final pending = analysis(37, '2026-10-10', 'pendiente.pdf', 1200, 1);
+    final api = _AnalysisHistoryApi()
+      ..pendingAnalyses = [
+        BloodAnalysis(
+          id: pending.id,
+          status: 'PENDING_REVIEW',
+          extractionStatus: 'PARTIAL',
+          analysisDate: pending.analysisDate,
+          document: pending.document,
+          results: pending.results,
+        ),
+      ];
+
+    await showAnalysisHistory(tester, api);
+
+    expect(find.text('Pendientes de revisión'), findsOneWidget);
+    expect(find.byKey(const Key('pending-analysis-37')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pending-analysis-37')));
+    await tester.pumpAndSettle();
+    expect(find.text('Revisar estudio'), findsOneWidget);
+    expect(find.text('pendiente.pdf'), findsOneWidget);
+  });
+
+  testWidgets('reloads history after returning from upload with back arrow', (
+    tester,
+  ) async {
+    final api = _AnalysisHistoryApi();
+    await showAnalysisHistory(tester, api);
+    expect(api.calls, 1);
+
+    await tester.tap(find.byTooltip('Cargar estudio'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Estudios médicos'), findsOneWidget);
+    expect(api.calls, 2);
+  });
 }
 
 BloodAnalysis analysis(
@@ -136,6 +178,7 @@ class _AnalysisHistoryApi extends CiclaApiClient {
     : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
 
   List<BloodAnalysis> analyses = [];
+  List<BloodAnalysis> pendingAnalyses = [];
   bool fail = false;
   int calls = 0;
   final List<int> requestedAnalysisIds = [];
@@ -145,6 +188,12 @@ class _AnalysisHistoryApi extends CiclaApiClient {
     calls++;
     if (fail) throw const CiclaApiException('Offline');
     return analyses;
+  }
+
+  @override
+  Future<List<BloodAnalysis>> getPendingBloodAnalyses() async {
+    if (fail) throw const CiclaApiException('Offline');
+    return pendingAnalyses;
   }
 
   @override
