@@ -13,6 +13,9 @@ import ar.edu.itba.cicla.services.analysis.RowAssembler.Row;
 import ar.edu.itba.cicla.services.analysis.fixtures.LabReportFixtures;
 import ar.edu.itba.cicla.services.analysis.fixtures.LabReportFixtures.LabReportFixture;
 import java.io.UncheckedIOException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.stream.IntStream;
@@ -28,7 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PdfLabReportExtractorTest {
-    private final PdfLabReportExtractor extractor = new PdfLabReportExtractor();
+    private final PdfLabReportExtractor extractor =
+            new PdfLabReportExtractor(Clock.fixed(Instant.parse("2026-10-14T12:00:00Z"), ZoneOffset.UTC));
 
     static Stream<LabReportFixture> reports() {
         return LabReportFixtures.all().stream();
@@ -85,17 +89,28 @@ class PdfLabReportExtractorTest {
         assertNull(rangeOf(results, "Neutrofilos en cayado"));
     }
 
-    // Hasta extraer la fecha en el paso siguiente de SCRUM-40, la extracción queda parcial.
     @ParameterizedTest
     @MethodSource("reports")
-    void leavesTheDateForTheReviewAndMarksTheExtractionPartial(LabReportFixture report) {
+    void findsTheDateOfTheAnalysisAndLeavesResultsUnclassified(LabReportFixture report) {
         ExtractedAnalysis extraction = extractor.extract(report.content());
 
-        assertEquals(ExtractionStatus.PARTIAL, extraction.status());
-        assertNull(extraction.analysisDate());
+        assertEquals(report.analysisDate(), extraction.analysisDate(), report.fileName());
         for (NewAnalysisResult result : extraction.results()) {
             assertEquals(ResultClassification.UNCLASSIFIED, result.classification(), result.originalName());
         }
+    }
+
+    // Completa solo si no quedó nada para revisar: ni una fecha elegida por descarte ni un resultado
+    // numérico sin unidad o sin rango (contrato, sección 9.2).
+    @Test
+    void isCompletedOnlyWhenNothingIsLeftToReview() {
+        assertEquals(ExtractionStatus.COMPLETED, extractor.extract(LabReportFixtures.THYROID_PANEL.content()).status());
+        assertEquals(ExtractionStatus.PARTIAL,
+                extractor.extract(LabReportFixtures.COMPLETE_CHECKUP.content()).status());
+        ExtractedAnalysis byElimination = extractor.extract(LabReportFixtures.RELATIVE_AND_ABSOLUTE_FORMULA.content());
+        assertEquals(ExtractionStatus.PARTIAL, byElimination.status());
+        assertTrue(byElimination.issues()
+                .contains(ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_REVIEW_REQUIRED)));
     }
 
     // Un resultado numérico que el documento informa sin unidad (un índice) queda señalado igual
@@ -108,7 +123,7 @@ class PdfLabReportExtractorTest {
         int band = positionOf(extraction.results(), "Neutrofilos en cayado");
         int vdrl = positionOf(extraction.results(), "VDRL modificada (USR)");
 
-        assertTrue(extraction.issues().contains(ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_NOT_EXTRACTED)));
+        assertTrue(extraction.issues().stream().allMatch(issue -> issue.resultPosition() != null));
         assertFalse(extraction.issues().contains(
                 ExtractionIssue.forResult(hemoglobin, ExtractionIssueCode.UNIT_NOT_EXTRACTED)));
         assertTrue(extraction.issues().contains(

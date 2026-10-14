@@ -5,9 +5,13 @@ import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
+import ar.edu.itba.cicla.services.analysis.AnalysisDateFinder.FoundDate;
+import ar.edu.itba.cicla.services.analysis.FragmentClassifier.Cell;
 import ar.edu.itba.cicla.services.analysis.RowAssembler.Row;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Component;
@@ -15,17 +19,31 @@ import org.springframework.stereotype.Component;
 /** Extractor de informes con texto seleccionable; no aplica OCR (contrato, sección 9.1). */
 @Component
 public class PdfLabReportExtractor implements LabReportExtractor {
+    private final Clock clock;
+
+    public PdfLabReportExtractor() {
+        this(Clock.systemDefaultZone());
+    }
+
+    /** @param clock define "hoy", para descartar fechas futuras. */
+    PdfLabReportExtractor(Clock clock) {
+        this.clock = clock;
+    }
+
     @Override
     public ExtractedAnalysis extract(byte[] pdf) {
-        List<Row> rows;
+        List<Cell> cells;
         try {
-            rows = RowAssembler.assemble(FragmentClassifier.classify(PositionedTextReader.read(pdf)));
+            cells = FragmentClassifier.classify(PositionedTextReader.read(pdf));
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
+        List<Row> rows = RowAssembler.assemble(cells);
         List<NewAnalysisResult> results = new ArrayList<>(rows.size());
         for (Row row : rows) results.add(result(results.size(), row));
-        return ExtractedAnalysis.of(null, results);
+        FoundDate date = AnalysisDateFinder.find(cells, LocalDate.now(clock));
+        return date == null ? ExtractedAnalysis.of(null, false, results)
+                : ExtractedAnalysis.of(date.date(), date.needsReview(), results);
     }
 
     private static NewAnalysisResult result(int position, Row row) {

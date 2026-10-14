@@ -15,7 +15,8 @@ class ExtractedAnalysisTest {
 
     @Test
     void isCompletedWhenNothingIsMissing() {
-        var extraction = ExtractedAnalysis.of(DATE, List.of(result(0, AnalysisValueType.NUMERIC, "mg/dL", RANGE)));
+        var extraction = ExtractedAnalysis.of(DATE, false,
+                List.of(result(0, AnalysisValueType.NUMERIC, "mg/dL", RANGE)));
 
         assertEquals(ExtractionStatus.COMPLETED, extraction.status());
         assertTrue(extraction.issues().isEmpty());
@@ -23,7 +24,7 @@ class ExtractedAnalysisTest {
 
     @Test
     void flagsNumericResultsWithoutUnitOrRangeAndAMissingDate() {
-        var extraction = ExtractedAnalysis.of(null, List.of(
+        var extraction = ExtractedAnalysis.of(null, false, List.of(
                 result(0, AnalysisValueType.NUMERIC, null, RANGE),
                 result(1, AnalysisValueType.NUMERIC_BOUND, "UI/ml", null)));
 
@@ -36,7 +37,8 @@ class ExtractedAnalysisTest {
     // Es habitual que el documento no informe unidad ni rango de un resultado cualitativo (contrato, sección 3.4).
     @Test
     void doesNotFlagQualitativeResultsWithoutUnitOrRange() {
-        var extraction = ExtractedAnalysis.of(DATE, List.of(result(0, AnalysisValueType.QUALITATIVE, null, null)));
+        var extraction = ExtractedAnalysis.of(DATE, false,
+                List.of(result(0, AnalysisValueType.QUALITATIVE, null, null)));
 
         assertEquals(ExtractionStatus.COMPLETED, extraction.status());
         assertTrue(extraction.issues().isEmpty());
@@ -44,7 +46,16 @@ class ExtractedAnalysisTest {
 
     @Test
     void failsWithoutResults() {
-        assertEquals(ExtractedAnalysis.failed(), ExtractedAnalysis.of(DATE, List.of()));
+        assertEquals(ExtractedAnalysis.failed(), ExtractedAnalysis.of(DATE, false, List.of()));
+    }
+
+    @Test
+    void asksToReviewADateChosenAmongSeveralCandidates() {
+        var extraction = ExtractedAnalysis.of(DATE, true,
+                List.of(result(0, AnalysisValueType.NUMERIC, "mg/dL", RANGE)));
+
+        assertEquals(ExtractionStatus.PARTIAL, extraction.status());
+        assertEquals(List.of(ExtractionIssue.forAnalysis(DATE_REVIEW_REQUIRED)), extraction.issues());
     }
 
     @Test

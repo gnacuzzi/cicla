@@ -32,13 +32,17 @@ public record ExtractedAnalysis(LocalDate analysisDate, ExtractionStatus status,
 
     /**
      * Advertencias y estado según el contrato (secciones 3.4 y 9.2): un resultado numérico sin unidad o
-     * sin rango y un análisis sin fecha generan una advertencia, y solo una extracción sin advertencias
-     * queda {@code COMPLETED}.
+     * sin rango y un análisis sin fecha, o con una fecha que hay que revisar, generan una advertencia, y
+     * solo una extracción sin advertencias queda {@code COMPLETED}.
+     *
+     * @param dateNeedsReview si la fecha se eligió entre varias candidatas o por descarte.
      */
-    public static ExtractedAnalysis of(LocalDate analysisDate, List<NewAnalysisResult> results) {
+    public static ExtractedAnalysis of(LocalDate analysisDate, boolean dateNeedsReview,
+                                       List<NewAnalysisResult> results) {
         if (results.isEmpty()) return failed();
         List<ExtractionIssue> issues = new ArrayList<>();
         if (analysisDate == null) issues.add(ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_NOT_EXTRACTED));
+        else if (dateNeedsReview) issues.add(ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_REVIEW_REQUIRED));
         for (NewAnalysisResult result : results) {
             if (!isNumeric(result.valueType())) continue;
             if (result.unit() == null) {
