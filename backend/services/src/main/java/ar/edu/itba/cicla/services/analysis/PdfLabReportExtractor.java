@@ -37,9 +37,11 @@ public class PdfLabReportExtractor implements LabReportExtractor {
                 ResultClassification.UNCLASSIFIED);
     }
 
+    // Un título ("1:80") es una dilución, no una medición que se pueda graficar: se trata como cualitativo.
     // Un intervalo informado como valor ("2 - 4") no es un número exacto ni un límite: queda sin tipo.
-    private static AnalysisValueType valueType(Row row) {
+    static AnalysisValueType valueType(Row row) {
         if (FragmentClassifier.isBound(row.value())) return AnalysisValueType.NUMERIC_BOUND;
+        if (FragmentClassifier.isTiter(row.value())) return AnalysisValueType.QUALITATIVE;
         return switch (row.valueKind()) {
             case NUMBER -> AnalysisValueType.NUMERIC;
             case TEXT -> AnalysisValueType.QUALITATIVE;

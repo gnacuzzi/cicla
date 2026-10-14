@@ -27,6 +27,13 @@ final class FragmentClassifier {
     private static final Pattern BOUND = Pattern.compile(
             "(?:\\bhasta|\\b(?:menor|mayor)(?:\\s+o\\s+igual)?\\s+(?:a|de|que)|[<>≤≥])\\s*" + NUMBER,
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    /**
+     * Título de una dilución ("1:80", "1/320"). Se reconoce antes que las horas y las fechas: "1:80"
+     * no es una hora y una fecha no tiene mes mayor a 12. Una hora como "1:30" se tomaría por título,
+     * pero los informes la escriben "01:30" o junto a la fecha.
+     */
+    private static final Pattern TITER = Pattern.compile(
+            "1\\s*(?::\\s*[1-9]\\d{1,4}|/\\s*(?:1[3-9]|[2-9]\\d|[1-9]\\d{2,4}))");
     private static final String TIME = "\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s*h)?";
     private static final Pattern DATE = Pattern.compile(
             "\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?(?:\\s+" + TIME + ")?|" + TIME);
@@ -60,6 +67,8 @@ final class FragmentClassifier {
         if (trimmed.isEmpty()) return Kind.NOISE;
         if (LONG_DIGITS.matcher(trimmed).matches()) return Kind.NOISE;
         if (FLAG.matcher(trimmed).matches()) return Kind.FLAG;
+        // Un título ocupa la columna de valores como un número, aunque no sea una medición.
+        if (TITER.matcher(trimmed).matches()) return Kind.NUMBER;
         if (DATE.matcher(trimmed).matches()) return Kind.DATE;
         if (NUMBER_VALUE.matcher(trimmed).matches()) return Kind.NUMBER;
         if (isRange(trimmed)) return Kind.RANGE;
@@ -70,6 +79,10 @@ final class FragmentClassifier {
     /** Número acotado por un comparador ("< 15,0", "Mayor de 90", "hasta 10"), no una medición exacta. */
     static boolean isBound(String text) {
         return BOUND.matcher(text.strip()).matches();
+    }
+
+    static boolean isTiter(String text) {
+        return TITER.matcher(text.strip()).matches();
     }
 
     private static boolean isRange(String text) {

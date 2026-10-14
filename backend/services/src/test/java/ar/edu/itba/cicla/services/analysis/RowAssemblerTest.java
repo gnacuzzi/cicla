@@ -144,6 +144,17 @@ class RowAssemblerTest {
                 "Actividad lítica funcional de la vía clásica del complemento (CH 50) = 71,09"), namesAndValues(pdf));
     }
 
+    @Test
+    void readsATiterAsAValueAndNotAsATime() throws IOException {
+        byte[] pdf = report(page(
+                text(28, 200, "GLUCEMIA"), rightAligned(319, 200, "88"), text(335, 200, "mg/dL"),
+                text(454, 200, "70-99"),
+                text(28, 220, "ANTICUERPOS ANTINUCLEARES (FAN)"), rightAligned(319, 220, "1:80"),
+                text(454, 220, "Menor a 1:40")));
+
+        assertEquals(List.of("GLUCEMIA = 88", "ANTICUERPOS ANTINUCLEARES (FAN) = 1:80"), namesAndValues(pdf));
+    }
+
     private record Line(float x, float y, String text, boolean bold, float size, boolean alignRight) {}
 
     private static Line text(float x, float y, String text) {

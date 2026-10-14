@@ -22,6 +22,8 @@ class FragmentClassifierTest {
     @CsvSource(delimiter = '|', value = {
             // Valores numéricos de distintos laboratorios.
             "4,52|NUMBER", "4.510.000|NUMBER", "4.59|NUMBER", "< 15,0|NUMBER", "0,0|NUMBER", "1.003|NUMBER",
+            // Títulos de una dilución: ocupan la columna de valores como un número.
+            "1:80|NUMBER", "1:160|NUMBER", "1 : 40|NUMBER", "1/320|NUMBER",
             // Unidades.
             "mg/dl|UNIT", "%|UNIT", "10e12/L|UNIT", "x 10^6/ul|UNIT", "/mm3.|UNIT", "µUI/mL|UNIT",
             "mL/min/1,73 m2|UNIT", "mL /min/ 1,73 m2|UNIT", "millones/mm3|UNIT", "fl|UNIT", "pg.|UNIT",
@@ -32,7 +34,7 @@ class FragmentClassifierTest {
             "menor a 200|RANGE", "Mayor o igual a 90 (según|RANGE", "Fase folicular: 12-233 pg/ml|RANGE",
             "-Valor de referencia con ayuno de 8 hs: 70-100|RANGE",
             // Marcas, fechas y ruido.
-            "↑|FLAG", "↓|FLAG", "15/03/2026|DATE", "10/01/26|DATE", "02/3|DATE", "08:30|DATE", "15/03/2026 09:12|DATE", "20/06/2024 07:27 h|DATE",
+            "↑|FLAG", "↓|FLAG", "15/03/2026|DATE", "10/01/26|DATE", "02/3|DATE", "08:30|DATE", "15/03/2026 09:12|DATE", "01:30|DATE", "1/12|DATE", "20/06/2024 07:27 h|DATE",
             "1111111011101110011000001101001111111|NOISE",
             // Texto: denominaciones, títulos, notas y valores cualitativos.
             "GLUCEMIA|TEXT", "Hemoglobina (2)|TEXT", "RDW % (4)|TEXT", "Glóbulos rojos:|TEXT",
@@ -50,6 +52,14 @@ class FragmentClassifierTest {
             "92|false", "4,7|false", "2 - 4|false", "Negativo|false", "Mayor o igual a 90 (según|false"})
     void recognizesValuesBoundedByAComparator(String text, boolean bound) {
         assertEquals(bound, FragmentClassifier.isBound(text));
+    }
+
+    @ParameterizedTest(name = "\"{0}\" es un título: {1}")
+    @CsvSource(delimiter = '|', value = {
+            "1:80|true", "1/320|true", "1 : 1280|true", "01:30|false", "1/12|false", "2:80|false", "1:05|false",
+            "Positivo 1:80|false"})
+    void recognizesTiters(String text, boolean titer) {
+        assertEquals(titer, FragmentClassifier.isTiter(text));
     }
 
     @ParameterizedTest(name = "\"{0}\" se separa en \"{1}\" y \"{2}\"")

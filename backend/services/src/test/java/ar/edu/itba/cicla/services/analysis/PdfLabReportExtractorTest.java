@@ -5,6 +5,8 @@ import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
+import ar.edu.itba.cicla.services.analysis.FragmentClassifier.Kind;
+import ar.edu.itba.cicla.services.analysis.RowAssembler.Row;
 import ar.edu.itba.cicla.services.analysis.fixtures.LabReportFixtures;
 import ar.edu.itba.cicla.services.analysis.fixtures.LabReportFixtures.LabReportFixture;
 import java.io.UncheckedIOException;
@@ -82,6 +84,15 @@ class PdfLabReportExtractorTest {
         assertEquals(AnalysisValueType.NUMERIC_BOUND, valueTypeOf(checkup, "IFGe"));
         assertEquals(AnalysisValueType.NUMERIC_BOUND,
                 valueTypeOf(thyroid, "AC-ANTI PEROXIDASA ULTRASENSIBLE- ATPO"));
+    }
+
+    // Un título se lee como un número para encontrar la columna, pero no es una medición graficable.
+    @Test
+    void typesTitersAsQualitative() {
+        assertEquals(AnalysisValueType.QUALITATIVE,
+                PdfLabReportExtractor.valueType(new Row(1, "FAN", "1:80", Kind.NUMBER)));
+        assertEquals(AnalysisValueType.QUALITATIVE,
+                PdfLabReportExtractor.valueType(new Row(1, "FAN", "Positivo 1:160", Kind.TEXT)));
     }
 
     @Test
