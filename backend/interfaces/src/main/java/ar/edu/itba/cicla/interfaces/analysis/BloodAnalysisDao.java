@@ -4,6 +4,7 @@ import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
+import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -16,7 +17,8 @@ public interface BloodAnalysisDao {
      */
     BloodAnalysis createPending(long patientId, NewBloodAnalysis analysis);
     Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
-                                          LocalDate analysisDate, List<NewAnalysisResult> results);
+                                          LocalDate analysisDate, List<NewAnalysisResult> results,
+                                          List<ExtractionIssue> extractionIssues);
     Optional<BloodAnalysis> confirmPending(long patientId, long analysisId,
                                            LocalDate analysisDate, List<NewAnalysisResult> results);
     List<BloodAnalysis> findPendingByPatientId(long patientId);

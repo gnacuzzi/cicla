@@ -78,6 +78,28 @@ void main() {
     expect(find.byKey(const Key('review-no-results')), findsOneWidget);
   });
 
+  testWidgets('reloads the uploaded analysis after returning from review', (
+    tester,
+  ) async {
+    final api = _UploadApi();
+    await _showUpload(tester, api, [_pdf('laboratorio.pdf')]);
+    await _choose(tester);
+    await _submit(tester);
+
+    await tester.tap(find.byKey(const Key('review-uploaded-analysis')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('review-no-results')), findsOneWidget);
+
+    api.latest = pendingAnalysis(resultId: 701, value: 'corregido');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(api.requestedAnalysisIds, [37]);
+
+    await tester.tap(find.byKey(const Key('review-uploaded-analysis')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('review-result-701')), findsOneWidget);
+  });
+
   testWidgets('retrying after a lost connection reuses the same key', (
     tester,
   ) async {
@@ -210,9 +232,17 @@ class _UploadApi extends CiclaApiClient {
 
   final List<_Upload> uploads = [];
   List<AnalysisUploadException> failures = [];
+  BloodAnalysis? latest;
+  final List<int> requestedAnalysisIds = [];
 
   @override
   Future<List<BloodAnalysis>> getBloodAnalyses() async => [];
+
+  @override
+  Future<BloodAnalysis> getBloodAnalysis(int analysisId) async {
+    requestedAnalysisIds.add(analysisId);
+    return latest ?? pendingAnalysis(resultId: 501, value: '92');
+  }
 
   @override
   Future<BloodAnalysis> uploadBloodAnalysis({
@@ -237,3 +267,28 @@ class _UploadApi extends CiclaApiClient {
     );
   }
 }
+
+BloodAnalysis pendingAnalysis({required int resultId, required String value}) =>
+    BloodAnalysis(
+      id: 37,
+      status: 'PENDING_REVIEW',
+      extractionStatus: 'PARTIAL',
+      analysisDate: '2026-10-10',
+      document: const BloodAnalysisDocument(
+        id: 81,
+        fileName: 'laboratorio.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 18,
+      ),
+      results: [
+        BloodAnalysisResult(
+          id: resultId,
+          originalName: 'Glucosa',
+          value: value,
+          valueType: 'QUALITATIVE',
+          unit: null,
+          referenceRange: null,
+          classification: 'UNCLASSIFIED',
+        ),
+      ],
+    );

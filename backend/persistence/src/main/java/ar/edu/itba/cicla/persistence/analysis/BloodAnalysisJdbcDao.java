@@ -70,7 +70,8 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     @Transactional
     public Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
                                                  LocalDate analysisDate,
-                                                 List<NewAnalysisResult> results) {
+                                                 List<NewAnalysisResult> results,
+                                                 List<ExtractionIssue> extractionIssues) {
         int updated = jdbc.update("""
                 UPDATE blood_analyses
                 SET analysis_date = ?, updated_at = CURRENT_TIMESTAMP
@@ -78,11 +79,10 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                 """, analysisDate == null ? null : Date.valueOf(analysisDate), analysisId, patientId);
         if (updated == 0) return Optional.empty();
 
-        // Hasta acordar cómo se resuelven al editar el borrador (contrato, sección 3.4), las
-        // advertencias se eliminan: así nunca señalan un resultado que cambió de posición.
         deleteIssues(analysisId);
         jdbc.update("DELETE FROM blood_analysis_results WHERE analysis_id = ?", analysisId);
         for (NewAnalysisResult result : results) insertResult(analysisId, result);
+        for (ExtractionIssue issue : extractionIssues) insertIssue(analysisId, issue);
 
         return findById(patientId, analysisId);
     }

@@ -365,6 +365,33 @@ class CiclaApiClient {
     return response.bodyBytes;
   }
 
+  Future<BloodAnalysis> updatePendingBloodAnalysis({
+    required int analysisId,
+    required DateTime? analysisDate,
+    required List<BloodAnalysisResultUpdate> results,
+  }) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.patch(
+        config.analysisUri(analysisId),
+        headers: {...headers, 'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'analysisDate': analysisDate == null
+              ? null
+              : _formatDate(analysisDate),
+          'results': results.map((result) => result.toJson()).toList(),
+        }),
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Blood analysis update failed with status ${response.statusCode}',
+      );
+    }
+    return BloodAnalysis.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
   Future<BloodAnalysis> uploadBloodAnalysis({
     required Uint8List bytes,
     required String fileName,
@@ -688,6 +715,42 @@ class BloodAnalysisResult {
               ),
         classification: json['classification'] as String,
       );
+}
+
+class BloodAnalysisResultUpdate {
+  const BloodAnalysisResultUpdate({
+    required this.id,
+    required this.originalName,
+    required this.value,
+    required this.valueType,
+    required this.unit,
+    required this.referenceRange,
+    required this.classification,
+  });
+
+  final int? id;
+  final String? originalName;
+  final String? value;
+  final String? valueType;
+  final String? unit;
+  final BloodAnalysisReferenceRange? referenceRange;
+  final String classification;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'originalName': originalName,
+    'value': value,
+    if (valueType != null) 'valueType': valueType,
+    'unit': unit,
+    'referenceRange': referenceRange == null
+        ? null
+        : {
+            'minimum': referenceRange!.minimum,
+            'maximum': referenceRange!.maximum,
+            'originalText': referenceRange!.originalText,
+          },
+    'classification': classification,
+  };
 }
 
 class BloodAnalysisReferenceRange {

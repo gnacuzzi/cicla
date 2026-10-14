@@ -5,6 +5,7 @@ import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
+import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -15,7 +16,7 @@ public interface BloodAnalysisService {
     BloodAnalysis upload(long patientId, UUID idempotencyKey, NewAnalysisDocument document);
     BloodAnalysis createPending(long patientId, NewBloodAnalysis analysis);
     Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
-                                          LocalDate analysisDate, List<NewAnalysisResult> results);
+                                          LocalDate analysisDate, List<PendingAnalysisResultUpdate> results);
     Optional<BloodAnalysis> confirm(long patientId, long analysisId,
                                     LocalDate analysisDate, List<NewAnalysisResult> results);
     List<BloodAnalysis> listPending(long patientId);

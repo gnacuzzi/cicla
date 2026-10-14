@@ -75,8 +75,8 @@ class _BloodAnalysisHistoryScreenState
     );
   }
 
-  void _openPending(BloodAnalysis analysis) {
-    Navigator.of(context).push<void>(
+  Future<void> _openPending(BloodAnalysis analysis) async {
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => BloodAnalysisReviewScreen(
           apiClient: widget.apiClient,
@@ -84,6 +84,7 @@ class _BloodAnalysisHistoryScreenState
         ),
       ),
     );
+    if (mounted) await _load();
   }
 
   Future<void> _openUpload() async {

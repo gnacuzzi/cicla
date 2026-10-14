@@ -125,6 +125,28 @@ void main() {
     expect(find.text('pendiente.pdf'), findsOneWidget);
   });
 
+  testWidgets('reloads a pending analysis after returning from its review', (
+    tester,
+  ) async {
+    final api = _AnalysisHistoryApi()
+      ..pendingAnalyses = [pendingAnalysis(resultId: 501, value: '92')];
+    await showAnalysisHistory(tester, api);
+
+    await tester.tap(find.byKey(const Key('pending-analysis-37')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('review-result-501')), findsOneWidget);
+
+    api.pendingAnalyses = [pendingAnalysis(resultId: 701, value: 'corregido')];
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(api.calls, 2);
+    await tester.tap(find.byKey(const Key('pending-analysis-37')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('review-result-701')), findsOneWidget);
+    expect(find.byKey(const Key('review-result-501')), findsNothing);
+  });
+
   testWidgets('reloads history after returning from upload with back arrow', (
     tester,
   ) async {
@@ -172,6 +194,31 @@ BloodAnalysis analysis(
     ),
   ),
 );
+
+BloodAnalysis pendingAnalysis({required int resultId, required String value}) =>
+    BloodAnalysis(
+      id: 37,
+      status: 'PENDING_REVIEW',
+      extractionStatus: 'PARTIAL',
+      analysisDate: '2026-10-10',
+      document: const BloodAnalysisDocument(
+        id: 137,
+        fileName: 'pendiente.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 1200,
+      ),
+      results: [
+        BloodAnalysisResult(
+          id: resultId,
+          originalName: 'Glucosa',
+          value: value,
+          valueType: 'NUMERIC',
+          unit: 'mg/dL',
+          referenceRange: null,
+          classification: 'UNCLASSIFIED',
+        ),
+      ],
+    );
 
 class _AnalysisHistoryApi extends CiclaApiClient {
   _AnalysisHistoryApi()

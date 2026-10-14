@@ -6,8 +6,8 @@ import '../theme/cicla_theme.dart';
 import 'blood_analysis_document_screen.dart';
 import 'file_size_label.dart';
 
-/// Vista de solo lectura del borrador extraído. La edición corresponde a SCRUM-43.
-class BloodAnalysisReviewScreen extends StatelessWidget {
+/// Revisión editable del borrador extraído. Confirmarlo corresponde a SCRUM-44.
+class BloodAnalysisReviewScreen extends StatefulWidget {
   const BloodAnalysisReviewScreen({
     super.key,
     required this.apiClient,
@@ -17,108 +17,342 @@ class BloodAnalysisReviewScreen extends StatelessWidget {
   final CiclaApiClient apiClient;
   final BloodAnalysis analysis;
 
-  void _openDocument(BuildContext context) {
+  @override
+  State<BloodAnalysisReviewScreen> createState() =>
+      _BloodAnalysisReviewScreenState();
+}
+
+class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
+  late BloodAnalysis _analysis;
+  late DateTime? _analysisDate;
+  late List<_EditableResult> _results;
+  GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  int _nextNewResultId = 0;
+  bool _editing = false;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _replaceAnalysis(widget.analysis);
+  }
+
+  void _replaceAnalysis(BloodAnalysis analysis) {
+    _analysis = analysis;
+    _analysisDate = analysis.date;
+    _results = analysis.results.map(_EditableResult.fromResult).toList();
+  }
+
+  void _openDocument() {
     Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => BloodAnalysisDocumentScreen(
-          apiClient: apiClient,
-          analysisId: analysis.id,
-          fileName: analysis.document.fileName,
+          apiClient: widget.apiClient,
+          analysisId: _analysis.id,
+          fileName: _analysis.document.fileName,
         ),
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(
-        'Revisar estudio',
-        style: editorialStyle.copyWith(fontSize: 24),
+  Future<void> _chooseDate() async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: _analysisDate == null || _analysisDate!.isAfter(today)
+          ? today
+          : _analysisDate!,
+      firstDate: DateTime(1900),
+      lastDate: today,
+    );
+    if (selected != null && mounted) {
+      setState(() => _analysisDate = selected);
+    }
+  }
+
+  void _addResult() {
+    setState(() => _results.add(_EditableResult.empty(_nextNewResultId++)));
+  }
+
+  void _removeResult(_EditableResult result) {
+    setState(() => _results.remove(result));
+  }
+
+  Future<void> _confirmRemoveResult(_EditableResult result) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Row(
+          children: [
+            const Expanded(child: Text('¿Eliminar resultado?')),
+            IconButton(
+              key: const Key('cancel-remove-analysis-result'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              tooltip: 'Cerrar',
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Este resultado dejará de formar parte del borrador cuando guardes los cambios.',
+        ),
+        actions: [
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              key: const Key('confirm-remove-analysis-result'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Eliminar'),
+            ),
+          ),
+        ],
       ),
-    ),
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
-            children: [
-              _ReviewSummary(analysis: analysis),
-              const SizedBox(height: 24),
-              Text(
-                'Documento original',
-                style: editorialStyle.copyWith(fontSize: 22),
-              ),
-              const SizedBox(height: 10),
-              _DocumentCard(
-                analysis: analysis,
-                onTap: () => _openDocument(context),
-              ),
-              const SizedBox(height: 28),
-              _AnalysisDate(analysis: analysis),
-              const SizedBox(height: 28),
-              Row(
+    );
+    if (confirmed == true && mounted) _removeResult(result);
+  }
+
+  void _startEditing() {
+    setState(() {
+      _formKey = GlobalKey<FormState>();
+      _replaceAnalysis(_analysis);
+      _editing = true;
+      _error = null;
+    });
+  }
+
+  void _cancelEditing() {
+    setState(() {
+      _replaceAnalysis(_analysis);
+      _editing = false;
+      _error = null;
+    });
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      setState(
+        () => _error = 'No pudimos guardar porque hay campos incompletos o con un formato inválido.',
+      );
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final updated = await widget.apiClient.updatePendingBloodAnalysis(
+        analysisId: _analysis.id,
+        analysisDate: _analysisDate,
+        results: _results.map((result) => result.toUpdate()).toList(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _replaceAnalysis(updated);
+        _editing = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Guardamos tus correcciones.')),
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = 'No pudimos guardar los cambios. Intentá de nuevo.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving && !_editing,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && _editing && !_saving) _cancelEditing();
+    },
+    child: Scaffold(
+      appBar: AppBar(
+        title: Text(
+          _editing ? 'Editar estudio' : 'Revisar estudio',
+          style: editorialStyle.copyWith(fontSize: 24),
+        ),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Form(
+              key: _formKey,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(24, 12, 24, 36),
                 children: [
-                  Expanded(
-                    child: Text(
-                      'Resultados extraídos',
-                      style: editorialStyle.copyWith(fontSize: 24),
-                    ),
-                  ),
+                  _ReviewSummary(analysis: _analysis),
+                  const SizedBox(height: 24),
                   Text(
-                    '${analysis.results.length}',
-                    style: const TextStyle(
-                      color: CiclaColors.muted,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    'Documento original',
+                    style: editorialStyle.copyWith(fontSize: 22),
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (analysis.results.isEmpty)
-                const _NoResults()
-              else
-                for (final result in analysis.results) ...[
-                  _ReviewResultCard(
-                    result: result,
-                    issues: analysis.extractionIssues
-                        .where((issue) => issue.resultId == result.id)
-                        .toList(),
+                  const SizedBox(height: 10),
+                  _DocumentCard(analysis: _analysis, onTap: _openDocument),
+                  const SizedBox(height: 28),
+                  if (_editing)
+                    _EditableDate(
+                      date: _analysisDate,
+                      issues: _analysis.extractionIssues
+                          .where((issue) => issue.field == 'analysisDate')
+                          .toList(),
+                      onChoose: _chooseDate,
+                      onClear: _analysisDate == null
+                          ? null
+                          : () => setState(() => _analysisDate = null),
+                    )
+                  else
+                    _ReviewDate(
+                      date: _analysisDate,
+                      issues: _analysis.extractionIssues
+                          .where((issue) => issue.field == 'analysisDate')
+                          .toList(),
+                    ),
+                  const SizedBox(height: 28),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Resultados',
+                          style: editorialStyle.copyWith(fontSize: 24),
+                        ),
+                      ),
+                      Text(
+                        '${_results.length}',
+                        style: const TextStyle(
+                          color: CiclaColors.muted,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
+                  if (_results.isEmpty)
+                    const _NoResults()
+                  else
+                    for (var index = 0; index < _results.length; index++) ...[
+                      if (_editing)
+                        _EditableResultCard(
+                          key: ValueKey(
+                            'edit-result-${_results[index].editorKey}',
+                          ),
+                          result: _results[index],
+                          issues: _issuesFor(_results[index]),
+                          onRemove: () => _confirmRemoveResult(_results[index]),
+                        )
+                      else
+                        _ResultCard(
+                          key: ValueKey(
+                            'review-result-${_results[index].editorKey}',
+                          ),
+                          result: _results[index],
+                          issues: _issuesFor(_results[index]),
+                        ),
+                      const SizedBox(height: 12),
+                    ],
+                  if (_editing)
+                    OutlinedButton.icon(
+                      key: const Key('add-analysis-result'),
+                      onPressed: _saving ? null : _addResult,
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Agregar resultado'),
+                    ),
                 ],
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: CiclaColors.softRose,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: const Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      size: 20,
-                      color: CiclaColors.primary,
-                    ),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Estos datos todavía no están confirmados. Comparalos con el PDF antes de guardarlos.',
-                        style: TextStyle(height: 1.5, color: CiclaColors.muted),
-                      ),
-                    ),
-                  ],
-                ),
               ),
-            ],
+            ),
           ),
         ),
       ),
+      bottomNavigationBar: _ReviewActions(
+        editing: _editing,
+        saving: _saving,
+        error: _error,
+        onEdit: _startEditing,
+        onCancel: _cancelEditing,
+        onSave: _save,
+      ),
     ),
   );
+
+  List<BloodAnalysisExtractionIssue> _issuesFor(_EditableResult result) =>
+      _analysis.extractionIssues
+          .where((issue) => issue.resultId == result.id)
+          .toList();
+}
+
+class _EditableResult {
+  _EditableResult({
+    required this.id,
+    required this.name,
+    required this.value,
+    required this.unit,
+    required this.minimum,
+    required this.maximum,
+    required this.rangeText,
+    required this.editorKey,
+    required this.valueType,
+  });
+
+  factory _EditableResult.fromResult(BloodAnalysisResult result) =>
+      _EditableResult(
+        id: result.id,
+        name: result.originalName ?? '',
+        value: result.value ?? '',
+        unit: result.unit ?? '',
+        minimum: result.referenceRange?.minimum ?? '',
+        maximum: result.referenceRange?.maximum ?? '',
+        rangeText: result.referenceRange?.originalText ?? '',
+        editorKey: '${result.id}',
+        valueType: result.valueType,
+      );
+
+  factory _EditableResult.empty(int localId) => _EditableResult(
+    id: null,
+    name: '',
+    value: '',
+    unit: '',
+    minimum: '',
+    maximum: '',
+    rangeText: '',
+    editorKey: 'new-$localId',
+    valueType: null,
+  );
+
+  final int? id;
+  String name;
+  String value;
+  String unit;
+  String minimum;
+  String maximum;
+  String rangeText;
+  final String editorKey;
+  final String? valueType;
+
+  BloodAnalysisResultUpdate toUpdate() {
+    final range = [minimum, maximum, rangeText].any(_hasText)
+        ? BloodAnalysisReferenceRange(
+            minimum: _textOrNull(minimum),
+            maximum: _textOrNull(maximum),
+            originalText: _textOrNull(rangeText),
+          )
+        : null;
+    return BloodAnalysisResultUpdate(
+      id: id,
+      originalName: _textOrNull(name),
+      value: _textOrNull(value),
+      valueType: valueType,
+      unit: _textOrNull(unit),
+      referenceRange: range,
+      classification: 'UNCLASSIFIED',
+    );
+  }
 }
 
 class _ReviewSummary extends StatelessWidget {
@@ -149,16 +383,16 @@ class _ReviewSummary extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Text(
-            'Revisá la extracción',
+            'Corregí la extracción',
             style: editorialStyle.copyWith(fontSize: 24),
           ),
           const SizedBox(height: 8),
           Text(
             failed
-                ? 'No pudimos extraer resultados automáticamente. El documento original quedó guardado.'
+                ? 'No pudimos extraer resultados automáticamente. Podés registrarlos usando el documento original.'
                 : hasIssues
-                ? 'Encontramos datos, pero algunos necesitan que los revises en el documento.'
-                : 'Encontramos estos datos en el documento. Revisalos antes de confirmarlos.',
+                ? 'Algunos datos necesitan que los revises en el documento.'
+                : 'Compará los datos con el documento y corregí lo que necesites.',
             style: const TextStyle(height: 1.55, color: CiclaColors.muted),
           ),
         ],
@@ -222,54 +456,102 @@ class _DocumentCard extends StatelessWidget {
   );
 }
 
-class _AnalysisDate extends StatelessWidget {
-  const _AnalysisDate({required this.analysis});
+class _EditableDate extends StatelessWidget {
+  const _EditableDate({
+    required this.date,
+    required this.issues,
+    required this.onChoose,
+    required this.onClear,
+  });
 
-  final BloodAnalysis analysis;
+  final DateTime? date;
+  final List<BloodAnalysisExtractionIssue> issues;
+  final VoidCallback onChoose;
+  final VoidCallback? onClear;
 
   @override
-  Widget build(BuildContext context) {
-    final issues = analysis.extractionIssues
-        .where((issue) => issue.field == 'analysisDate')
-        .toList();
-    return Column(
-      key: const Key('review-analysis-date'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Fecha del análisis',
-          style: editorialStyle.copyWith(fontSize: 22),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          analysis.date == null
-              ? 'No se pudo identificar'
-              : dateLabel(analysis.date!),
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
-        for (final issue in issues) ...[
-          const SizedBox(height: 7),
-          _IssueMessage(issue.message),
+  Widget build(BuildContext context) => Column(
+    key: const Key('review-analysis-date'),
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text('Fecha del análisis', style: editorialStyle.copyWith(fontSize: 22)),
+      const SizedBox(height: 8),
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              date == null ? 'No informada' : dateLabel(date!),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
+          IconButton(
+            key: const Key('edit-analysis-date'),
+            tooltip: 'Editar fecha',
+            onPressed: onChoose,
+            icon: const Icon(Icons.calendar_month_outlined),
+          ),
+          if (onClear != null)
+            IconButton(
+              tooltip: 'Quitar fecha',
+              onPressed: onClear,
+              icon: const Icon(Icons.close_rounded),
+            ),
         ],
+      ),
+      for (final issue in issues) ...[
+        const SizedBox(height: 7),
+        _IssueMessage(issue.message),
       ],
-    );
-  }
+    ],
+  );
 }
 
-class _ReviewResultCard extends StatelessWidget {
-  const _ReviewResultCard({required this.result, required this.issues});
+class _ReviewDate extends StatelessWidget {
+  const _ReviewDate({required this.date, required this.issues});
 
-  final BloodAnalysisResult result;
+  final DateTime? date;
+  final List<BloodAnalysisExtractionIssue> issues;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    key: const Key('review-analysis-date'),
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text('Fecha del análisis', style: editorialStyle.copyWith(fontSize: 22)),
+      const SizedBox(height: 8),
+      Text(
+        date == null ? 'No informada' : dateLabel(date!),
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      ),
+      for (final issue in issues) ...[
+        const SizedBox(height: 7),
+        _IssueMessage(issue.message),
+      ],
+    ],
+  );
+}
+
+class _ResultCard extends StatelessWidget {
+  const _ResultCard({super.key, required this.result, required this.issues});
+
+  final _EditableResult result;
   final List<BloodAnalysisExtractionIssue> issues;
 
   @override
   Widget build(BuildContext context) {
-    final name = result.originalName?.trim();
-    final value = result.value?.trim();
-    final unit = result.unit?.trim();
-    final range = _rangeLabel(result.referenceRange);
+    final unit = _textOrNull(result.unit);
+    final minimum = _textOrNull(result.minimum);
+    final maximum = _textOrNull(result.maximum);
+    final rangeText = _textOrNull(result.rangeText);
+    final range =
+        rangeText ??
+        switch ((minimum, maximum)) {
+          (final String min, final String max) => '$min–$max',
+          (final String min, null) => 'Desde $min',
+          (null, final String max) => 'Hasta $max',
+          _ => null,
+        };
     return Container(
-      key: Key('review-result-${result.id}'),
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: CiclaColors.surface,
@@ -282,41 +564,257 @@ class _ReviewResultCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            name == null || name.isEmpty ? 'Resultado sin nombre' : name,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            _textOrNull(result.name) ?? 'Sin denominación',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 10),
           Text(
-            [
-                  if (value != null && value.isNotEmpty) value,
-                  if (unit != null && unit.isNotEmpty) unit,
-                ].join(' ').isEmpty
-                ? 'No informado'
-                : [
-                    if (value != null && value.isNotEmpty) value,
-                    if (unit != null && unit.isNotEmpty) unit,
-                  ].join(' '),
-            style: editorialStyle.copyWith(fontSize: 24),
+            unit == null
+                ? (_textOrNull(result.value) ?? 'Sin valor')
+                : '${_textOrNull(result.value) ?? 'Sin valor'} $unit',
+            style: editorialStyle.copyWith(fontSize: 26),
           ),
           const SizedBox(height: 8),
           Text(
             range == null
                 ? 'Rango de referencia no informado'
                 : 'Rango de referencia: $range',
-            style: const TextStyle(
-              fontSize: 12,
-              color: CiclaColors.muted,
-              height: 1.4,
-            ),
+            style: const TextStyle(color: CiclaColors.muted, height: 1.4),
           ),
           for (final issue in issues) ...[
-            const SizedBox(height: 9),
+            const SizedBox(height: 10),
             _IssueMessage(issue.message),
           ],
         ],
       ),
     );
   }
+}
+
+class _EditableResultCard extends StatelessWidget {
+  const _EditableResultCard({
+    super.key,
+    required this.result,
+    required this.issues,
+    required this.onRemove,
+  });
+
+  final _EditableResult result;
+  final List<BloodAnalysisExtractionIssue> issues;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(
+      color: CiclaColors.surface,
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(
+        color: issues.isEmpty ? CiclaColors.border : CiclaColors.rose,
+      ),
+    ),
+    child: Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                result.id == null ? 'Nuevo resultado' : 'Resultado extraído',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            IconButton(
+              key: Key('remove-analysis-result-${result.editorKey}'),
+              tooltip: 'Eliminar resultado',
+              onPressed: onRemove,
+              icon: const Icon(Icons.delete_outline_rounded),
+            ),
+          ],
+        ),
+        _Field(
+          key: Key('result-name-${result.editorKey}'),
+          initialValue: result.name,
+          label: 'Denominación original',
+          onChanged: (value) => result.name = value,
+          validator: (value) =>
+              _requiredText(value, 255, 'Ingresá la denominación.'),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 2,
+              child: _Field(
+                key: Key('result-value-${result.editorKey}'),
+                initialValue: result.value,
+                label: 'Valor',
+                onChanged: (value) => result.value = value,
+                validator: (value) => _resultValueError(result, value),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _Field(
+                key: Key('result-unit-${result.editorKey}'),
+                initialValue: result.unit,
+                label: 'Unidad',
+                onChanged: (value) => result.unit = value,
+                validator: (value) => _maximumLength(value, 100),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: _Field(
+                initialValue: result.minimum,
+                label: 'Rango mínimo',
+                onChanged: (value) => result.minimum = value,
+                validator: _optionalNumber,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _Field(
+                initialValue: result.maximum,
+                label: 'Rango máximo',
+                onChanged: (value) => result.maximum = value,
+                validator: _optionalNumber,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _Field(
+          key: Key('result-range-text-${result.editorKey}'),
+          initialValue: result.rangeText,
+          label: 'Rango como figura en el PDF',
+          maxLines: 5,
+          onChanged: (value) => result.rangeText = value,
+          validator: (value) => _rangeTextError(result, value),
+        ),
+        for (final issue in issues) ...[
+          const SizedBox(height: 10),
+          _IssueMessage(issue.message),
+        ],
+      ],
+    ),
+  );
+}
+
+class _Field extends StatelessWidget {
+  const _Field({
+    super.key,
+    required this.initialValue,
+    required this.label,
+    required this.onChanged,
+    this.validator,
+    this.maxLines = 1,
+  });
+
+  final String initialValue;
+  final String label;
+  final ValueChanged<String> onChanged;
+  final FormFieldValidator<String>? validator;
+  final int? maxLines;
+
+  @override
+  Widget build(BuildContext context) => TextFormField(
+    initialValue: initialValue,
+    onChanged: onChanged,
+    validator: validator,
+    minLines: maxLines == 1 ? null : 1,
+    maxLines: maxLines,
+    keyboardType: maxLines == 1 ? null : TextInputType.multiline,
+    decoration: InputDecoration(labelText: label),
+  );
+}
+
+class _ReviewActions extends StatelessWidget {
+  const _ReviewActions({
+    required this.editing,
+    required this.saving,
+    required this.error,
+    required this.onEdit,
+    required this.onCancel,
+    required this.onSave,
+  });
+
+  final bool editing;
+  final bool saving;
+  final String? error;
+  final VoidCallback onEdit;
+  final VoidCallback onCancel;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: CiclaColors.background,
+    elevation: 12,
+    child: SafeArea(
+      top: false,
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
+            child: editing
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (error != null) ...[
+                        Text(
+                          error!,
+                          key: const Key('analysis-update-error'),
+                          style: const TextStyle(
+                            color: CiclaColors.error,
+                            height: 1.35,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: OutlinedButton(
+                              key: const Key('cancel-analysis-edit'),
+                              onPressed: saving ? null : onCancel,
+                              child: const Text('Cancelar'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 3,
+                            child: FilledButton(
+                              key: const Key('save-analysis-corrections'),
+                              onPressed: saving ? null : onSave,
+                              child: Text(
+                                saving ? 'Guardando…' : 'Guardar cambios',
+                                maxLines: 1,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  )
+                : FilledButton.icon(
+                    key: const Key('edit-analysis-data'),
+                    onPressed: onEdit,
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Editar datos'),
+                  ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _IssueMessage extends StatelessWidget {
@@ -361,22 +859,83 @@ class _NoResults extends StatelessWidget {
       border: Border.all(color: CiclaColors.border),
     ),
     child: const Text(
-      'No se detectaron resultados. En el próximo paso vas a poder registrarlos manualmente.',
+      'No se detectaron resultados. Agregalos manualmente usando el documento original.',
       style: TextStyle(height: 1.5, color: CiclaColors.muted),
     ),
   );
 }
 
-String? _rangeLabel(BloodAnalysisReferenceRange? range) {
-  if (range == null) return null;
-  final original = range.originalText?.trim();
-  if (original != null && original.isNotEmpty) return original;
-  final minimum = range.minimum?.trim();
-  final maximum = range.maximum?.trim();
-  if (minimum != null && minimum.isNotEmpty) {
-    if (maximum != null && maximum.isNotEmpty) return '$minimum – $maximum';
-    return 'Desde $minimum';
+bool _hasText(String value) => value.trim().isNotEmpty;
+
+final RegExp _numericValue = RegExp(
+  r'^(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)$',
+);
+final RegExp _numericBoundValue = RegExp(
+  r'^(?:(?:hasta|(?:menor|mayor)(?:\s+o\s+igual)?\s+(?:a|de|que))\s*|[<>≤≥]\s*)(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)$',
+  caseSensitive: false,
+);
+final RegExp _qualitativeRange = RegExp(
+  r'(negativ|positiv|reactiv|ausente|presente|detectable|indetectable|normal|deseable|indeterminad)',
+  caseSensitive: false,
+);
+
+String? _requiredText(String? value, int maximum, String emptyMessage) {
+  final text = value?.trim() ?? '';
+  if (text.isEmpty) return emptyMessage;
+  return _maximumLength(text, maximum);
+}
+
+String? _maximumLength(String? value, int maximum) {
+  if ((value?.trim().length ?? 0) > maximum) {
+    return 'No puede superar los $maximum caracteres.';
   }
-  if (maximum != null && maximum.isNotEmpty) return 'Hasta $maximum';
   return null;
+}
+
+String? _optionalNumber(String? value) {
+  final lengthError = _maximumLength(value, 100);
+  if (lengthError != null) return lengthError;
+  final text = value?.trim() ?? '';
+  if (text.isNotEmpty && !_numericValue.hasMatch(text)) {
+    return 'Ingresá solamente un número.';
+  }
+  return null;
+}
+
+String? _resultValueError(_EditableResult result, String? value) {
+  final requiredError = _requiredText(value, 255, 'Ingresá el valor.');
+  if (requiredError != null) return requiredError;
+  final text = value!.trim();
+  return switch (result.valueType) {
+    'NUMERIC' when !_numericValue.hasMatch(text) =>
+      'Este resultado requiere un valor numérico.',
+    'NUMERIC_BOUND' when !_numericBoundValue.hasMatch(text) =>
+      'Ingresá un límite, por ejemplo <5 o mayor a 90.',
+    _ => null,
+  };
+}
+
+String? _rangeTextError(_EditableResult result, String? value) {
+  final lengthError = _maximumLength(value, 500);
+  if (lengthError != null) return lengthError;
+  final text = value?.trim() ?? '';
+  if (text.isEmpty) return null;
+  final type =
+      result.valueType ??
+      (_numericBoundValue.hasMatch(result.value.trim())
+          ? 'NUMERIC_BOUND'
+          : _numericValue.hasMatch(result.value.trim())
+          ? 'NUMERIC'
+          : 'QUALITATIVE');
+  if ((type == 'NUMERIC' || type == 'NUMERIC_BOUND') &&
+      !text.contains(RegExp(r'\d')) &&
+      !_qualitativeRange.hasMatch(text)) {
+    return 'Ingresá un rango válido.';
+  }
+  return null;
+}
+
+String? _textOrNull(String value) {
+  final trimmed = value.trim();
+  return trimmed.isEmpty ? null : trimmed;
 }

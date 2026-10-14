@@ -120,10 +120,10 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
     }
   }
 
-  void _review() {
+  Future<void> _review() async {
     final analysis = _uploaded;
     if (analysis == null) return;
-    Navigator.of(context).push<void>(
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => BloodAnalysisReviewScreen(
           apiClient: widget.apiClient,
@@ -131,6 +131,21 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
         ),
       ),
     );
+    if (!mounted) return;
+    try {
+      final updated = await widget.apiClient.getBloodAnalysis(analysis.id);
+      if (mounted) setState(() => _uploaded = updated);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No pudimos actualizar el estudio. Intentá de nuevo.',
+            ),
+          ),
+        );
+      }
+    }
   }
 
   @override

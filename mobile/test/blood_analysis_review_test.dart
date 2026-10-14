@@ -9,13 +9,14 @@ void main() {
   testWidgets('shows extracted data beside warnings and preserves bounds', (
     tester,
   ) async {
+    final api = _ReviewApi();
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
         theme: buildCiclaTheme(),
         home: BloodAnalysisReviewScreen(
-          apiClient: _ReviewApi(),
+          apiClient: api,
           analysis: _pendingAnalysis,
         ),
       ),
@@ -24,23 +25,310 @@ void main() {
     expect(find.text('Revisar estudio'), findsOneWidget);
     expect(find.text('laboratorio.pdf'), findsOneWidget);
     expect(find.text('Fecha del análisis'), findsOneWidget);
-    expect(find.text('No se pudo identificar'), findsOneWidget);
+    expect(find.text('No informada'), findsOneWidget);
     expect(find.text('Anticuerpos'), findsOneWidget);
     expect(find.text('< 5'), findsOneWidget);
     expect(find.text('No se pudo identificar la unidad.'), findsOneWidget);
-    expect(find.text('Rango de referencia: Negativo'), findsOneWidget);
+    expect(find.textContaining('Negativo'), findsOneWidget);
+    expect(find.byKey(const Key('edit-analysis-data')), findsOneWidget);
+    expect(find.byType(TextFormField), findsNothing);
 
     await tester.drag(find.byType(ListView), const Offset(0, -500));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('todavía no están confirmados'), findsOneWidget);
+    expect(find.byKey(const Key('edit-analysis-data')), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('edits and adds results before saving the pending draft', (
+    tester,
+  ) async {
+    final api = _ReviewApi();
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: BloodAnalysisReviewScreen(
+          apiClient: api,
+          analysis: _pendingAnalysis,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('edit-analysis-data')));
+    await tester.pumpAndSettle();
+    expect(find.text('Editar estudio'), findsOneWidget);
+    expect(find.byKey(const Key('save-analysis-corrections')), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('result-unit-501')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(find.byKey(const Key('result-unit-501')), 'UI/mL');
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('add-analysis-result')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const Key('add-analysis-result')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('result-name-new-0')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.byKey(const Key('result-name-new-0')),
+      'Vitamina D',
+    );
+    await tester.enterText(find.byKey(const Key('result-value-new-0')), '32');
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('add-analysis-result')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const Key('add-analysis-result')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('result-name-new-1')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.byKey(const Key('result-name-new-1')),
+      'Ferritina',
+    );
+    await tester.enterText(find.byKey(const Key('result-value-new-1')), '45');
+    await tester.tap(find.byKey(const Key('save-analysis-corrections')));
+    await tester.pumpAndSettle();
+
+    expect(api.savedResults, hasLength(3));
+    expect(api.savedResults.first.id, 501);
+    expect(api.savedResults.first.unit, 'UI/mL');
+    expect(api.savedResults.first.valueType, 'NUMERIC_BOUND');
+    expect(api.savedResults[1].id, isNull);
+    expect(api.savedResults[1].originalName, 'Vitamina D');
+    expect(api.savedResults[1].value, '32');
+    expect(api.savedResults[2].id, isNull);
+    expect(api.savedResults[2].originalName, 'Ferritina');
+    expect(api.savedResults[2].value, '45');
+    expect(find.text('Guardamos tus correcciones.'), findsOneWidget);
+    expect(find.byKey(const Key('edit-analysis-data')), findsOneWidget);
+  });
+
+  testWidgets('rejects text for numeric values and empty new results', (
+    tester,
+  ) async {
+    final api = _ReviewApi();
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: BloodAnalysisReviewScreen(
+          apiClient: api,
+          analysis: _numericPendingAnalysis,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('edit-analysis-data')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('result-value-601')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(find.byKey(const Key('result-value-601')), 'hola');
+    await tester.enterText(
+      find.byKey(const Key('result-range-text-601')),
+      'hola',
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('add-analysis-result')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const Key('add-analysis-result')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save-analysis-corrections')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'No pudimos guardar porque hay campos incompletos o con un formato inválido.',
+      ),
+      findsOneWidget,
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('result-name-new-0')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Ingresá la denominación.'), findsOneWidget);
+    expect(find.text('Ingresá el valor.'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('result-value-601')),
+      -250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(
+      find.text('Este resultado requiere un valor numérico.'),
+      findsOneWidget,
+    );
+    expect(find.text('Ingresá un rango válido.'), findsOneWidget);
+    expect(api.savedResults, isEmpty);
+  });
+
+  testWidgets('shows the complete multiline reference range while editing', (
+    tester,
+  ) async {
+    final api = _ReviewApi();
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: BloodAnalysisReviewScreen(
+          apiClient: api,
+          analysis: _numericPendingAnalysis,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('edit-analysis-data')));
+    await tester.pumpAndSettle();
+    final rangeFinder = find.byKey(const Key('result-range-text-601'));
+    await tester.scrollUntilVisible(
+      rangeFinder,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final field = tester.widget<EditableText>(
+      find.descendant(of: rangeFinder, matching: find.byType(EditableText)),
+    );
+
+    expect(field.controller.text, _multilineRange);
+    expect(field.minLines, 1);
+    expect(field.maxLines, 5);
+  });
+
+  testWidgets('back cancels editing before leaving the study', (tester) async {
+    final api = _ReviewApi();
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: const Scaffold(body: Text('Estudios')),
+      ),
+    );
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.push<void>(
+      MaterialPageRoute(
+        builder: (_) => BloodAnalysisReviewScreen(
+          apiClient: api,
+          analysis: _numericPendingAnalysis,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('edit-analysis-data')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('result-value-601')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(find.byKey(const Key('result-value-601')), '123');
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Revisar estudio'), findsOneWidget);
+    expect(find.byKey(const Key('edit-analysis-data')), findsOneWidget);
+    expect(find.byType(TextFormField), findsNothing);
+    expect(api.savedResults, isEmpty);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Estudios'), findsOneWidget);
+  });
+
+  testWidgets('asks for confirmation before removing a result', (tester) async {
+    final api = _ReviewApi();
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: BloodAnalysisReviewScreen(
+          apiClient: api,
+          analysis: _pendingAnalysis,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('edit-analysis-data')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('remove-analysis-result-501')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -120));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('remove-analysis-result-501')));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Eliminar resultado?'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('cancel-remove-analysis-result')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('result-value-501')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('remove-analysis-result-501')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-remove-analysis-result')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('result-value-501')), findsNothing);
   });
 }
 
 class _ReviewApi extends CiclaApiClient {
   _ReviewApi()
     : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
+
+  List<BloodAnalysisResultUpdate> savedResults = [];
+
+  @override
+  Future<BloodAnalysis> updatePendingBloodAnalysis({
+    required int analysisId,
+    required DateTime? analysisDate,
+    required List<BloodAnalysisResultUpdate> results,
+  }) async {
+    savedResults = results;
+    return BloodAnalysis(
+      id: analysisId,
+      status: 'PENDING_REVIEW',
+      extractionStatus: 'PARTIAL',
+      analysisDate: analysisDate?.toIso8601String().split('T').first,
+      document: _pendingAnalysis.document,
+      results: [
+        for (var index = 0; index < results.length; index++)
+          BloodAnalysisResult(
+            id: 501 + index,
+            originalName: results[index].originalName,
+            value: results[index].value,
+            valueType: index == 0 ? 'NUMERIC_BOUND' : 'NUMERIC',
+            unit: results[index].unit,
+            referenceRange: results[index].referenceRange,
+            classification: 'UNCLASSIFIED',
+          ),
+      ],
+    );
+  }
 }
 
 const _pendingAnalysis = BloodAnalysis(
@@ -84,3 +372,34 @@ const _pendingAnalysis = BloodAnalysis(
     ),
   ],
 );
+
+const _numericPendingAnalysis = BloodAnalysis(
+  id: 38,
+  status: 'PENDING_REVIEW',
+  extractionStatus: 'COMPLETED',
+  analysisDate: '2026-10-10',
+  document: BloodAnalysisDocument(
+    id: 82,
+    fileName: 'glucosa.pdf',
+    contentType: 'application/pdf',
+    sizeBytes: 2048,
+  ),
+  results: [
+    BloodAnalysisResult(
+      id: 601,
+      originalName: 'Glucosa',
+      value: '92',
+      valueType: 'NUMERIC',
+      unit: 'mg/dL',
+      referenceRange: BloodAnalysisReferenceRange(
+        minimum: null,
+        maximum: null,
+        originalText: _multilineRange,
+      ),
+      classification: 'UNCLASSIFIED',
+    ),
+  ],
+);
+
+const _multilineRange =
+    '70-99\nGlucemia en ayuno alterada: 100-125\nEmbarazadas: 70-92\nSegún ADA 2016';

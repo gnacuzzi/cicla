@@ -15,6 +15,8 @@ import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
+import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
+import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
 import ar.edu.itba.cicla.model.analysis.exception.DocumentRejectionReason;
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
@@ -36,6 +38,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -295,20 +298,22 @@ class BloodAnalysisServiceTest {
         BloodAnalysis current = persistedAnalysis(validRequest());
         LocalDate correctedDate = LocalDate.of(2026, 10, 11);
         List<NewAnalysisResult> correctedResults = List.of(result(0, "Glucosa"));
+        List<PendingAnalysisResultUpdate> corrections = List.of(update(null, 0, "Glucosa", "92",
+                AnalysisValueType.NUMERIC, "mg/dL", null));
         BloodAnalysis updated = new BloodAnalysis(
                 current.id(), current.patientId(), current.document(), current.status(),
                 current.extractionStatus(), correctedDate, current.results(), current.extractionIssues(),
                 current.createdAt(), current.updatedAt(), current.confirmedAt());
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
-        when(dao.updatePending(7L, 11L, correctedDate, correctedResults))
+        when(dao.updatePending(7L, 11L, correctedDate, correctedResults, List.of()))
                 .thenReturn(Optional.of(updated));
 
         Optional<BloodAnalysis> result = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION)
-                .updatePending(7L, 11L, correctedDate, correctedResults);
+                .updatePending(7L, 11L, correctedDate, corrections);
 
         assertEquals(Optional.of(updated), result);
         verify(dao).findById(7L, 11L);
-        verify(dao).updatePending(7L, 11L, correctedDate, correctedResults);
+        verify(dao).updatePending(7L, 11L, correctedDate, correctedResults, List.of());
     }
 
     @Test
@@ -346,8 +351,9 @@ class BloodAnalysisServiceTest {
     void invalidDraftDoesNotReachPersistence() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
         BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
-        List<NewAnalysisResult> duplicates = List.of(
-                result(0, "Glucosa"), result(0, "Hemoglobina"));
+        List<PendingAnalysisResultUpdate> duplicates = List.of(
+                update(null, 0, "Glucosa", "92", null, "mg/dL", null),
+                update(null, 0, "Hemoglobina", "13", null, "g/dL", null));
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.updatePending(7L, 11L, null, null));
@@ -355,6 +361,124 @@ class BloodAnalysisServiceTest {
                 () -> service.updatePending(7L, 11L, null, duplicates));
         assertThrows(IllegalArgumentException.class,
                 () -> service.updatePending(0, 11L, null, List.of()));
+
+        verifyNoInteractions(dao);
+    }
+
+    @Test
+    void keepsOnlyUnresolvedIssuesAndFollowsRowsWhenTheyMove() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysis base = persistedAnalysis(validRequest());
+        List<AnalysisResult> currentResults = List.of(
+                new AnalysisResult(31L, 11L, 0, "Glucosa", "92", AnalysisValueType.NUMERIC,
+                        null, null, ResultClassification.UNCLASSIFIED),
+                new AnalysisResult(32L, 11L, 1, "Uremia", "29", AnalysisValueType.NUMERIC,
+                        null, null, ResultClassification.UNCLASSIFIED));
+        List<ExtractionIssue> currentIssues = List.of(
+                ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_REVIEW_REQUIRED),
+                ExtractionIssue.forResult(0, ExtractionIssueCode.UNIT_NOT_EXTRACTED),
+                ExtractionIssue.forResult(0, ExtractionIssueCode.RANGE_NOT_EXTRACTED),
+                ExtractionIssue.forResult(1, ExtractionIssueCode.UNIT_NOT_EXTRACTED));
+        BloodAnalysis current = new BloodAnalysis(base.id(), base.patientId(), base.document(), base.status(),
+                ExtractionStatus.PARTIAL, base.analysisDate(), currentResults, currentIssues,
+                base.createdAt(), base.updatedAt(), base.confirmedAt());
+        LocalDate reviewedDate = LocalDate.of(2026, 10, 11);
+        ReferenceRange glucoseRange = new ReferenceRange("70", "100", "70-100");
+        List<PendingAnalysisResultUpdate> corrections = List.of(
+                update(32L, 0, "Uremia", "29", null, null, null),
+                update(31L, 1, "Glucosa", "92", null, "mg/dL", glucoseRange),
+                update(null, 2, "Anticuerpos", "<5", null, null, null));
+        List<NewAnalysisResult> saved = List.of(
+                new NewAnalysisResult(0, "Uremia", "29", AnalysisValueType.NUMERIC, null, null,
+                        ResultClassification.UNCLASSIFIED),
+                new NewAnalysisResult(1, "Glucosa", "92", AnalysisValueType.NUMERIC, "mg/dL", glucoseRange,
+                        ResultClassification.UNCLASSIFIED),
+                new NewAnalysisResult(2, "Anticuerpos", "<5", AnalysisValueType.NUMERIC_BOUND, null, null,
+                        ResultClassification.UNCLASSIFIED));
+        List<ExtractionIssue> remaining = List.of(
+                ExtractionIssue.forResult(0, ExtractionIssueCode.UNIT_NOT_EXTRACTED));
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
+        when(dao.updatePending(7L, 11L, reviewedDate, saved, remaining)).thenReturn(Optional.of(current));
+
+        new BloodAnalysisServiceImpl(dao, NO_EXTRACTION)
+                .updatePending(7L, 11L, reviewedDate, corrections);
+
+        verify(dao).updatePending(7L, 11L, reviewedDate, saved, remaining);
+    }
+
+    @Test
+    void deletingAResultAlsoDeletesItsIssues() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysis base = persistedAnalysis(validRequest());
+        BloodAnalysis current = new BloodAnalysis(base.id(), base.patientId(), base.document(), base.status(),
+                ExtractionStatus.PARTIAL, base.analysisDate(), List.of(
+                new AnalysisResult(31L, 11L, 0, "Glucosa", "92", AnalysisValueType.NUMERIC,
+                        null, null, ResultClassification.UNCLASSIFIED)), List.of(
+                ExtractionIssue.forResult(0, ExtractionIssueCode.UNIT_NOT_EXTRACTED)),
+                base.createdAt(), base.updatedAt(), base.confirmedAt());
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
+        when(dao.updatePending(7L, 11L, current.analysisDate(), List.of(), List.of()))
+                .thenReturn(Optional.of(current));
+
+        new BloodAnalysisServiceImpl(dao, NO_EXTRACTION)
+                .updatePending(7L, 11L, current.analysisDate(), List.of());
+
+        verify(dao).updatePending(7L, 11L, current.analysisDate(), List.of(), List.of());
+    }
+
+    @Test
+    void rejectsAResultIdThatDoesNotBelongToTheAnalysis() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysis base = persistedAnalysis(validRequest());
+        BloodAnalysis current = new BloodAnalysis(base.id(), base.patientId(), base.document(), base.status(),
+                base.extractionStatus(), base.analysisDate(), List.of(
+                new AnalysisResult(31L, 11L, 0, "Glucosa", "92", AnalysisValueType.NUMERIC,
+                        "mg/dL", null, ResultClassification.UNCLASSIFIED)), List.of(),
+                base.createdAt(), base.updatedAt(), base.confirmedAt());
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
+        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
+
+        assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L,
+                current.analysisDate(), List.of(update(999L, 0, "Glucosa", "92",
+                        AnalysisValueType.NUMERIC, "mg/dL", null))));
+
+        verify(dao).findById(7L, 11L);
+        verifyNoMoreInteractions(dao);
+    }
+
+    @Test
+    void rejectsInvalidNumericValuesAndIncompleteNewResults() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysis base = persistedAnalysis(validRequest());
+        BloodAnalysis current = new BloodAnalysis(base.id(), base.patientId(), base.document(), base.status(),
+                base.extractionStatus(), base.analysisDate(), List.of(
+                new AnalysisResult(31L, 11L, 0, "Glucosa", "92", AnalysisValueType.NUMERIC,
+                        "mg/dL", null, ResultClassification.UNCLASSIFIED)), List.of(),
+                base.createdAt(), base.updatedAt(), base.confirmedAt());
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
+        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
+
+        assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L,
+                current.analysisDate(), List.of(update(31L, 0, "Glucosa", "hola",
+                        AnalysisValueType.NUMERIC, "mg/dL", null))));
+        assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L,
+                current.analysisDate(), List.of(update(null, 0, "", "",
+                        null, null, null))));
+        assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L,
+                current.analysisDate(), List.of(update(31L, 0, "Glucosa", "92",
+                        AnalysisValueType.NUMERIC, "mg/dL", new ReferenceRange(null, null, "hola")))));
+
+        verify(dao, times(3)).findById(7L, 11L);
+        verifyNoMoreInteractions(dao);
+    }
+
+    @Test
+    void rejectsFutureDraftDateBeforeLoadingTheAnalysis() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
+
+        assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L,
+                LocalDate.now().plusDays(1), List.of()));
 
         verifyNoInteractions(dao);
     }
@@ -475,6 +599,13 @@ class BloodAnalysisServiceTest {
     private static NewAnalysisResult result(int position, String name) {
         return new NewAnalysisResult(position, name, "92", AnalysisValueType.NUMERIC,
                 "mg/dL", null, ResultClassification.UNCLASSIFIED);
+    }
+
+    private static PendingAnalysisResultUpdate update(Long id, int position, String name, String value,
+                                                       AnalysisValueType valueType, String unit,
+                                                       ReferenceRange range) {
+        return new PendingAnalysisResultUpdate(id, position, name, value, valueType, unit, range,
+                ResultClassification.UNCLASSIFIED);
     }
 
     private static BloodAnalysis persistedAnalysis(NewBloodAnalysis request) {

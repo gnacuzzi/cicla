@@ -133,18 +133,18 @@ class BloodAnalysisJdbcDaoIntegrationTest {
         assertThrows(DataIntegrityViolationException.class, () -> dao.createPending(1L, analysisWithIssues(issues)));
     }
 
-    // Hasta acordar cómo se resuelven al editar (contrato, sección 3.4), editar el borrador las elimina.
     @Test
-    void editingTheDraftRemovesItsExtractionIssues() {
+    void editingTheDraftStoresOnlyItsRemainingExtractionIssues() {
         var created = dao.createPending(1L, analysisWithIssues(List.of(
                 ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_NOT_EXTRACTED),
                 ExtractionIssue.forResult(1, ExtractionIssueCode.UNIT_NOT_EXTRACTED))));
+        var remaining = List.of(ExtractionIssue.forAnalysis(ExtractionIssueCode.DATE_NOT_EXTRACTED));
 
         var updated = dao.updatePending(1L, created.id(), null, List.of(
                 new NewAnalysisResult(0, "Hemoglobina", "13,2", AnalysisValueType.NUMERIC, null, null,
-                        ResultClassification.UNCLASSIFIED))).orElseThrow();
+                        ResultClassification.UNCLASSIFIED)), remaining).orElseThrow();
 
-        assertTrue(updated.extractionIssues().isEmpty());
+        assertEquals(remaining, updated.extractionIssues());
     }
 
     @Test
@@ -201,7 +201,7 @@ class BloodAnalysisJdbcDaoIntegrationTest {
                         ResultClassification.WITHIN_RANGE),
                 new NewAnalysisResult(1, "Hemoglobina", "13.2", AnalysisValueType.NUMERIC, "g/dL",
                         new ReferenceRange("12", "16", "12 - 16 g/dL"),
-                        ResultClassification.WITHIN_RANGE))).orElseThrow();
+                        ResultClassification.WITHIN_RANGE)), List.of()).orElseThrow();
 
         assertEquals(LocalDate.of(2026, 10, 11), updated.analysisDate());
         assertEquals(2, updated.results().size());
@@ -219,7 +219,7 @@ class BloodAnalysisJdbcDaoIntegrationTest {
                 new NewAnalysisDocument("privado.pdf", "application/pdf", "%PDF".getBytes(StandardCharsets.UTF_8)),
                 null, ExtractionStatus.FAILED, List.of()));
 
-        var result = dao.updatePending(otherPatient, created.id(), LocalDate.of(2026, 10, 11), List.of());
+        var result = dao.updatePending(otherPatient, created.id(), LocalDate.of(2026, 10, 11), List.of(), List.of());
 
         assertTrue(result.isEmpty());
         assertNull(dao.findById(1L, created.id()).orElseThrow().analysisDate());
@@ -239,7 +239,7 @@ class BloodAnalysisJdbcDaoIntegrationTest {
                 WHERE id = ?
                 """, created.id());
 
-        var result = dao.updatePending(1L, created.id(), LocalDate.of(2026, 10, 11), List.of());
+        var result = dao.updatePending(1L, created.id(), LocalDate.of(2026, 10, 11), List.of(), List.of());
 
         assertTrue(result.isEmpty());
         var unchanged = dao.findById(1L, created.id()).orElseThrow();

@@ -269,6 +269,89 @@ void main() {
     },
   );
 
+  test('updates a pending analysis with the reviewed draft', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((request) async {
+        expect(request.method, 'PATCH');
+        expect(request.url.path, '/api/analyses/37');
+        expect(request.headers['Authorization'], 'Bearer test-token');
+        expect(jsonDecode(request.body), {
+          'analysisDate': '2026-10-11',
+          'results': [
+            {
+              'id': 501,
+              'originalName': 'Anticuerpos',
+              'value': '< 5',
+              'unit': 'UI/mL',
+              'referenceRange': {
+                'minimum': null,
+                'maximum': '5',
+                'originalText': '< 5',
+              },
+              'classification': 'UNCLASSIFIED',
+            },
+          ],
+        });
+        return http.Response(
+          jsonEncode({
+            'id': 37,
+            'status': 'PENDING_REVIEW',
+            'extractionStatus': 'PARTIAL',
+            'analysisDate': '2026-10-11',
+            'document': {
+              'id': 81,
+              'fileName': 'pendiente.pdf',
+              'contentType': 'application/pdf',
+              'sizeBytes': 1200,
+            },
+            'results': [
+              {
+                'id': 601,
+                'originalName': 'Anticuerpos',
+                'value': '< 5',
+                'valueType': 'NUMERIC_BOUND',
+                'unit': 'UI/mL',
+                'referenceRange': {
+                  'minimum': null,
+                  'maximum': '5',
+                  'originalText': '< 5',
+                },
+                'classification': 'UNCLASSIFIED',
+              },
+            ],
+            'extractionIssues': <Object>[],
+          }),
+          200,
+        );
+      }),
+    )..setAccessToken('test-token');
+
+    final updated = await client.updatePendingBloodAnalysis(
+      analysisId: 37,
+      analysisDate: DateTime(2026, 10, 11),
+      results: const [
+        BloodAnalysisResultUpdate(
+          id: 501,
+          originalName: 'Anticuerpos',
+          value: '< 5',
+          valueType: null,
+          unit: 'UI/mL',
+          referenceRange: BloodAnalysisReferenceRange(
+            minimum: null,
+            maximum: '5',
+            originalText: '< 5',
+          ),
+          classification: 'UNCLASSIFIED',
+        ),
+      ],
+    );
+
+    expect(updated.analysisDate, '2026-10-11');
+    expect(updated.results.single.valueType, 'NUMERIC_BOUND');
+    expect(updated.extractionIssues, isEmpty);
+  });
+
   test('loads one authenticated blood analysis by id', () async {
     final client = CiclaApiClient(
       config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),

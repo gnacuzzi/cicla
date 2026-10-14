@@ -6,21 +6,28 @@ import ar.edu.itba.cicla.interfaces.analysis.LabReportExtractor;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
+import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
+import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
+import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
+import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import java.time.LocalDate;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -29,6 +36,14 @@ import org.springframework.stereotype.Service;
 public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     private static final Logger LOGGER = LoggerFactory.getLogger(BloodAnalysisServiceImpl.class);
     private static final int MAX_FILE_NAME_LENGTH = 255;
+    private static final int MAX_RESULT_NAME_LENGTH = 255;
+    private static final int MAX_RESULT_VALUE_LENGTH = 255;
+    private static final int MAX_UNIT_LENGTH = 100;
+    private static final int MAX_RANGE_BOUND_LENGTH = 100;
+    private static final int MAX_RANGE_TEXT_LENGTH = 500;
+    private static final Pattern QUALITATIVE_RANGE = Pattern.compile(
+            "negativ|positiv|reactiv|ausente|presente|detectable|indetectable|normal|deseable|indeterminad",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     private final BloodAnalysisDao dao;
     private final LabReportExtractor extractor;
@@ -105,20 +120,31 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     @Override
     public Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
                                                  LocalDate analysisDate,
-                                                 List<NewAnalysisResult> results) {
+                                                 List<PendingAnalysisResultUpdate> results) {
         requirePositive(patientId, "patientId");
         requirePositive(analysisId, "analysisId");
         if (results == null) throw new IllegalArgumentException("results are required");
-        validateResultPositions(results);
+        if (analysisDate != null && analysisDate.isAfter(LocalDate.now())) {
+            throw new IllegalArgumentException("analysisDate must not be in the future");
+        }
+        validateUpdates(results);
 
         Optional<BloodAnalysis> current = dao.findById(patientId, analysisId);
         if (current.isEmpty()) return Optional.empty();
-        if (current.orElseThrow().status() != AnalysisStatus.PENDING_REVIEW) {
+        BloodAnalysis pending = current.orElseThrow();
+        if (pending.status() != AnalysisStatus.PENDING_REVIEW) {
             throw new IllegalStateException("Only pending analyses can be updated");
         }
 
+        validateResultIds(pending.results(), results);
+        List<NewAnalysisResult> correctedResults = results.stream()
+                .map(BloodAnalysisServiceImpl::toResult)
+                .toList();
+        validateDraftResults(results, correctedResults);
+        List<ExtractionIssue> remainingIssues = remainingIssues(pending, analysisDate, results);
+
         Optional<BloodAnalysis> updated = dao.updatePending(
-                patientId, analysisId, analysisDate, List.copyOf(results));
+                patientId, analysisId, analysisDate, correctedResults, remainingIssues);
         if (updated.isEmpty()) {
             throw new IllegalStateException("Analysis is no longer pending");
         }
@@ -187,6 +213,150 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         boolean allUnique = results.stream()
                 .allMatch(result -> result != null && positions.add(result.position()));
         if (!allUnique) throw new IllegalArgumentException("result positions must be unique");
+    }
+
+    private static void validateUpdates(List<PendingAnalysisResultUpdate> results) {
+        Set<Integer> positions = new HashSet<>();
+        Set<Long> ids = new HashSet<>();
+        boolean valid = results.stream().allMatch(result -> result != null
+                && positions.add(result.position())
+                && (result.id() == null || ids.add(result.id())));
+        if (!valid) throw new IllegalArgumentException("result positions and ids must be unique");
+    }
+
+    private static void validateDraftResults(List<PendingAnalysisResultUpdate> updates,
+                                             List<NewAnalysisResult> results) {
+        for (int index = 0; index < results.size(); index++) {
+            PendingAnalysisResultUpdate update = updates.get(index);
+            NewAnalysisResult result = results.get(index);
+            if (update.id() == null && (!hasText(result.originalName()) || !hasText(result.value()))) {
+                throw new IllegalArgumentException("new results require originalName and value");
+            }
+            requireMaximumLength(result.originalName(), MAX_RESULT_NAME_LENGTH, "result originalName");
+            requireMaximumLength(result.value(), MAX_RESULT_VALUE_LENGTH, "result value");
+            requireMaximumLength(result.unit(), MAX_UNIT_LENGTH, "result unit");
+            if (result.referenceRange() != null) {
+                requireMaximumLength(result.referenceRange().minimum(), MAX_RANGE_BOUND_LENGTH,
+                        "reference minimum");
+                requireMaximumLength(result.referenceRange().maximum(), MAX_RANGE_BOUND_LENGTH,
+                        "reference maximum");
+                requireMaximumLength(result.referenceRange().originalText(), MAX_RANGE_TEXT_LENGTH,
+                        "reference originalText");
+                validateRangeShape(result);
+            }
+            validateValueShape(result);
+        }
+    }
+
+    private static void validateValueShape(NewAnalysisResult result) {
+        if (!hasText(result.value())) return;
+        String value = result.value().strip();
+        boolean valid = switch (result.valueType()) {
+            case NUMERIC -> FragmentClassifier.kindOf(value) == FragmentClassifier.Kind.NUMBER
+                    && !FragmentClassifier.isBound(value) && !FragmentClassifier.isTiter(value);
+            case NUMERIC_BOUND -> FragmentClassifier.isBound(value);
+            case QUALITATIVE, UNKNOWN -> true;
+        };
+        if (!valid) throw new IllegalArgumentException("result value does not match valueType");
+    }
+
+    private static void validateRangeShape(NewAnalysisResult result) {
+        String minimum = result.referenceRange().minimum();
+        String maximum = result.referenceRange().maximum();
+        if (hasText(minimum) && !isExactNumber(minimum)
+                || hasText(maximum) && !isExactNumber(maximum)) {
+            throw new IllegalArgumentException("reference bounds must be numeric");
+        }
+        String originalText = result.referenceRange().originalText();
+        boolean numericResult = result.valueType() == AnalysisValueType.NUMERIC
+                || result.valueType() == AnalysisValueType.NUMERIC_BOUND;
+        if (numericResult && hasText(originalText)
+                && originalText.chars().noneMatch(Character::isDigit)
+                && !QUALITATIVE_RANGE.matcher(originalText).find()) {
+            throw new IllegalArgumentException("reference originalText is not a recognizable range");
+        }
+    }
+
+    private static boolean isExactNumber(String value) {
+        String text = value.strip();
+        return FragmentClassifier.kindOf(text) == FragmentClassifier.Kind.NUMBER
+                && !FragmentClassifier.isBound(text) && !FragmentClassifier.isTiter(text);
+    }
+
+    private static void requireMaximumLength(String value, int maximum, String field) {
+        if (value != null && value.strip().length() > maximum) {
+            throw new IllegalArgumentException(field + " is too long");
+        }
+    }
+
+    private static void validateResultIds(List<AnalysisResult> current,
+                                          List<PendingAnalysisResultUpdate> updates) {
+        Set<Long> currentIds = current.stream().map(AnalysisResult::id).collect(java.util.stream.Collectors.toSet());
+        boolean known = updates.stream().allMatch(update -> update.id() == null || currentIds.contains(update.id()));
+        if (!known) throw new IllegalArgumentException("result id does not belong to analysis");
+    }
+
+    private static NewAnalysisResult toResult(PendingAnalysisResultUpdate update) {
+        AnalysisValueType valueType = update.valueType();
+        if (valueType == null || valueType == AnalysisValueType.UNKNOWN) {
+            valueType = inferValueType(update.value());
+        }
+        return new NewAnalysisResult(update.position(), update.originalName(), update.value(), valueType,
+                update.unit(), update.referenceRange(), update.classification());
+    }
+
+    private static AnalysisValueType inferValueType(String value) {
+        if (!hasText(value)) return AnalysisValueType.UNKNOWN;
+        String trimmed = value.strip();
+        if (FragmentClassifier.isBound(trimmed)) return AnalysisValueType.NUMERIC_BOUND;
+        if (FragmentClassifier.isTiter(trimmed)) return AnalysisValueType.QUALITATIVE;
+        return switch (FragmentClassifier.kindOf(trimmed)) {
+            case NUMBER -> AnalysisValueType.NUMERIC;
+            case TEXT -> AnalysisValueType.QUALITATIVE;
+            default -> AnalysisValueType.UNKNOWN;
+        };
+    }
+
+    private static List<ExtractionIssue> remainingIssues(BloodAnalysis current, LocalDate analysisDate,
+                                                          List<PendingAnalysisResultUpdate> updates) {
+        Map<Integer, AnalysisResult> currentByPosition = new HashMap<>();
+        current.results().forEach(result -> currentByPosition.put(result.position(), result));
+        Map<Long, PendingAnalysisResultUpdate> updatesById = new HashMap<>();
+        updates.stream().filter(update -> update.id() != null)
+                .forEach(update -> updatesById.put(update.id(), update));
+
+        return current.extractionIssues().stream()
+                .map(issue -> remapIssue(issue, analysisDate, currentByPosition, updatesById))
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    private static ExtractionIssue remapIssue(ExtractionIssue issue, LocalDate analysisDate,
+                                               Map<Integer, AnalysisResult> currentByPosition,
+                                               Map<Long, PendingAnalysisResultUpdate> updatesById) {
+        if (!issue.code().concernsResult()) {
+            return analysisDate == null ? issue : null;
+        }
+        AnalysisResult currentResult = currentByPosition.get(issue.resultPosition());
+        if (currentResult == null) return null;
+        PendingAnalysisResultUpdate update = updatesById.get(currentResult.id());
+        if (update == null || issueResolved(issue.code(), update)) return null;
+        return ExtractionIssue.forResult(update.position(), issue.code());
+    }
+
+    private static boolean issueResolved(ExtractionIssueCode code, PendingAnalysisResultUpdate update) {
+        return switch (code) {
+            case UNIT_NOT_EXTRACTED -> hasText(update.unit());
+            case RANGE_NOT_EXTRACTED -> hasRange(update);
+            case DATE_NOT_EXTRACTED, DATE_REVIEW_REQUIRED -> false;
+        };
+    }
+
+    private static boolean hasRange(PendingAnalysisResultUpdate update) {
+        if (update.referenceRange() == null) return false;
+        return hasText(update.referenceRange().minimum())
+                || hasText(update.referenceRange().maximum())
+                || hasText(update.referenceRange().originalText());
     }
 
     private static void validateConfirmation(LocalDate analysisDate, List<NewAnalysisResult> results) {

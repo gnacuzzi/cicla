@@ -87,7 +87,7 @@ public class BloodAnalysisController {
     @PatchMapping("/{analysisId}")
     public ResponseEntity<?> updatePending(@PathVariable long analysisId,
                                            @RequestBody UpdateBloodAnalysisRequest request) {
-        return service.updatePending(CurrentPatient.id(), analysisId, request.analysisDate(), request.toResults())
+        return service.updatePending(CurrentPatient.id(), analysisId, request.analysisDate(), request.toUpdates())
                 .<ResponseEntity<?>>map(analysis -> ResponseEntity.ok(BloodAnalysisResponse.from(analysis)))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(ApiError.of("ANALYSIS_NOT_FOUND", "No se encontró el análisis.")));

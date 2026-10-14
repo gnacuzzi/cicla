@@ -10,6 +10,7 @@ import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
+import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.ReferenceRange;
@@ -297,13 +298,14 @@ class BloodAnalysisControllerTest {
                 .andExpect(jsonPath("$.results[0].classification").value("WITHIN_RANGE"));
 
         @SuppressWarnings("unchecked")
-        ArgumentCaptor<List<NewAnalysisResult>> results = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<PendingAnalysisResultUpdate>> results = ArgumentCaptor.forClass(List.class);
         verify(service).updatePending(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 11)), results.capture());
+        assertEquals(501L, results.getValue().getFirst().id());
         assertEquals(0, results.getValue().getFirst().position());
         assertEquals(AnalysisValueType.NUMERIC, results.getValue().getFirst().valueType());
         assertEquals(ResultClassification.UNCLASSIFIED, results.getValue().getFirst().classification());
         assertEquals(1, results.getValue().get(1).position());
-        assertEquals(AnalysisValueType.UNKNOWN, results.getValue().get(1).valueType());
+        assertEquals(null, results.getValue().get(1).valueType());
         assertEquals(ResultClassification.UNCLASSIFIED, results.getValue().get(1).classification());
     }
 
