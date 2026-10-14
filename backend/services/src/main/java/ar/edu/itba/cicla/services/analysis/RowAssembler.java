@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
  * resultado en la revisión a que confirme uno mal asociado.
  *
  * <p>Las únicas palabras que se reconocen son términos genéricos de los informes en español
- * ("Resultado", "Valor hallado", "Interpretación", "Orina"), no propios de un laboratorio.
+ * ("Resultado", "Valor hallado", "Interpretación", "Patrón", "Orina"), no propios de un laboratorio.
  */
 final class RowAssembler {
     /** Denominación y valor tal como figuran; {@code valueKind} es la forma del valor. */
@@ -33,9 +33,12 @@ final class RowAssembler {
      * genérica cualquier etiqueta que empiece con "resultado" ("Resultado / Título").
      */
     private static final Set<String> GENERIC_LABELS = Set.of("valor hallado", "valor");
-    /** Filas que no son resultados: la interpretación (contrato, sección 9.1) y los comentarios. */
-    private static final Set<String> IGNORED_LABELS = Set.of("interpretacion", "observaciones", "observacion",
-            "comentarios", "comentario", "nota");
+    /**
+     * Filas que no son resultados: la interpretación, el patrón de inmunofluorescencia del FAN/ANA
+     * (contrato, sección 9.1) y los comentarios.
+     */
+    private static final Set<String> IGNORED_LABELS = Set.of("interpretacion", "patron", "observaciones",
+            "observacion", "comentarios", "comentario", "nota");
     /** Encabezados de columna que pueden caer en la columna de valores. */
     private static final Set<String> COLUMN_HEADINGS = Set.of("resultado", "resultados", "valor", "valores",
             "unidad", "unidades");
@@ -45,6 +48,8 @@ final class RowAssembler {
     private static final float EDGE_TOLERANCE = 8;
     private static final float CLUSTER_TOLERANCE = 6;
     private static final int MAX_TEXT_VALUE_LENGTH = 40;
+    /** Líneas de metadatos ("Tipo de muestra", "Método") que pueden separar un valor de su título. */
+    private static final int MAX_METADATA_LINES = 3;
     private static final double REPEATED_PAGES_RATIO = 0.6;
     private static final double COMPARABLE_COLUMN_RATIO = 0.75;
 
@@ -196,6 +201,9 @@ final class RowAssembler {
             if (label.isEmpty()) {
                 // Solo un valor numérico puede tomar la denominación de la línea de arriba.
                 Line above = value.kind() == Kind.NUMBER ? nameAbove(index) : null;
+                if (above == null && value.kind() == Kind.NUMBER && hasUnitOrRangeAfter(line, valueIndex)) {
+                    above = titleAbove(index, value.fontSize());
+                }
                 if (above == null) return;
                 name = above.text();
                 labelFont = above.fontSize();
@@ -271,6 +279,26 @@ final class RowAssembler {
             if (consumed.contains(above) || valueIndex(above) >= 0) return null;
             if (above.cells().stream().anyMatch(cell -> cell.kind() != Kind.TEXT)) return null;
             return row.baseline() - above.baseline() <= 1.3f * above.fontSize() ? above : null;
+        }
+
+        /**
+         * Título en negrita de un estudio que informa su valor sin denominación, separado de él por
+         * líneas de metadatos en letra más chica ("Tipo de muestra", "Método"), como en algunas serologías.
+         */
+        private Line titleAbove(int index, float valueFont) {
+            for (int previous = index - 1; previous >= 0 && previous >= index - 1 - MAX_METADATA_LINES; previous--) {
+                Line line = lines.get(previous);
+                if (consumed.contains(line) || valueIndex(line) >= 0) return null;
+                if (line.bold()) return line;
+                if (line.fontSize() > valueFont) return null;
+            }
+            return null;
+        }
+
+        private static boolean hasUnitOrRangeAfter(Line line, int valueIndex) {
+            if (valueIndex + 1 >= line.cells().size()) return false;
+            Kind next = line.cells().get(valueIndex + 1).kind();
+            return next == Kind.UNIT || next == Kind.RANGE;
         }
 
         /** Título más cercano por encima, destacado al menos como la etiqueta genérica. */

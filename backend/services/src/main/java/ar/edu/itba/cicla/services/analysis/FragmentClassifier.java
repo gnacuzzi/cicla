@@ -97,8 +97,9 @@ final class FragmentClassifier {
         if (Character.isDigit(text.charAt(0)) || "<>≤≥".indexOf(text.charAt(0)) >= 0) return false;
         // "/03/2026" es el resto de una fecha, no una unidad como "/mm3".
         if (text.matches("/\\d.*")) return false;
-        // Con "/" se aceptan espacios ("mL /min/ 1,73 m2"); sin "/" no, para no tomar "RDW % (4)".
-        if (text.contains("/")) return !text.matches(".*\\p{L}{9,}.*");
+        // Con "/" se aceptan espacios ("mL /min/ 1,73 m2"); sin "/" no, para no tomar "RDW % (4)". Una
+        // denominación como "Relación A/G" empieza con una palabra; una unidad, con un símbolo corto.
+        if (text.contains("/")) return !text.matches(".*\\p{L}{9,}.*") && !text.matches("\\p{L}{4,}\\s.*");
         return text.matches("\\S*%\\S*");
     }
 

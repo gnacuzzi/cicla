@@ -155,6 +155,58 @@ class RowAssemblerTest {
         assertEquals(List.of("GLUCEMIA = 88", "ANTICUERPOS ANTINUCLEARES (FAN) = 1:80"), namesAndValues(pdf));
     }
 
+    // Una denominación con "/" no es una unidad.
+    @Test
+    void keepsNamesWithASlashThatAreNotUnits() throws IOException {
+        byte[] pdf = report(page(
+                text(28, 200, "Albumina"), rightAligned(319, 200, "4,10"), text(335, 200, "g/dl"),
+                text(380, 200, "3,4 - 4,8 g/dl"),
+                text(28, 212, "Globulinas"), rightAligned(319, 212, "2,50"), text(335, 212, "g/dl"),
+                text(28, 224, "Relación A/G"), rightAligned(319, 224, "1,64")));
+
+        assertEquals(List.of("Albumina = 4,10", "Globulinas = 2,50", "Relación A/G = 1,64"), namesAndValues(pdf));
+    }
+
+    // Algunas serologías informan el valor sin denominación, debajo del título y de sus metadatos.
+    @Test
+    void namesAValueWithoutLabelFromTheTitleAboveItsMetadata() throws IOException {
+        byte[] pdf = report(page(
+                text(28, 200, "UREMIA"), rightAligned(319, 200, "29"), text(335, 200, "mg/dL"), text(454, 200, "13-43"),
+                text(28, 230, "Anticuerpos anti-Ag de superficie de hepatitis B", true, 11),
+                text(28, 242, "Tipo de muestra: Suero"), text(28, 254, "Método: Quimioluminiscencia"),
+                rightAligned(319, 278, "25,4"), text(335, 278, "UI/L"), text(454, 278, "No reactivo: menor a 10")));
+
+        assertEquals(List.of("UREMIA = 29", "Anticuerpos anti-Ag de superficie de hepatitis B = 25,4"),
+                namesAndValues(pdf));
+    }
+
+    // Sin unidad ni rango, o con un párrafo largo en el medio, no se busca el título.
+    @Test
+    void doesNotNameAnOrphanValueFromADistantTitle() throws IOException {
+        byte[] pdf = report(page(
+                text(28, 200, "UREMIA"), rightAligned(319, 200, "29"), text(335, 200, "mg/dL"), text(454, 200, "13-43"),
+                text(28, 230, "SEROLOGIA", true, 11), text(28, 242, "Tipo de muestra: Suero"),
+                rightAligned(319, 266, "12"),
+                text(28, 290, "OTRO ESTUDIO", true, 11), text(28, 302, "Nota uno"), text(28, 314, "Nota dos"),
+                text(28, 326, "Nota tres"), text(28, 338, "Nota cuatro"),
+                rightAligned(319, 362, "7,5"), text(335, 362, "UI/L")));
+
+        assertEquals(List.of("UREMIA = 29"), namesAndValues(pdf));
+    }
+
+    // El patrón describe cómo se observó el FAN/ANA; no es un biomarcador (contrato, sección 9.1).
+    @Test
+    void ignoresTheImmunofluorescencePatternBelowTheResult() throws IOException {
+        byte[] pdf = report(page(
+                text(28, 200, "GLUCEMIA"), rightAligned(319, 200, "88"), text(335, 200, "mg/dL"), text(454, 200, "70-99"),
+                text(28, 230, "Anticuerpos antinucleares (FAN)", true, 11),
+                text(28, 242, "Método: Inmunofluorescencia indirecta", false, 7),
+                text(28, 262, "Resultado / Título"), rightAligned(319, 262, "Negativo"), text(454, 262, "Negativo"),
+                text(28, 274, "Patrón"), rightAligned(319, 274, "AC-0")));
+
+        assertEquals(List.of("GLUCEMIA = 88", "Anticuerpos antinucleares (FAN) = Negativo"), namesAndValues(pdf));
+    }
+
     private record Line(float x, float y, String text, boolean bold, float size, boolean alignRight) {}
 
     private static Line text(float x, float y, String text) {

@@ -38,7 +38,7 @@ class FragmentClassifierTest {
             "1111111011101110011000001101001111111|NOISE",
             // Texto: denominaciones, títulos, notas y valores cualitativos.
             "GLUCEMIA|TEXT", "Hemoglobina (2)|TEXT", "RDW % (4)|TEXT", "Glóbulos rojos:|TEXT",
-            "Índice de Castelli (Col.Total/Col.HDL)|TEXT", "Negativo|TEXT", "No reactivo|TEXT",
+            "Índice de Castelli (Col.Total/Col.HDL)|TEXT", "Relación A/G|TEXT", "Negativo|TEXT", "No reactivo|TEXT",
             "Se observan elementos normales.|TEXT", "Según ADA 2016|TEXT", "Fecha: 15/03/26 08:30|TEXT",
             "IFGe no es aplicable para pacientes menores de 18 años, embarazadas|TEXT"})
     void classifiesByShape(String text, Kind kind) {
