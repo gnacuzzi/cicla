@@ -278,6 +278,48 @@ class RowAssemblerTest {
         assertEquals(List.of("UREMIA <13-43>"), namesAndRanges(pdf));
     }
 
+    // Un rango debajo del resultado puede tener subtítulos entre sus partes; el texto final no es rango.
+    @Test
+    void keepsTheSubtitlesOfARangeBelowTheResult() throws IOException {
+        byte[] pdf = report(page(
+                text(22, 200, "TRIGLICERIDOS"), rightAligned(345, 200, "120"), text(362, 200, "mg/dl"),
+                text(22, 211, "Método: Enzimático."),
+                text(24, 222, "- Sin ayuno: menor de 175"),
+                text(24, 233, "- Con ayuno de 8 horas:"),
+                text(24, 244, "Deseable: menor de 150 / Límite: 150-199"),
+                text(22, 255, "HEPATOGRAMA"),
+                text(22, 266, "BILIRRUBINA DIRECTA"), rightAligned(345, 266, "0,20"), text(362, 266, "mg/dl"),
+                text(440, 266, "hasta 0,30")));
+
+        assertEquals(List.of("TRIGLICERIDOS <- Sin ayuno: menor de 175\n- Con ayuno de 8 horas:\n"
+                + "Deseable: menor de 150 / Límite: 150-199>", "BILIRRUBINA DIRECTA <hasta 0,30>"),
+                namesAndRanges(pdf));
+    }
+
+    // Una línea en minúscula continúa una oración de una nota, aunque mencione un límite.
+    @Test
+    void doesNotStartARangeInTheMiddleOfANote() throws IOException {
+        byte[] pdf = report(page(
+                text(22, 200, "UREA"), rightAligned(345, 200, "31"), text(362, 200, "mg/dl"), text(440, 200, "17-49"),
+                text(22, 211, "Filtrado glomerular"), rightAligned(345, 211, "112"), text(362, 211, "ml/min"),
+                text(22, 222, "Excluye casos de peso extremo o condiciones"),
+                text(24, 233, "extremas de alimentación. En adultos: mayor a 90 ml/min")));
+
+        assertEquals(List.of("UREA <17-49>", "Filtrado glomerular <null>"), namesAndRanges(pdf));
+    }
+
+    // Un límite separado de su condición por el espacio entre columnas sigue siendo parte del rango.
+    @Test
+    void keepsTheLimitThatFollowsTheConditionOfARange() throws IOException {
+        byte[] pdf = report(page(
+                text(36, 200, "Colesterol LDL"), rightAligned(264, 200, "110"), text(328, 200, "mg/dl"),
+                text(386, 200, "Riesgo bajo"), text(439, 200, ": < a 129 mg/dl"),
+                text(386, 211, "Riesgo moderado : 130-189 mg/dl")));
+
+        assertEquals(List.of("Colesterol LDL <Riesgo bajo : < a 129 mg/dl\nRiesgo moderado : 130-189 mg/dl>"),
+                namesAndRanges(pdf));
+    }
+
     private record Line(float x, float y, String text, boolean bold, float size, boolean alignRight) {}
 
     private static Line text(float x, float y, String text) {

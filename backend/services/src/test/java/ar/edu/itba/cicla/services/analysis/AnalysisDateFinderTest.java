@@ -61,6 +61,14 @@ class AnalysisDateFinderTest {
                 find(line("Ingreso:", "15/03/2026"), line("Muestra recibida: 16/03/2026 08:48:24")));
     }
 
+    // La fecha de la cabecera aparece en todas las páginas; una del cuerpo suele ser de una sola
+    // determinación, aunque su etiqueta sea más precisa. Como no coinciden, hay que revisarla.
+    @Test
+    void prefersTheDateRepeatedInEveryHeader() {
+        assertEquals(new FoundDate(DATE, true), find(line(1, "Fecha: 15/03/2026"), line(2, "Fecha: 15/03/2026"),
+                line(2, "Muestra recibida: 18/03/2026 08:48:24")));
+    }
+
     // Las cabeceras repiten la misma fecha en cada página: sigue siendo una sola candidata.
     @Test
     void aDateRepeatedInEveryHeaderIsASingleCandidate() {

@@ -39,6 +39,7 @@ final class FragmentClassifier {
             "\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?(?:\\s+" + TIME + ")?|" + TIME);
     private static final Pattern FLAG = Pattern.compile("[↑↓*]+");
     private static final Pattern FLAGS_INSIDE = Pattern.compile("\\s*[↑↓]+\\s*");
+    private static final Pattern UNIT_AND_REST = Pattern.compile("(\\S+)\\s+(\\S.*)");
     private static final Pattern LONG_DIGITS = Pattern.compile("\\d{10,}");
     private static final Pattern MULTIPLIER = Pattern.compile("(?:x\\s*)?10(?:\\^|e)\\d+.*", Pattern.CASE_INSENSITIVE);
 
@@ -58,6 +59,7 @@ final class FragmentClassifier {
     static List<Cell> classify(Fragment fragment) {
         String text = fragment.text().strip();
         Kind kind = kindOf(text);
+        if (kind == Kind.RANGE) return splitUnitAndRange(fragment, text);
         if (kind != Kind.TEXT) return List.of(cell(fragment, kind, text, fragment.x(), fragment.right()));
         return splitValueAndUnit(fragment, text);
     }
@@ -91,6 +93,8 @@ final class FragmentClassifier {
 
     private static boolean isUnit(String text) {
         if (text.length() > MAX_UNIT_LENGTH) return false;
+        // Una unidad no tiene ":" ni comparadores: ": < a 100 mg/dl" es parte de un rango.
+        if (text.matches(".*[:<>≤≥].*")) return false;
         if (text.equals("%") || PLAIN_UNITS.contains(text.toLowerCase(Locale.ROOT))) return true;
         if (MULTIPLIER.matcher(text).matches()) return true;
         // Un texto que empieza con un número es un valor, tal vez seguido de su unidad ("0%", "5 /uL").
@@ -117,6 +121,21 @@ final class FragmentClassifier {
                     cell(fragment, Kind.UNIT, unit, unitX, fragment.right()));
         }
         return List.of(cell(fragment, Kind.TEXT, text, fragment.x(), fragment.right()));
+    }
+
+    /**
+     * Separa la unidad del valor que quedó pegada al comienzo del rango siguiente ("% 0 a 2 %") cuando
+     * el espacio entre las dos columnas es chico.
+     */
+    private static List<Cell> splitUnitAndRange(Fragment fragment, String text) {
+        Matcher matcher = UNIT_AND_REST.matcher(text);
+        if (matcher.matches() && isUnit(matcher.group(1)) && kindOf(matcher.group(2)) == Kind.RANGE) {
+            int rangeStart = matcher.start(2);
+            float unitRight = edge(fragment, matcher.end(1) - 1, false);
+            return List.of(cell(fragment, Kind.UNIT, matcher.group(1), fragment.x(), unitRight),
+                    cell(fragment, Kind.RANGE, matcher.group(2), edge(fragment, rangeStart, true), fragment.right()));
+        }
+        return List.of(cell(fragment, Kind.RANGE, text, fragment.x(), fragment.right()));
     }
 
     /** Borde de un carácter del fragmento; si no se conoce su posición, se estima por proporción. */

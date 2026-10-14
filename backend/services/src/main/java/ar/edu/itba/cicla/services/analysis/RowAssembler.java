@@ -278,19 +278,27 @@ final class RowAssembler {
             return searchBelow ? rangeBelow(index) : null;
         }
 
-        /** Rango informado en líneas propias debajo del resultado, sin columna de referencia. */
+        /**
+         * Rango informado en líneas propias debajo del resultado, sin columna de referencia. Empieza en
+         * la primera línea con forma de rango que no continúa una oración (no empieza en minúscula) e
+         * incluye los subtítulos que separan sus partes ("Valores con ayuno de 8 horas:"), pero no el
+         * texto que sigue a la última línea de rango.
+         */
         private String rangeBelow(int index) {
             Line line = lines.get(index);
             List<String> parts = new ArrayList<>();
+            int lastRange = -1;
             float previous = line.baseline();
             for (int next = index + 1; next < lines.size(); next++) {
                 Line below = lines.get(next);
                 if (endsRange(below, previous, line.fontSize())) break;
-                if (below.cells().getFirst().kind() == Kind.RANGE) parts.add(below.text());
-                else if (!parts.isEmpty()) break;
                 previous = below.baseline();
+                boolean rangeLine = below.cells().getFirst().kind() == Kind.RANGE
+                        && !Character.isLowerCase(below.text().charAt(0));
+                if (rangeLine || !parts.isEmpty()) parts.add(below.text());
+                if (rangeLine) lastRange = parts.size();
             }
-            return parts.isEmpty() ? null : String.join("\n", parts);
+            return lastRange < 0 ? null : String.join("\n", parts.subList(0, lastRange));
         }
 
         private boolean endsRange(Line line, float previousBaseline, float fontSize) {

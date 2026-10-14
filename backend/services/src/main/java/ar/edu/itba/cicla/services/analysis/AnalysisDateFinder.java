@@ -5,8 +5,10 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -17,12 +19,23 @@ import java.util.regex.Pattern;
  * de la misma línea, con términos genéricos de los informes en español. Se descartan la fecha de
  * nacimiento, las de impresión o validación y la de última menstruación, y se ignoran las fechas sin
  * etiqueta, como las de una columna de resultados anteriores.
+ *
+ * <p>Entre fechas distintas gana la que aparece en más páginas, porque la fecha del análisis está en la
+ * cabecera y una fecha del cuerpo suele ser la de una determinación en particular; a igualdad, la de
+ * etiqueta preferida y después la primera del documento. Si hay más de una fecha candidata distinta, o
+ * la elegida solo tiene una etiqueta genérica ("Fecha:"), hay que revisarla.
  */
 final class AnalysisDateFinder {
     /** Fecha elegida; {@code needsReview} indica que había varias candidatas o se eligió por descarte. */
     record FoundDate(LocalDate date, boolean needsReview) {}
 
     private enum Label { PREFERRED, GENERIC, OTHER }
+
+    /** Una fecha candidata: en qué páginas aparece y si alguna vez tuvo una etiqueta preferida. */
+    private static final class Candidate {
+        private final Set<Integer> pages = new HashSet<>();
+        private boolean preferred;
+    }
 
     /** Solo fechas con año: "02/3" (la FUM de algunos informes) o "1/2" no identifican un análisis. */
     private static final Pattern DATE = Pattern.compile("(?<!\\d)(\\d{1,2})/(\\d{1,2})/(\\d{4}|\\d{2})(?!\\d)");
@@ -36,8 +49,7 @@ final class AnalysisDateFinder {
 
     /** @return la fecha del análisis, o {@code null} si el documento no tiene una fecha reconocible. */
     static FoundDate find(List<Cell> cells, LocalDate today) {
-        Set<LocalDate> preferred = new LinkedHashSet<>();
-        Set<LocalDate> generic = new LinkedHashSet<>();
+        Map<LocalDate, Candidate> candidates = new LinkedHashMap<>();
         for (List<Cell> line : lines(cells)) {
             for (int index = 0; index < line.size(); index++) {
                 String text = line.get(index).text();
@@ -47,17 +59,26 @@ final class AnalysisDateFinder {
                     if (date == null) continue;
                     String label = labelBefore(text.substring(0, matcher.start()));
                     if (label.isEmpty() && index > 0) label = labelBefore(line.get(index - 1).text());
-                    switch (labelOf(label)) {
-                        case PREFERRED -> preferred.add(date);
-                        case GENERIC -> generic.add(date);
-                        case OTHER -> { }
-                    }
+                    Label kind = labelOf(label);
+                    if (kind == Label.OTHER) continue;
+                    Candidate candidate = candidates.computeIfAbsent(date, ignored -> new Candidate());
+                    candidate.pages.add(line.get(index).page());
+                    candidate.preferred |= kind == Label.PREFERRED;
                 }
             }
         }
-        if (!preferred.isEmpty()) return new FoundDate(preferred.iterator().next(), preferred.size() > 1);
-        if (!generic.isEmpty()) return new FoundDate(generic.iterator().next(), true);
-        return null;
+        // El orden del mapa es el del documento, así que a igualdad gana la primera.
+        Map.Entry<LocalDate, Candidate> chosen = null;
+        for (Map.Entry<LocalDate, Candidate> entry : candidates.entrySet()) {
+            if (chosen == null || ranksAbove(entry.getValue(), chosen.getValue())) chosen = entry;
+        }
+        if (chosen == null) return null;
+        return new FoundDate(chosen.getKey(), candidates.size() > 1 || !chosen.getValue().preferred);
+    }
+
+    private static boolean ranksAbove(Candidate candidate, Candidate current) {
+        if (candidate.pages.size() != current.pages.size()) return candidate.pages.size() > current.pages.size();
+        return candidate.preferred && !current.preferred;
     }
 
     private static Label labelOf(String label) {

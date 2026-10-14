@@ -39,7 +39,9 @@ class FragmentClassifierTest {
             // Texto: denominaciones, títulos, notas y valores cualitativos.
             "GLUCEMIA|TEXT", "Hemoglobina (2)|TEXT", "RDW % (4)|TEXT", "Glóbulos rojos:|TEXT",
             "Índice de Castelli (Col.Total/Col.HDL)|TEXT", "Relación A/G|TEXT", "Negativo|TEXT", "No reactivo|TEXT",
-            "Se observan elementos normales.|TEXT", "Según ADA 2016|TEXT", "Fecha: 15/03/26 08:30|TEXT",
+            "Se observan elementos normales.|TEXT",
+            // Una unidad no tiene ":" ni comparadores.
+            ": < a 129 mg/dl|TEXT", "Según ADA 2016|TEXT", "Fecha: 15/03/26 08:30|TEXT",
             "IFGe no es aplicable para pacientes menores de 18 años, embarazadas|TEXT"})
     void classifiesByShape(String text, Kind kind) {
         assertEquals(kind, FragmentClassifier.kindOf(text));
@@ -75,6 +77,16 @@ class FragmentClassifierTest {
         assertEquals(Kind.UNIT, cells.get(1).kind());
         assertEquals(unit, cells.get(1).text());
         assertTrue(cells.get(0).right() <= cells.get(1).x(), "el valor queda a la izquierda de la unidad");
+    }
+
+    // El espacio chico entre columnas puede pegar la unidad del valor al rango siguiente.
+    @Test
+    void splitsAUnitGluedToTheStartOfARange() {
+        List<Cell> cells = FragmentClassifier.classify(new Fragment(1, "% 0 a 2 %", 242, 299, 200, 8, false));
+
+        assertEquals(List.of(Kind.UNIT, Kind.RANGE), cells.stream().map(Cell::kind).toList());
+        assertEquals(List.of("%", "0 a 2 %"), cells.stream().map(Cell::text).toList());
+        assertTrue(cells.get(0).right() <= cells.get(1).x(), "la unidad queda a la izquierda del rango");
     }
 
     @Test
