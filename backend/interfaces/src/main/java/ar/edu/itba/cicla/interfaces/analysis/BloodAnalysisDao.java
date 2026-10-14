@@ -19,6 +19,7 @@ public interface BloodAnalysisDao {
                                           LocalDate analysisDate, List<NewAnalysisResult> results);
     Optional<BloodAnalysis> confirmPending(long patientId, long analysisId,
                                            LocalDate analysisDate, List<NewAnalysisResult> results);
+    List<BloodAnalysis> findPendingByPatientId(long patientId);
     List<BloodAnalysis> findConfirmedByPatientId(long patientId);
     Optional<BloodAnalysis> findById(long patientId, long analysisId);
     Optional<BloodAnalysis> findByIdempotencyKey(long patientId, UUID idempotencyKey);

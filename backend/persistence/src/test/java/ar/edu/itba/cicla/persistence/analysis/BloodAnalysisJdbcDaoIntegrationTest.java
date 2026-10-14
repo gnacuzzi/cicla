@@ -346,6 +346,23 @@ class BloodAnalysisJdbcDaoIntegrationTest {
         assertTrue(confirmed.stream().allMatch(analysis -> analysis.results().size() == 1));
     }
 
+    @Test
+    void listsOnlyPatientsPendingAnalysesFromMostRecentlyUpdated() {
+        long otherPatient = insertPatient();
+        var first = dao.createPending(1L, analysis("primero.pdf", LocalDate.of(2026, 10, 1)));
+        var confirmed = dao.createPending(1L, analysis("confirmado.pdf", LocalDate.of(2026, 10, 2)));
+        var last = dao.createPending(1L, analysis("ultimo.pdf", LocalDate.of(2026, 10, 3)));
+        dao.createPending(otherPatient, analysis("otra-paciente.pdf", LocalDate.of(2026, 10, 4)));
+        confirm(confirmed.id());
+
+        var pending = dao.findPendingByPatientId(1L);
+
+        assertEquals(List.of(last.id(), first.id()),
+                pending.stream().map(analysis -> analysis.id()).toList());
+        assertTrue(pending.stream().allMatch(analysis -> analysis.patientId() == 1L));
+        assertTrue(pending.stream().allMatch(analysis -> analysis.status().name().equals("PENDING_REVIEW")));
+    }
+
     private NewBloodAnalysis analysis(String fileName, LocalDate date) {
         return new NewBloodAnalysis(UUID.randomUUID(),
                 new NewAnalysisDocument(fileName, "application/pdf", "%PDF".getBytes(StandardCharsets.UTF_8)),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../theme/cicla_theme.dart';
+import 'blood_analysis_review_screen.dart';
 import 'file_size_label.dart';
 import 'idempotency_key.dart';
 import 'selected_pdf.dart';
@@ -119,6 +120,19 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
     }
   }
 
+  void _review() {
+    final analysis = _uploaded;
+    if (analysis == null) return;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => BloodAnalysisReviewScreen(
+          apiClient: widget.apiClient,
+          analysis: analysis,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_uploading,
@@ -228,6 +242,12 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
     ),
     const SizedBox(height: 20),
     FilledButton(
+      key: const Key('review-uploaded-analysis'),
+      onPressed: _review,
+      child: const Text('Revisar resultados'),
+    ),
+    const SizedBox(height: 12),
+    OutlinedButton(
       onPressed: () => Navigator.of(context).pop(true),
       child: const Text('Volver a estudios'),
     ),
