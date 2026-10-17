@@ -2,6 +2,7 @@ package ar.edu.itba.cicla.persistence.analysis;
 
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
+import ar.edu.itba.cicla.model.analysis.ClassificationReason;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
@@ -95,6 +96,41 @@ class BloodAnalysisJdbcDaoIntegrationTest {
         assertNull(created.analysisDate());
         assertNull(created.results().getFirst().unit());
         assertNull(created.results().getFirst().referenceRange());
+    }
+
+    @Test
+    void storesAmbiguousReferenceRangeAsUnclassifiedWithItsReason() {
+        var request = new NewBloodAnalysis(UUID.randomUUID(),
+                new NewAnalysisDocument("hormonas.pdf", "application/pdf",
+                        "%PDF".getBytes(StandardCharsets.UTF_8)),
+                LocalDate.of(2026, 10, 10), ExtractionStatus.COMPLETED,
+                List.of(new NewAnalysisResult(0, "Estradiol", "78", AnalysisValueType.NUMERIC, "pg/mL",
+                        new ReferenceRange(null, null,
+                                "Fase folicular: 20-140; fase lutea: 35-250 pg/mL"),
+                        ResultClassification.UNCLASSIFIED,
+                        ClassificationReason.AMBIGUOUS_REFERENCE_RANGE)));
+
+        var created = dao.createPending(1L, request);
+
+        assertEquals(ResultClassification.UNCLASSIFIED, created.results().getFirst().classification());
+        assertEquals(ClassificationReason.AMBIGUOUS_REFERENCE_RANGE,
+                created.results().getFirst().classificationReason());
+        assertEquals("AMBIGUOUS_REFERENCE_RANGE", jdbc.queryForObject("""
+                SELECT classification_reason
+                FROM blood_analysis_results
+                WHERE id = ?
+                """, String.class, created.results().getFirst().id()));
+    }
+
+    @Test
+    void databaseRejectsAClassificationWithAnInconsistentReason() {
+        var created = dao.createPending(1L, analysis("clasificacion.pdf", LocalDate.of(2026, 10, 10)));
+
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("""
+                UPDATE blood_analysis_results
+                SET classification = 'WITHIN_RANGE', classification_reason = 'AMBIGUOUS_REFERENCE_RANGE'
+                WHERE analysis_id = ?
+                """, created.id()));
     }
 
     // La restricción de la tabla tiene que admitir todos los tipos del contrato, incluido NUMERIC_BOUND.
