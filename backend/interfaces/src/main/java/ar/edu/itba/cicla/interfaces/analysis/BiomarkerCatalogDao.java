@@ -1,6 +1,7 @@
 package ar.edu.itba.cicla.interfaces.analysis;
 
 import ar.edu.itba.cicla.model.analysis.BiomarkerDefinition;
+import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
 import java.util.List;
 import java.util.Optional;
 
@@ -24,6 +25,18 @@ public interface BiomarkerCatalogDao {
      * ambigüedad que debe resolver la capa de servicio.
      */
     List<BiomarkerDefinition> findActiveByNormalizedAlias(String normalizedAlias);
+
+    /**
+     * Reemplaza de forma atómica la decisión de asociación de un resultado y sus candidatos.
+     * Devuelve {@code false} si el resultado no existe o no pertenece a la paciente.
+     */
+    boolean updateResultAssociation(long patientId, long resultId, BiomarkerAssociation association);
+
+    /**
+     * Recupera la decisión persistida para un resultado de la paciente. Devuelve vacío si el
+     * resultado no existe o pertenece a otra paciente.
+     */
+    Optional<BiomarkerAssociation> findResultAssociation(long patientId, long resultId);
 
     /**
      * Asocia un resultado con un biomarcador del catálogo o elimina la asociación al recibir

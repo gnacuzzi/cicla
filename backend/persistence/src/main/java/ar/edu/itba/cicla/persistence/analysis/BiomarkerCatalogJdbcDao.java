@@ -1,6 +1,9 @@
 package ar.edu.itba.cicla.persistence.analysis;
 
 import ar.edu.itba.cicla.interfaces.analysis.BiomarkerCatalogDao;
+import ar.edu.itba.cicla.model.analysis.AssociationReason;
+import ar.edu.itba.cicla.model.analysis.AssociationStatus;
+import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
 import ar.edu.itba.cicla.model.analysis.BiomarkerDefinition;
 import ar.edu.itba.cicla.model.analysis.BiomarkerUnit;
 import java.sql.ResultSet;
@@ -9,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class BiomarkerCatalogJdbcDao implements BiomarkerCatalogDao {
@@ -48,24 +52,68 @@ public class BiomarkerCatalogJdbcDao implements BiomarkerCatalogDao {
     }
 
     @Override
-    public boolean updateResultBiomarker(long patientId, long resultId, String biomarkerCode) {
-        return jdbc.update("""
+    @Transactional
+    public boolean updateResultAssociation(long patientId, long resultId,
+                                           BiomarkerAssociation association) {
+        int updated = jdbc.update("""
                 UPDATE blood_analysis_results r
-                SET biomarker_code = ?, updated_at = CURRENT_TIMESTAMP
+                SET biomarker_code = ?, association_status = ?, association_reason = ?,
+                    updated_at = CURRENT_TIMESTAMP
                 FROM blood_analyses a
                 WHERE r.analysis_id = a.id AND r.id = ? AND a.patient_id = ?
-                """, biomarkerCode, resultId, patientId) == 1;
+                """, association.biomarkerCode(), association.status().name(), association.reason().name(),
+                resultId, patientId);
+        if (updated == 0) return false;
+
+        jdbc.update("DELETE FROM blood_analysis_result_biomarker_candidates WHERE result_id = ?", resultId);
+        if (!association.candidateCodes().isEmpty()) {
+            jdbc.batchUpdate("""
+                    INSERT INTO blood_analysis_result_biomarker_candidates (result_id, biomarker_code)
+                    VALUES (?, ?)
+                    """, association.candidateCodes(), association.candidateCodes().size(),
+                    (statement, code) -> {
+                        statement.setLong(1, resultId);
+                        statement.setString(2, code);
+                    });
+        }
+        return true;
+    }
+
+    @Override
+    public Optional<BiomarkerAssociation> findResultAssociation(long patientId, long resultId) {
+        return jdbc.query("""
+                SELECT r.association_status, r.association_reason, r.biomarker_code
+                FROM blood_analysis_results r
+                JOIN blood_analyses a ON a.id = r.analysis_id
+                WHERE r.id = ? AND a.patient_id = ?
+                """, (rs, row) -> new BiomarkerAssociation(
+                AssociationStatus.valueOf(rs.getString("association_status")),
+                AssociationReason.valueOf(rs.getString("association_reason")),
+                rs.getString("biomarker_code"), findCandidateCodes(resultId)), resultId, patientId)
+                .stream().findFirst();
+    }
+
+    @Override
+    @Transactional
+    public boolean updateResultBiomarker(long patientId, long resultId, String biomarkerCode) {
+        BiomarkerAssociation association = biomarkerCode == null
+                ? BiomarkerAssociation.unmatched(AssociationReason.NO_CATALOG_MATCH)
+                : BiomarkerAssociation.matched(AssociationReason.NORMALIZED_ALIAS_AND_UNIT, biomarkerCode);
+        return updateResultAssociation(patientId, resultId, association);
     }
 
     @Override
     public Optional<String> findResultBiomarkerCode(long patientId, long resultId) {
+        return findResultAssociation(patientId, resultId).map(BiomarkerAssociation::biomarkerCode);
+    }
+
+    private List<String> findCandidateCodes(long resultId) {
         return jdbc.query("""
-                SELECT r.biomarker_code
-                FROM blood_analysis_results r
-                JOIN blood_analyses a ON a.id = r.analysis_id
-                WHERE r.id = ? AND a.patient_id = ? AND r.biomarker_code IS NOT NULL
-                """, (rs, row) -> rs.getString("biomarker_code"), resultId, patientId)
-                .stream().findFirst();
+                SELECT biomarker_code
+                FROM blood_analysis_result_biomarker_candidates
+                WHERE result_id = ?
+                ORDER BY biomarker_code
+                """, (rs, row) -> rs.getString("biomarker_code"), resultId);
     }
 
     private BiomarkerDefinition mapBiomarker(ResultSet rs, int row) throws SQLException {

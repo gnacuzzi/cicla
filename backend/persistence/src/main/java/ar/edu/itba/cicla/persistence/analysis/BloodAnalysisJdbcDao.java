@@ -6,6 +6,9 @@ import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
+import ar.edu.itba.cicla.model.analysis.AssociationReason;
+import ar.edu.itba.cicla.model.analysis.AssociationStatus;
+import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
@@ -239,7 +242,7 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
         return jdbc.query("""
                 SELECT id, analysis_id, position, original_name, value_text, value_type, unit,
                        reference_minimum, reference_maximum, reference_original_text, classification,
-                       biomarker_code
+                       biomarker_code, association_status, association_reason
                 FROM blood_analysis_results
                 WHERE analysis_id = ?
                 ORDER BY position, id
@@ -274,7 +277,18 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                 rs.getString("original_name"), rs.getString("value_text"),
                 AnalysisValueType.valueOf(rs.getString("value_type")), rs.getString("unit"), range,
                 ResultClassification.valueOf(rs.getString("classification")),
-                rs.getString("biomarker_code"));
+                new BiomarkerAssociation(AssociationStatus.valueOf(rs.getString("association_status")),
+                        AssociationReason.valueOf(rs.getString("association_reason")),
+                        rs.getString("biomarker_code"), findCandidateBiomarkerCodes(rs.getLong("id"))));
+    }
+
+    private List<String> findCandidateBiomarkerCodes(long resultId) {
+        return jdbc.query("""
+                SELECT biomarker_code
+                FROM blood_analysis_result_biomarker_candidates
+                WHERE result_id = ?
+                ORDER BY biomarker_code
+                """, (rs, row) -> rs.getString("biomarker_code"), resultId);
     }
 
     private AnalysisDocumentMetadata mapDocument(ResultSet rs, String prefix) throws SQLException {

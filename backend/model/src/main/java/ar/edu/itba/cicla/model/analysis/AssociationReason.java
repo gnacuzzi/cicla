@@ -1,0 +1,12 @@
+package ar.edu.itba.cicla.model.analysis;
+
+public enum AssociationReason {
+    EXACT_ALIAS_AND_UNIT,
+    NORMALIZED_ALIAS_AND_UNIT,
+    ALIAS_WITHOUT_UNIT,
+    MULTIPLE_CATALOG_MATCHES,
+    INSUFFICIENT_SPECIFICITY,
+    INCOMPATIBLE_UNIT,
+    INCOMPATIBLE_CONTEXT,
+    NO_CATALOG_MATCH
+}
