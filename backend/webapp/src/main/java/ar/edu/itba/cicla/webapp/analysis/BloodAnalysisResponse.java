@@ -35,11 +35,13 @@ public record BloodAnalysisResponse(long id, String status, String extractionSta
 
     public record ResultResponse(long id, String originalName, String value, String valueType, String unit,
                                  ReferenceRangeResponse referenceRange, String classification,
+                                 String classificationReason,
                                  AssociationResponse association) {
         static ResultResponse from(AnalysisResult result) {
             return new ResultResponse(result.id(), result.originalName(), result.value(),
                     result.valueType().name(), result.unit(), ReferenceRangeResponse.from(result.referenceRange()),
-                    result.classification().name(), AssociationResponse.from(result.association()));
+                    result.classification().name(), result.classificationReason().name(),
+                    AssociationResponse.from(result.association()));
         }
     }
 

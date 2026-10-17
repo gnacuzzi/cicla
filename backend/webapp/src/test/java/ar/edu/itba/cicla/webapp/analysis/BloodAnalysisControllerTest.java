@@ -15,6 +15,7 @@ import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.AssociationReason;
 import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
+import ar.edu.itba.cicla.model.analysis.ClassificationReason;
 import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
 import ar.edu.itba.cicla.model.analysis.exception.DocumentRejectionReason;
@@ -229,6 +230,26 @@ class BloodAnalysisControllerTest {
                 .andExpect(jsonPath("$.results[2].association.candidateCodes").isEmpty());
     }
 
+    @Test
+    void explainsWhenAResultHasAnAmbiguousReferenceRange() throws Exception {
+        BloodAnalysis base = confirmedReviewedAnalysis();
+        AnalysisResult ambiguous = new AnalysisResult(501L, base.id(), 0, "Estradiol", "78",
+                AnalysisValueType.NUMERIC, "pg/mL",
+                new ReferenceRange(null, null, "Fase folicular: 20-140; fase lutea: 35-250 pg/mL"),
+                ResultClassification.UNCLASSIFIED, ClassificationReason.AMBIGUOUS_REFERENCE_RANGE,
+                BiomarkerAssociation.unmatched(AssociationReason.NO_CATALOG_MATCH));
+        BloodAnalysis analysis = new BloodAnalysis(base.id(), base.patientId(), base.document(), base.status(),
+                base.extractionStatus(), base.analysisDate(), List.of(ambiguous), List.of(), base.createdAt(),
+                base.updatedAt(), base.confirmedAt());
+        when(service.findById(1L, 37L)).thenReturn(Optional.of(analysis));
+
+        mvc.perform(get("/api/analyses/37"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].classification").value("UNCLASSIFIED"))
+                .andExpect(jsonPath("$.results[0].classificationReason")
+                        .value("AMBIGUOUS_REFERENCE_RANGE"));
+    }
+
     // Las advertencias se guardan por posición del resultado y la respuesta las expone con su identificador.
     @Test
     void reportsExtractionIssuesWithTheResultTheyPointTo() throws Exception {
@@ -334,7 +355,8 @@ class BloodAnalysisControllerTest {
                 .andExpect(jsonPath("$.analysisDate").value("2026-10-11"))
                 .andExpect(jsonPath("$.results.length()").value(2))
                 .andExpect(jsonPath("$.results[0].originalName").value("Glucosa en sangre"))
-                .andExpect(jsonPath("$.results[0].classification").value("WITHIN_RANGE"));
+                .andExpect(jsonPath("$.results[0].classification").value("WITHIN_RANGE"))
+                .andExpect(jsonPath("$.results[0].classificationReason").value("VALUE_WITHIN_RANGE"));
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<PendingAnalysisResultUpdate>> results = ArgumentCaptor.forClass(List.class);
