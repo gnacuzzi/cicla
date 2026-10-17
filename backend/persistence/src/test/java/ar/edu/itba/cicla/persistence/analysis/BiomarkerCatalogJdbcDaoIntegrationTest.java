@@ -89,6 +89,7 @@ class BiomarkerCatalogJdbcDaoIntegrationTest {
                 catalog.findResultBiomarkerCode(1L, resultId).orElseThrow());
 
         var stored = analyses.findById(1L, analysis.id()).orElseThrow().results().getFirst();
+        assertEquals("GLUCOSE_SERUM_PLASMA", stored.biomarkerCode());
         assertEquals("Glucemia", stored.originalName());
         assertEquals("92,5", stored.value());
         assertEquals("mg/dl", stored.unit());
@@ -96,6 +97,8 @@ class BiomarkerCatalogJdbcDaoIntegrationTest {
 
         assertTrue(catalog.updateResultBiomarker(1L, resultId, null));
         assertTrue(catalog.findResultBiomarkerCode(1L, resultId).isEmpty());
+        assertNull(analyses.findById(1L, analysis.id()).orElseThrow()
+                .results().getFirst().biomarkerCode());
     }
 
     @Test

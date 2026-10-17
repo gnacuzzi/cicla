@@ -524,7 +524,8 @@ class BloodAnalysisServiceTest {
         Optional<BloodAnalysis> response = service(dao, NO_EXTRACTION, catalog)
                 .confirm(7L, 11L, date, results);
 
-        assertEquals(Optional.of(confirmed), response);
+        assertEquals("GLUCOSE_SERUM_PLASMA",
+                response.orElseThrow().results().getFirst().biomarkerCode());
         verify(catalog).updateResultBiomarker(7L, 31L, "GLUCOSE_SERUM_PLASMA");
     }
 

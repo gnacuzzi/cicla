@@ -172,33 +172,41 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         if (current.isEmpty()) return Optional.empty();
         if (current.orElseThrow().status() == AnalysisStatus.CONFIRMED) {
             BloodAnalysis confirmed = idempotentConfirmation(current.orElseThrow(), analysisDate, finalResults);
-            associateBiomarkers(patientId, confirmed);
-            return Optional.of(confirmed);
+            return Optional.of(associateBiomarkers(patientId, confirmed));
         }
 
         Optional<BloodAnalysis> confirmed = dao.confirmPending(
                 patientId, analysisId, analysisDate, finalResults);
         if (confirmed.isPresent()) {
-            associateBiomarkers(patientId, confirmed.orElseThrow());
-            return confirmed;
+            return Optional.of(associateBiomarkers(patientId, confirmed.orElseThrow()));
         }
 
         // Otra solicitud pudo confirmar el análisis entre la lectura y la actualización.
         BloodAnalysis concurrent = dao.findById(patientId, analysisId)
                 .orElseThrow(() -> new IllegalStateException("Analysis is no longer available"));
         BloodAnalysis concurrentlyConfirmed = idempotentConfirmation(concurrent, analysisDate, finalResults);
-        associateBiomarkers(patientId, concurrentlyConfirmed);
-        return Optional.of(concurrentlyConfirmed);
+        return Optional.of(associateBiomarkers(patientId, concurrentlyConfirmed));
     }
 
-    private void associateBiomarkers(long patientId, BloodAnalysis analysis) {
-        for (AnalysisResult result : analysis.results()) {
-            biomarkerMatcher.match(result.originalName(), result.unit()).ifPresent(match -> {
-                boolean updated = biomarkerCatalog.updateResultBiomarker(
-                        patientId, result.id(), match.biomarker().code());
-                if (!updated) throw new IllegalStateException("Confirmed result is no longer available");
-            });
-        }
+    private BloodAnalysis associateBiomarkers(long patientId, BloodAnalysis analysis) {
+        List<AnalysisResult> results = analysis.results().stream()
+                .map(result -> associateBiomarker(patientId, result))
+                .toList();
+        return new BloodAnalysis(analysis.id(), analysis.patientId(), analysis.document(), analysis.status(),
+                analysis.extractionStatus(), analysis.analysisDate(), results, analysis.extractionIssues(),
+                analysis.createdAt(), analysis.updatedAt(), analysis.confirmedAt());
+    }
+
+    private AnalysisResult associateBiomarker(long patientId, AnalysisResult result) {
+        Optional<BiomarkerMatch> match = biomarkerMatcher.match(result.originalName(), result.unit());
+        if (match.isEmpty()) return result;
+
+        String biomarkerCode = match.orElseThrow().biomarker().code();
+        boolean updated = biomarkerCatalog.updateResultBiomarker(patientId, result.id(), biomarkerCode);
+        if (!updated) throw new IllegalStateException("Confirmed result is no longer available");
+        return new AnalysisResult(result.id(), result.analysisId(), result.position(), result.originalName(),
+                result.value(), result.valueType(), result.unit(), result.referenceRange(),
+                result.classification(), biomarkerCode);
     }
 
     @Override

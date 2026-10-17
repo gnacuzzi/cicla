@@ -238,7 +238,8 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     private List<AnalysisResult> findResults(long analysisId) {
         return jdbc.query("""
                 SELECT id, analysis_id, position, original_name, value_text, value_type, unit,
-                       reference_minimum, reference_maximum, reference_original_text, classification
+                       reference_minimum, reference_maximum, reference_original_text, classification,
+                       biomarker_code
                 FROM blood_analysis_results
                 WHERE analysis_id = ?
                 ORDER BY position, id
@@ -272,7 +273,8 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
         return new AnalysisResult(rs.getLong("id"), rs.getLong("analysis_id"), rs.getInt("position"),
                 rs.getString("original_name"), rs.getString("value_text"),
                 AnalysisValueType.valueOf(rs.getString("value_type")), rs.getString("unit"), range,
-                ResultClassification.valueOf(rs.getString("classification")));
+                ResultClassification.valueOf(rs.getString("classification")),
+                rs.getString("biomarker_code"));
     }
 
     private AnalysisDocumentMetadata mapDocument(ResultSet rs, String prefix) throws SQLException {
