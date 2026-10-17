@@ -198,15 +198,12 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     }
 
     private AnalysisResult associateBiomarker(long patientId, AnalysisResult result) {
-        Optional<BiomarkerMatch> match = biomarkerMatcher.match(result.originalName(), result.unit());
-        if (match.isEmpty()) return result;
-
-        String biomarkerCode = match.orElseThrow().biomarker().code();
-        boolean updated = biomarkerCatalog.updateResultBiomarker(patientId, result.id(), biomarkerCode);
+        var association = biomarkerMatcher.match(result.originalName(), result.unit());
+        boolean updated = biomarkerCatalog.updateResultAssociation(patientId, result.id(), association);
         if (!updated) throw new IllegalStateException("Confirmed result is no longer available");
         return new AnalysisResult(result.id(), result.analysisId(), result.position(), result.originalName(),
                 result.value(), result.valueType(), result.unit(), result.referenceRange(),
-                result.classification(), biomarkerCode);
+                result.classification(), association);
     }
 
     @Override

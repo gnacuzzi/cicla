@@ -52,6 +52,26 @@ public class BiomarkerCatalogJdbcDao implements BiomarkerCatalogDao {
     }
 
     @Override
+    public Optional<BiomarkerAssociation> findAmbiguousAssociationByNormalizedAlias(String normalizedAlias) {
+        return jdbc.query("""
+                SELECT reason
+                FROM biomarker_ambiguous_aliases
+                WHERE normalized_alias = ?
+                """, (rs, row) -> BiomarkerAssociation.ambiguous(
+                AssociationReason.valueOf(rs.getString("reason")),
+                findActiveAmbiguityCandidates(normalizedAlias)), normalizedAlias).stream().findFirst();
+    }
+
+    @Override
+    public List<String> findIncompatibleContextMarkers() {
+        return jdbc.query("""
+                SELECT normalized_marker
+                FROM biomarker_incompatible_context_markers
+                ORDER BY length(normalized_marker) DESC, normalized_marker
+                """, (rs, row) -> rs.getString("normalized_marker"));
+    }
+
+    @Override
     @Transactional
     public boolean updateResultAssociation(long patientId, long resultId,
                                            BiomarkerAssociation association) {
@@ -114,6 +134,16 @@ public class BiomarkerCatalogJdbcDao implements BiomarkerCatalogDao {
                 WHERE result_id = ?
                 ORDER BY biomarker_code
                 """, (rs, row) -> rs.getString("biomarker_code"), resultId);
+    }
+
+    private List<String> findActiveAmbiguityCandidates(String normalizedAlias) {
+        return jdbc.query("""
+                SELECT c.biomarker_code
+                FROM biomarker_ambiguous_alias_candidates c
+                JOIN biomarkers b ON b.code = c.biomarker_code
+                WHERE c.normalized_alias = ? AND b.active
+                ORDER BY c.biomarker_code
+                """, (rs, row) -> rs.getString("biomarker_code"), normalizedAlias);
     }
 
     private BiomarkerDefinition mapBiomarker(ResultSet rs, int row) throws SQLException {

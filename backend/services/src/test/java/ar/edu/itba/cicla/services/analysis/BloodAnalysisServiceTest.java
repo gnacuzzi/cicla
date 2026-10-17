@@ -8,7 +8,9 @@ import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
+import ar.edu.itba.cicla.model.analysis.AssociationReason;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
+import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
 import ar.edu.itba.cicla.model.analysis.BiomarkerDefinition;
 import ar.edu.itba.cicla.model.analysis.BiomarkerUnit;
 import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
@@ -519,14 +521,45 @@ class BloodAnalysisServiceTest {
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending));
         when(dao.confirmPending(7L, 11L, date, results)).thenReturn(Optional.of(confirmed));
         when(catalog.findActiveByNormalizedAlias("GLUCEMIA")).thenReturn(List.of(glucose));
-        when(catalog.updateResultBiomarker(7L, 31L, "GLUCOSE_SERUM_PLASMA")).thenReturn(true);
+        BiomarkerAssociation expected = BiomarkerAssociation.matched(
+                AssociationReason.EXACT_ALIAS_AND_UNIT, "GLUCOSE_SERUM_PLASMA");
+        when(catalog.updateResultAssociation(7L, 31L, expected)).thenReturn(true);
 
         Optional<BloodAnalysis> response = service(dao, NO_EXTRACTION, catalog)
                 .confirm(7L, 11L, date, results);
 
-        assertEquals("GLUCOSE_SERUM_PLASMA",
-                response.orElseThrow().results().getFirst().biomarkerCode());
-        verify(catalog).updateResultBiomarker(7L, 31L, "GLUCOSE_SERUM_PLASMA");
+        assertEquals(expected, response.orElseThrow().results().getFirst().association());
+        verify(catalog).updateResultAssociation(7L, 31L, expected);
+    }
+
+    @Test
+    void confirmingPersistsAmbiguityWithoutChoosingABiomarker() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BiomarkerCatalogDao catalog = mock(BiomarkerCatalogDao.class);
+        BloodAnalysis pending = persistedAnalysis(validRequest());
+        LocalDate date = LocalDate.of(2026, 10, 12);
+        List<NewAnalysisResult> results = List.of(result(0, "Glucemia"));
+        BloodAnalysis confirmed = confirmedAnalysis(pending, date, results);
+        BiomarkerDefinition glucose = new BiomarkerDefinition(
+                "GLUCOSE_SERUM_PLASMA", "Glucosa", "http://loinc.org", "2345-7", "2.83",
+                "Glucose [Mass/volume] in Serum or Plasma", "MCnc", "Ser/Plas", "Qn", null, true,
+                List.of("Glucemia"), List.of(new BiomarkerUnit("mg/dL", "mg/dL", "mg/dL")));
+        BiomarkerDefinition alternative = new BiomarkerDefinition(
+                "OTHER_GLUCOSE", "Otra glucosa", "http://loinc.org", "9999-9", "2.83",
+                "Other glucose term", "MCnc", "Ser/Plas", "Qn", null, true,
+                List.of("Glucemia"), List.of(new BiomarkerUnit("mg/dL", "mg/dL", "mg/dL")));
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending));
+        when(dao.confirmPending(7L, 11L, date, results)).thenReturn(Optional.of(confirmed));
+        when(catalog.findActiveByNormalizedAlias("GLUCEMIA")).thenReturn(List.of(alternative, glucose));
+        BiomarkerAssociation expected = BiomarkerAssociation.ambiguous(
+                AssociationReason.MULTIPLE_CATALOG_MATCHES,
+                List.of("GLUCOSE_SERUM_PLASMA", "OTHER_GLUCOSE"));
+
+        Optional<BloodAnalysis> response = service(dao, NO_EXTRACTION, catalog)
+                .confirm(7L, 11L, date, results);
+
+        assertEquals(expected, response.orElseThrow().results().getFirst().association());
+        verify(catalog).updateResultAssociation(7L, 31L, expected);
     }
 
     @Test
@@ -623,6 +656,7 @@ class BloodAnalysisServiceTest {
 
     private static BloodAnalysisServiceImpl service(BloodAnalysisDao dao, LabReportExtractor extractor,
                                                      BiomarkerCatalogDao catalog) {
+        when(catalog.updateResultAssociation(anyLong(), anyLong(), any())).thenReturn(true);
         return new BloodAnalysisServiceImpl(dao, extractor, new BiomarkerMatcher(catalog), catalog);
     }
 

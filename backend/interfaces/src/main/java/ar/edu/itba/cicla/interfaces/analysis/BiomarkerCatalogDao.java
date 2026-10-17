@@ -27,6 +27,18 @@ public interface BiomarkerCatalogDao {
     List<BiomarkerDefinition> findActiveByNormalizedAlias(String normalizedAlias);
 
     /**
+     * Recupera una regla de ambigüedad configurada para un alias que deliberadamente no debe
+     * producir una asociación automática, aunque apunte a uno o más candidatos conocidos.
+     */
+    Optional<BiomarkerAssociation> findAmbiguousAssociationByNormalizedAlias(String normalizedAlias);
+
+    /**
+     * Devuelve expresiones normalizadas que declaran un contexto incompatible con este catálogo
+     * de análisis de sangre, ordenadas desde la más específica hasta la más corta.
+     */
+    List<String> findIncompatibleContextMarkers();
+
+    /**
      * Reemplaza de forma atómica la decisión de asociación de un resultado y sus candidatos.
      * Devuelve {@code false} si el resultado no existe o no pertenece a la paciente.
      */

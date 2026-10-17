@@ -1,12 +1,13 @@
 package ar.edu.itba.cicla.services.analysis;
 
 import ar.edu.itba.cicla.interfaces.analysis.BiomarkerCatalogDao;
+import ar.edu.itba.cicla.model.analysis.AssociationReason;
+import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
 import ar.edu.itba.cicla.model.analysis.BiomarkerDefinition;
 import ar.edu.itba.cicla.model.analysis.BiomarkerUnit;
 import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
@@ -23,19 +24,33 @@ public class BiomarkerMatcher {
         this.catalog = catalog;
     }
 
-    /**
-     * Devuelve una equivalencia solo cuando nombre y unidad identifican un único biomarcador.
-     * Una respuesta vacía no distingue todavía entre ausencia, incompatibilidad o ambigüedad;
-     * esos estados forman parte de SCRUM-51.
-     */
-    Optional<BiomarkerMatch> match(String originalName, String originalUnit) {
-        if (!hasText(originalName)) return Optional.empty();
+    BiomarkerAssociation match(String originalName, String originalUnit) {
+        if (!hasText(originalName)) {
+            return BiomarkerAssociation.unmatched(AssociationReason.NO_CATALOG_MATCH);
+        }
 
-        List<BiomarkerMatch> matches = catalog.findActiveByNormalizedAlias(normalizeName(originalName)).stream()
-                .map(candidate -> matchUnit(candidate, originalUnit))
-                .flatMap(Optional::stream)
+        String normalizedName = normalizeName(originalName);
+        List<BiomarkerDefinition> candidates = catalog.findActiveByNormalizedAlias(normalizedName);
+        if (candidates.isEmpty()) return unmatchedName(normalizedName);
+
+        List<BiomarkerDefinition> compatible = candidates.stream()
+                .filter(candidate -> hasCompatibleUnit(candidate, originalUnit))
                 .toList();
-        return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
+        if (compatible.isEmpty()) {
+            return BiomarkerAssociation.unmatched(AssociationReason.INCOMPATIBLE_UNIT);
+        }
+        if (compatible.size() > 1) {
+            return BiomarkerAssociation.ambiguous(AssociationReason.MULTIPLE_CATALOG_MATCHES,
+                    compatible.stream().map(BiomarkerDefinition::code).sorted().toList());
+        }
+
+        BiomarkerDefinition matched = compatible.getFirst();
+        AssociationReason reason = matched.units().isEmpty()
+                ? AssociationReason.ALIAS_WITHOUT_UNIT
+                : exactAliasAndUnit(matched, originalName, originalUnit)
+                        ? AssociationReason.EXACT_ALIAS_AND_UNIT
+                        : AssociationReason.NORMALIZED_ALIAS_AND_UNIT;
+        return BiomarkerAssociation.matched(reason, matched.code());
     }
 
     static String normalizeName(String originalName) {
@@ -48,24 +63,51 @@ public class BiomarkerMatcher {
         return NON_ALPHANUMERIC.matcher(withoutDiacritics).replaceAll(" ").strip();
     }
 
-    private static Optional<BiomarkerMatch> matchUnit(BiomarkerDefinition biomarker, String originalUnit) {
-        if (biomarker.units().isEmpty()) {
-            return hasText(originalUnit) ? Optional.empty()
-                    : Optional.of(new BiomarkerMatch(biomarker, null, null));
+    private BiomarkerAssociation unmatchedName(String normalizedName) {
+        var configuredAmbiguity = catalog.findAmbiguousAssociationByNormalizedAlias(normalizedName);
+        if (configuredAmbiguity.isPresent()) return configuredAmbiguity.orElseThrow();
+
+        for (String marker : catalog.findIncompatibleContextMarkers()) {
+            String withoutContext = removePhrase(normalizedName, marker);
+            if (withoutContext != null && hasText(withoutContext)
+                    && !catalog.findActiveByNormalizedAlias(withoutContext).isEmpty()) {
+                return BiomarkerAssociation.unmatched(AssociationReason.INCOMPATIBLE_CONTEXT);
+            }
         }
-        if (!hasText(originalUnit)) return Optional.empty();
+        return BiomarkerAssociation.unmatched(AssociationReason.NO_CATALOG_MATCH);
+    }
+
+    private static String removePhrase(String normalizedName, String normalizedPhrase) {
+        if (!hasText(normalizedPhrase)) return null;
+        String paddedName = " " + normalizedName + " ";
+        String paddedPhrase = " " + normalizedPhrase.strip() + " ";
+        if (!paddedName.contains(paddedPhrase)) return null;
+        return WHITESPACE.matcher(paddedName.replace(paddedPhrase, " ")).replaceAll(" ").strip();
+    }
+
+    private static boolean hasCompatibleUnit(BiomarkerDefinition biomarker, String originalUnit) {
+        if (biomarker.units().isEmpty()) {
+            return !hasText(originalUnit);
+        }
+        if (!hasText(originalUnit)) return false;
 
         String unitLookupKey = normalizeUnitForLookup(originalUnit);
         List<BiomarkerUnit> units = biomarker.units().stream()
                 .filter(unit -> normalizeUnitForLookup(unit.alias()).equals(unitLookupKey))
                 .toList();
-        if (units.isEmpty()) return Optional.empty();
+        if (units.isEmpty()) return false;
         BiomarkerUnit unit = units.getFirst();
-        boolean sameCanonicalUnit = units.stream().allMatch(candidate ->
+        return units.stream().allMatch(candidate ->
                 candidate.normalizedUnit().equals(unit.normalizedUnit())
                         && candidate.unitKey().equals(unit.unitKey()));
-        if (!sameCanonicalUnit) return Optional.empty();
-        return Optional.of(new BiomarkerMatch(biomarker, unit.normalizedUnit(), unit.unitKey()));
+    }
+
+    private static boolean exactAliasAndUnit(BiomarkerDefinition biomarker, String originalName,
+                                             String originalUnit) {
+        String name = originalName.strip();
+        String unit = originalUnit.strip();
+        return biomarker.aliases().stream().anyMatch(name::equals)
+                && biomarker.units().stream().anyMatch(candidate -> candidate.alias().equals(unit));
     }
 
     private static String normalizeUnitForLookup(String unit) {

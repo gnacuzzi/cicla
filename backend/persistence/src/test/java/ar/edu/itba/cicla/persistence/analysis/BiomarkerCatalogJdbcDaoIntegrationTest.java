@@ -83,6 +83,30 @@ class BiomarkerCatalogJdbcDaoIntegrationTest {
     }
 
     @Test
+    void loadsGenericAmbiguityRulesAndAdditionalSafeAliases() {
+        BiomarkerAssociation expected = BiomarkerAssociation.ambiguous(
+                AssociationReason.INSUFFICIENT_SPECIFICITY, List.of("FREE_T4_SERUM_PLASMA"));
+
+        assertEquals(expected,
+                catalog.findAmbiguousAssociationByNormalizedAlias("T4").orElseThrow());
+        assertEquals(expected,
+                catalog.findAmbiguousAssociationByNormalizedAlias("TIROXINA").orElseThrow());
+        assertTrue(catalog.findAmbiguousAssociationByNormalizedAlias("T4 LIBRE").isEmpty());
+        assertEquals(List.of("TOTAL_CHOLESTEROL_SERUM_PLASMA"),
+                catalog.findActiveByNormalizedAlias("COLESTEROL").stream()
+                        .map(biomarker -> biomarker.code()).toList());
+        assertEquals(List.of("HDL_CHOLESTEROL_SERUM_PLASMA"),
+                catalog.findActiveByNormalizedAlias("HDL").stream()
+                        .map(biomarker -> biomarker.code()).toList());
+        assertEquals(List.of("LDL_CHOLESTEROL_SERUM_PLASMA"),
+                catalog.findActiveByNormalizedAlias("LDL").stream()
+                        .map(biomarker -> biomarker.code()).toList());
+        assertEquals(List.of("EN ORINA", "URINARIA", "URINARIO", "ORINA"),
+                catalog.findIncompatibleContextMarkers());
+        assertTrue(catalog.findAllActive().stream().allMatch(biomarker -> !biomarker.aliases().isEmpty()));
+    }
+
+    @Test
     void assignsAndClearsABiomarkerWithoutReplacingOriginalResultData() {
         var analysis = analyses.createPending(1L, analysis());
         long resultId = analysis.results().getFirst().id();
