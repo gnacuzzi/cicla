@@ -114,14 +114,24 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     }
 
     private BloodAnalysis insert(long patientId, NewBloodAnalysis analysis) {
+        NewBloodAnalysis classified = classify(analysis);
         try {
-            return dao.createPending(patientId, analysis);
+            return dao.createPending(patientId, classified);
         } catch (DuplicateIdempotencyKeyException exception) {
             // Otra solicitud con la misma clave se creó entre la búsqueda y la inserción.
             BloodAnalysis concurrent = dao.findByIdempotencyKey(patientId, analysis.idempotencyKey())
                     .orElseThrow(() -> exception);
             return retried(concurrent, analysis.document().sha256());
         }
+    }
+
+    private static NewBloodAnalysis classify(NewBloodAnalysis analysis) {
+        return new NewBloodAnalysis(analysis.idempotencyKey(), analysis.document(), analysis.analysisDate(),
+                analysis.extractionStatus(), classify(analysis.results()), analysis.extractionIssues());
+    }
+
+    private static List<NewAnalysisResult> classify(List<NewAnalysisResult> results) {
+        return results.stream().map(ResultClassifier::classify).toList();
     }
 
     @Override
@@ -146,6 +156,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         validateResultIds(pending.results(), results);
         List<NewAnalysisResult> correctedResults = results.stream()
                 .map(BloodAnalysisServiceImpl::toResult)
+                .map(ResultClassifier::classify)
                 .toList();
         validateDraftResults(results, correctedResults);
         List<ExtractionIssue> remainingIssues = remainingIssues(pending, analysisDate, results);
@@ -166,7 +177,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         requirePositive(patientId, "patientId");
         requirePositive(analysisId, "analysisId");
         validateConfirmation(analysisDate, results);
-        List<NewAnalysisResult> finalResults = List.copyOf(results);
+        List<NewAnalysisResult> finalResults = classify(results);
 
         Optional<BloodAnalysis> current = dao.findById(patientId, analysisId);
         if (current.isEmpty()) return Optional.empty();
@@ -203,7 +214,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         if (!updated) throw new IllegalStateException("Confirmed result is no longer available");
         return new AnalysisResult(result.id(), result.analysisId(), result.position(), result.originalName(),
                 result.value(), result.valueType(), result.unit(), result.referenceRange(),
-                result.classification(), association);
+                result.classification(), result.classificationReason(), association);
     }
 
     @Override
@@ -332,7 +343,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
             valueType = inferValueType(update.value());
         }
         return new NewAnalysisResult(update.position(), update.originalName(), update.value(), valueType,
-                update.unit(), update.referenceRange(), update.classification());
+                update.unit(), update.referenceRange(), update.classification(), update.classificationReason());
     }
 
     private static AnalysisValueType inferValueType(String value) {
@@ -421,7 +432,8 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
                     || actual.valueType() != expected.valueType()
                     || !Objects.equals(actual.unit(), expected.unit())
                     || !Objects.equals(actual.referenceRange(), expected.referenceRange())
-                    || actual.classification() != expected.classification()) {
+                    || actual.classification() != expected.classification()
+                    || actual.classificationReason() != expected.classificationReason()) {
                 return false;
             }
         }

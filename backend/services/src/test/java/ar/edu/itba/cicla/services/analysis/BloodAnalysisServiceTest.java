@@ -13,6 +13,7 @@ import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
 import ar.edu.itba.cicla.model.analysis.BiomarkerDefinition;
 import ar.edu.itba.cicla.model.analysis.BiomarkerUnit;
+import ar.edu.itba.cicla.model.analysis.ClassificationReason;
 import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
@@ -140,6 +141,26 @@ class BloodAnalysisServiceTest {
 
         assertSame(created, result);
         verify(dao).createPending(7L, request);
+    }
+
+    @Test
+    void recalculatesClassificationInsteadOfTrustingTheClient() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        NewAnalysisResult clientResult = new NewAnalysisResult(0, "Glucosa", "92",
+                AnalysisValueType.NUMERIC, "mg/dL", new ReferenceRange("70", "100", "70-100"),
+                ResultClassification.ABOVE_RANGE);
+        NewBloodAnalysis request = new NewBloodAnalysis(UUID.randomUUID(),
+                new NewAnalysisDocument("analysis.pdf", "application/pdf", TestPdfs.onePage()),
+                LocalDate.of(2026, 10, 10), ExtractionStatus.COMPLETED, List.of(clientResult));
+        when(dao.createPending(eq(7L), any())).thenReturn(persistedAnalysis(request));
+
+        service(dao, NO_EXTRACTION).createPending(7L, request);
+
+        verify(dao).createPending(eq(7L), argThat(classified -> {
+            NewAnalysisResult result = classified.results().getFirst();
+            return result.classification() == ResultClassification.WITHIN_RANGE
+                    && result.classificationReason() == ClassificationReason.VALUE_WITHIN_RANGE;
+        }));
     }
 
     @Test
@@ -395,11 +416,11 @@ class BloodAnalysisServiceTest {
                 update(null, 2, "Anticuerpos", "<5", null, null, null));
         List<NewAnalysisResult> saved = List.of(
                 new NewAnalysisResult(0, "Uremia", "29", AnalysisValueType.NUMERIC, null, null,
-                        ResultClassification.UNCLASSIFIED),
+                        ResultClassification.UNCLASSIFIED, ClassificationReason.MISSING_REFERENCE_RANGE),
                 new NewAnalysisResult(1, "Glucosa", "92", AnalysisValueType.NUMERIC, "mg/dL", glucoseRange,
-                        ResultClassification.UNCLASSIFIED),
+                        ResultClassification.WITHIN_RANGE, ClassificationReason.VALUE_WITHIN_RANGE),
                 new NewAnalysisResult(2, "Anticuerpos", "<5", AnalysisValueType.NUMERIC_BOUND, null, null,
-                        ResultClassification.UNCLASSIFIED));
+                        ResultClassification.UNCLASSIFIED, ClassificationReason.BOUNDED_VALUE));
         List<ExtractionIssue> remaining = List.of(
                 ExtractionIssue.forResult(0, ExtractionIssueCode.UNIT_NOT_EXTRACTED));
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
@@ -669,7 +690,8 @@ class BloodAnalysisServiceTest {
 
     private static NewAnalysisResult result(int position, String name) {
         return new NewAnalysisResult(position, name, "92", AnalysisValueType.NUMERIC,
-                "mg/dL", null, ResultClassification.UNCLASSIFIED);
+                "mg/dL", null, ResultClassification.UNCLASSIFIED,
+                ClassificationReason.MISSING_REFERENCE_RANGE);
     }
 
     private static PendingAnalysisResultUpdate update(Long id, int position, String name, String value,
@@ -700,7 +722,8 @@ class BloodAnalysisServiceTest {
         List<AnalysisResult> results = requestedResults.stream()
                 .map(result -> new AnalysisResult(result.position() + 31L, pending.id(), result.position(),
                         result.originalName(), result.value(), result.valueType(), result.unit(),
-                        result.referenceRange(), result.classification()))
+                        result.referenceRange(), result.classification(), result.classificationReason(),
+                        BiomarkerAssociation.unmatched(AssociationReason.NO_CATALOG_MATCH)))
                 .toList();
         return new BloodAnalysis(pending.id(), pending.patientId(), pending.document(), AnalysisStatus.CONFIRMED,
                 pending.extractionStatus(), analysisDate, results, List.of(), pending.createdAt(), pending.updatedAt(),
