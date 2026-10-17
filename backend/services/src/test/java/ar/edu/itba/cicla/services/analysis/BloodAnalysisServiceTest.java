@@ -554,6 +554,43 @@ class BloodAnalysisServiceTest {
     }
 
     @Test
+    void confirmingPreservesOriginalResultDataWhenAssociatingABiomarker() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BiomarkerCatalogDao catalog = mock(BiomarkerCatalogDao.class);
+        BloodAnalysis pending = persistedAnalysis(validRequest());
+        LocalDate date = LocalDate.of(2026, 10, 12);
+        ReferenceRange originalRange = new ReferenceRange("70,0", "100,0", "70,0 - 100,0 mg/dl");
+        NewAnalysisResult original = new NewAnalysisResult(
+                0, "  Glucemia (1):  ", "92,5", AnalysisValueType.NUMERIC, "mg/dl", originalRange,
+                ResultClassification.WITHIN_RANGE, ClassificationReason.VALUE_WITHIN_RANGE);
+        List<NewAnalysisResult> results = List.of(original);
+        BloodAnalysis confirmed = confirmedAnalysis(pending, date, results);
+        BiomarkerDefinition glucose = new BiomarkerDefinition(
+                "GLUCOSE_SERUM_PLASMA", "Glucosa", "http://loinc.org", "2345-7", "2.83",
+                "Glucose [Mass/volume] in Serum or Plasma", "MCnc", "Ser/Plas", "Qn", null, true,
+                List.of("Glucemia"), List.of(new BiomarkerUnit("mg/dl", "mg/dL", "mg/dL")));
+        BiomarkerAssociation expected = BiomarkerAssociation.matched(
+                AssociationReason.NORMALIZED_ALIAS_AND_UNIT, "GLUCOSE_SERUM_PLASMA");
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending));
+        when(dao.confirmPending(7L, 11L, date, results)).thenReturn(Optional.of(confirmed));
+        when(catalog.findActiveByNormalizedAlias("GLUCEMIA")).thenReturn(List.of(glucose));
+        when(catalog.updateResultAssociation(7L, 31L, expected)).thenReturn(true);
+
+        AnalysisResult associated = service(dao, NO_EXTRACTION, catalog)
+                .confirm(7L, 11L, date, results)
+                .orElseThrow()
+                .results()
+                .getFirst();
+
+        assertEquals("  Glucemia (1):  ", associated.originalName());
+        assertEquals("92,5", associated.value());
+        assertEquals("mg/dl", associated.unit());
+        assertEquals(originalRange, associated.referenceRange());
+        assertEquals(expected, associated.association());
+        verify(catalog).updateResultAssociation(7L, 31L, expected);
+    }
+
+    @Test
     void confirmingPersistsAmbiguityWithoutChoosingABiomarker() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
         BiomarkerCatalogDao catalog = mock(BiomarkerCatalogDao.class);
