@@ -9,6 +9,7 @@ import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.AssociationReason;
 import ar.edu.itba.cicla.model.analysis.AssociationStatus;
 import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
+import ar.edu.itba.cicla.model.analysis.BiomarkerMeasurement;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ClassificationReason;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
@@ -132,6 +133,34 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
         return jdbc.query(sql, this::mapAnalysis, patientId).stream()
                 .map(this::withResults)
                 .toList();
+    }
+
+    @Override
+    public List<BiomarkerMeasurement> findMeasurementsByBiomarkerCode(long patientId, String biomarkerCode) {
+        return jdbc.query("""
+                SELECT r.id, r.analysis_id, r.position, r.original_name, r.value_text, r.value_type, r.unit,
+                       r.reference_minimum, r.reference_maximum, r.reference_original_text, r.classification,
+                       r.classification_reason, r.biomarker_code, r.association_status, r.association_reason,
+                       a.analysis_date,
+                       d.id AS document_id,
+                       d.original_file_name AS document_original_file_name,
+                       d.content_type AS document_content_type,
+                       d.size_bytes AS document_size_bytes,
+                       d.sha256 AS document_sha256,
+                       d.created_at AS document_created_at
+                FROM blood_analysis_results r
+                JOIN blood_analyses a ON a.id = r.analysis_id
+                JOIN analysis_documents d ON d.id = a.document_id
+                WHERE a.patient_id = ?
+                  AND a.status = 'CONFIRMED'
+                  AND r.association_status = 'MATCHED'
+                  AND r.biomarker_code = ?
+                ORDER BY a.analysis_date ASC NULLS LAST, a.id ASC, r.id ASC
+                """, (rs, row) -> {
+            Date analysisDate = rs.getDate("analysis_date");
+            return new BiomarkerMeasurement(analysisDate == null ? null : analysisDate.toLocalDate(),
+                    mapResult(rs, row), mapDocument(rs, "document_"));
+        }, patientId, biomarkerCode);
     }
 
     @Override

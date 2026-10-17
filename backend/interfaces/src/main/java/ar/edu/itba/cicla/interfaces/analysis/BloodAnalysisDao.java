@@ -1,6 +1,7 @@
 package ar.edu.itba.cicla.interfaces.analysis;
 
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
+import ar.edu.itba.cicla.model.analysis.BiomarkerMeasurement;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
@@ -23,6 +24,14 @@ public interface BloodAnalysisDao {
                                            LocalDate analysisDate, List<NewAnalysisResult> results);
     List<BloodAnalysis> findPendingByPatientId(long patientId);
     List<BloodAnalysis> findConfirmedByPatientId(long patientId);
+
+    /**
+     * Devuelve las mediciones confirmadas asociadas inequívocamente al biomarcador para la paciente.
+     * El orden es cronológico ascendente y estable: fecha, análisis y resultado; las fechas ausentes
+     * se ubican al final.
+     */
+    List<BiomarkerMeasurement> findMeasurementsByBiomarkerCode(long patientId, String biomarkerCode);
+
     Optional<BloodAnalysis> findById(long patientId, long analysisId);
     Optional<BloodAnalysis> findByIdempotencyKey(long patientId, UUID idempotencyKey);
     Optional<AnalysisDocument> findDocumentByAnalysisId(long patientId, long analysisId);

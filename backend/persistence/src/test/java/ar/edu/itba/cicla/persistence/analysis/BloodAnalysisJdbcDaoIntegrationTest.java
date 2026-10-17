@@ -383,6 +383,40 @@ class BloodAnalysisJdbcDaoIntegrationTest {
     }
 
     @Test
+    void findsOnlyPatientsConfirmedBiomarkerMeasurementsInStableChronologicalOrder() {
+        long otherPatient = insertPatient();
+        var older = dao.createPending(1L, analysis("septiembre.pdf", LocalDate.of(2026, 9, 1)));
+        var sameDateFirst = dao.createPending(1L, analysis("octubre-1.pdf", LocalDate.of(2026, 10, 1)));
+        var sameDateSecond = dao.createPending(1L, analysis("octubre-2.pdf", LocalDate.of(2026, 10, 1)));
+        var withoutDate = dao.createPending(1L, analysis("sin-fecha.pdf", null));
+        var pending = dao.createPending(1L, analysis("pendiente.pdf", LocalDate.of(2026, 8, 1)));
+        var anotherBiomarker = dao.createPending(1L, analysis("tsh.pdf", LocalDate.of(2026, 7, 1)));
+        var otherPatients = dao.createPending(
+                otherPatient, analysis("otra-paciente.pdf", LocalDate.of(2026, 6, 1)));
+
+        confirm(older.id(), sameDateFirst.id(), sameDateSecond.id(), withoutDate.id(),
+                anotherBiomarker.id(), otherPatients.id());
+        associateFirstResult("GLUCOSE_SERUM_PLASMA", older.id(), sameDateFirst.id(), sameDateSecond.id(),
+                withoutDate.id(), pending.id(), otherPatients.id());
+        associateFirstResult("TSH_SERUM_PLASMA", anotherBiomarker.id());
+
+        var measurements = dao.findMeasurementsByBiomarkerCode(1L, "GLUCOSE_SERUM_PLASMA");
+
+        assertEquals(List.of(older.results().getFirst().id(), sameDateFirst.results().getFirst().id(),
+                        sameDateSecond.results().getFirst().id(), withoutDate.results().getFirst().id()),
+                measurements.stream().map(measurement -> measurement.result().id()).toList());
+        assertEquals(List.of(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 10, 1),
+                        LocalDate.of(2026, 10, 1)),
+                measurements.stream().limit(3).map(measurement -> measurement.analysisDate()).toList());
+        assertNull(measurements.getLast().analysisDate());
+        assertEquals("Glucosa", measurements.getFirst().result().originalName());
+        assertEquals("septiembre.pdf", measurements.getFirst().document().fileName());
+        assertTrue(measurements.stream().allMatch(measurement ->
+                measurement.result().association().biomarkerCode().equals("GLUCOSE_SERUM_PLASMA")));
+        assertTrue(dao.findMeasurementsByBiomarkerCode(1L, "ESTRADIOL_SERUM_PLASMA").isEmpty());
+    }
+
+    @Test
     void listsOnlyPatientsPendingAnalysesFromMostRecentlyUpdated() {
         long otherPatient = insertPatient();
         var first = dao.createPending(1L, analysis("primero.pdf", LocalDate.of(2026, 10, 1)));
@@ -415,6 +449,17 @@ class BloodAnalysisJdbcDaoIntegrationTest {
                     SET status = 'CONFIRMED', confirmed_at = CURRENT_TIMESTAMP
                     WHERE id = ?
                     """, analysisId);
+        }
+    }
+
+    private void associateFirstResult(String biomarkerCode, long... analysisIds) {
+        for (long analysisId : analysisIds) {
+            jdbc.update("""
+                    UPDATE blood_analysis_results
+                    SET biomarker_code = ?, association_status = 'MATCHED',
+                        association_reason = 'NORMALIZED_ALIAS_AND_UNIT'
+                    WHERE analysis_id = ? AND position = 0
+                    """, biomarkerCode, analysisId);
         }
     }
 
