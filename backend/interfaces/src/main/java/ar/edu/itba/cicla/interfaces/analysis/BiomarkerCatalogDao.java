@@ -1,0 +1,40 @@
+package ar.edu.itba.cicla.interfaces.analysis;
+
+import ar.edu.itba.cicla.model.analysis.BiomarkerDefinition;
+import java.util.List;
+import java.util.Optional;
+
+public interface BiomarkerCatalogDao {
+    /**
+     * Devuelve las definiciones habilitadas para realizar asociaciones automáticas, ordenadas de
+     * forma estable por nombre visible y código.
+     */
+    List<BiomarkerDefinition> findAllActive();
+
+    /**
+     * Busca una definición por su código interno de Cicla. También permite recuperar una
+     * definición inactiva para poder interpretar asociaciones históricas.
+     */
+    Optional<BiomarkerDefinition> findByCode(String code);
+
+    /**
+     * Devuelve los biomarcadores activos que tienen exactamente el alias normalizado recibido.
+     * El llamador debe normalizar el nombre original antes de invocar este método. Una lista vacía
+     * significa que el catálogo no contiene candidatos; más de uno representa una posible
+     * ambigüedad que debe resolver la capa de servicio.
+     */
+    List<BiomarkerDefinition> findActiveByNormalizedAlias(String normalizedAlias);
+
+    /**
+     * Asocia un resultado con un biomarcador del catálogo o elimina la asociación al recibir
+     * {@code null}. Devuelve {@code false} si el resultado no existe o no pertenece a la paciente.
+     * Un código no nulo debe corresponder a una definición existente.
+     */
+    boolean updateResultBiomarker(long patientId, long resultId, String biomarkerCode);
+
+    /**
+     * Recupera el código asignado a un resultado de la paciente. Devuelve vacío si no hay una
+     * asociación o si el resultado no existe o pertenece a otra paciente.
+     */
+    Optional<String> findResultBiomarkerCode(long patientId, long resultId);
+}
