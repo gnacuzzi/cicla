@@ -194,6 +194,33 @@ class BloodAnalysisControllerTest {
     }
 
     @Test
+    void returnsOriginalResultDataWithoutNormalizingIt() throws Exception {
+        BloodAnalysis base = confirmedReviewedAnalysis();
+        ReferenceRange originalRange = new ReferenceRange("70,0", "100,0", "70,0 - 100,0 mg/dl");
+        AnalysisResult original = new AnalysisResult(501L, base.id(), 0, "  Glucemia (1):  ", "92,5",
+                AnalysisValueType.NUMERIC, "mg/dl", originalRange, ResultClassification.WITHIN_RANGE,
+                ClassificationReason.VALUE_WITHIN_RANGE,
+                BiomarkerAssociation.matched(AssociationReason.NORMALIZED_ALIAS_AND_UNIT,
+                        "GLUCOSE_SERUM_PLASMA"));
+        BloodAnalysis analysis = new BloodAnalysis(base.id(), base.patientId(), base.document(), base.status(),
+                base.extractionStatus(), base.analysisDate(), List.of(original), List.of(), base.createdAt(),
+                base.updatedAt(), base.confirmedAt());
+        when(service.findById(1L, 37L)).thenReturn(Optional.of(analysis));
+
+        mvc.perform(get("/api/analyses/37"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].originalName").value("  Glucemia (1):  "))
+                .andExpect(jsonPath("$.results[0].value").value("92,5"))
+                .andExpect(jsonPath("$.results[0].unit").value("mg/dl"))
+                .andExpect(jsonPath("$.results[0].referenceRange.minimum").value("70,0"))
+                .andExpect(jsonPath("$.results[0].referenceRange.maximum").value("100,0"))
+                .andExpect(jsonPath("$.results[0].referenceRange.originalText")
+                        .value("70,0 - 100,0 mg/dl"));
+
+        verify(service).findById(1L, 37L);
+    }
+
+    @Test
     void exposesMatchedAmbiguousAndUnmatchedBiomarkerAssociations() throws Exception {
         BloodAnalysis base = confirmedReviewedAnalysis();
         List<AnalysisResult> results = List.of(
