@@ -4,7 +4,6 @@ import ar.edu.itba.cicla.interfaces.analysis.BiomarkerCatalogDao;
 import ar.edu.itba.cicla.model.analysis.AssociationReason;
 import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
 import ar.edu.itba.cicla.model.analysis.BiomarkerDefinition;
-import ar.edu.itba.cicla.model.analysis.BiomarkerUnit;
 import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
@@ -89,17 +88,7 @@ public class BiomarkerMatcher {
         if (biomarker.units().isEmpty()) {
             return !hasText(originalUnit);
         }
-        if (!hasText(originalUnit)) return false;
-
-        String unitLookupKey = normalizeUnitForLookup(originalUnit);
-        List<BiomarkerUnit> units = biomarker.units().stream()
-                .filter(unit -> normalizeUnitForLookup(unit.alias()).equals(unitLookupKey))
-                .toList();
-        if (units.isEmpty()) return false;
-        BiomarkerUnit unit = units.getFirst();
-        return units.stream().allMatch(candidate ->
-                candidate.normalizedUnit().equals(unit.normalizedUnit())
-                        && candidate.unitKey().equals(unit.unitKey()));
+        return BiomarkerUnitResolver.resolve(biomarker, originalUnit).isPresent();
     }
 
     private static boolean exactAliasAndUnit(BiomarkerDefinition biomarker, String originalName,
@@ -108,10 +97,6 @@ public class BiomarkerMatcher {
         String unit = originalUnit.strip();
         return biomarker.aliases().stream().anyMatch(name::equals)
                 && biomarker.units().stream().anyMatch(candidate -> candidate.alias().equals(unit));
-    }
-
-    private static String normalizeUnitForLookup(String unit) {
-        return WHITESPACE.matcher(Normalizer.normalize(unit, Normalizer.Form.NFKC).strip()).replaceAll("");
     }
 
     private static boolean hasText(String value) {
