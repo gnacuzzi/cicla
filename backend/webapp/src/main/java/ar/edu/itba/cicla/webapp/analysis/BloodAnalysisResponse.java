@@ -2,6 +2,7 @@ package ar.edu.itba.cicla.webapp.analysis;
 
 import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
+import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
@@ -33,11 +34,20 @@ public record BloodAnalysisResponse(long id, String status, String extractionSta
     }
 
     public record ResultResponse(long id, String originalName, String value, String valueType, String unit,
-                                 ReferenceRangeResponse referenceRange, String classification) {
+                                 ReferenceRangeResponse referenceRange, String classification,
+                                 AssociationResponse association) {
         static ResultResponse from(AnalysisResult result) {
             return new ResultResponse(result.id(), result.originalName(), result.value(),
                     result.valueType().name(), result.unit(), ReferenceRangeResponse.from(result.referenceRange()),
-                    result.classification().name());
+                    result.classification().name(), AssociationResponse.from(result.association()));
+        }
+    }
+
+    public record AssociationResponse(String status, String reason, String biomarkerCode,
+                                      List<String> candidateCodes) {
+        static AssociationResponse from(BiomarkerAssociation association) {
+            return new AssociationResponse(association.status().name(), association.reason().name(),
+                    association.biomarkerCode(), association.candidateCodes());
         }
     }
 

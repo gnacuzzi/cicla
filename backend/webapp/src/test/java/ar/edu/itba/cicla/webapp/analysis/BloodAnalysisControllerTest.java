@@ -13,6 +13,8 @@ import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
+import ar.edu.itba.cicla.model.analysis.AssociationReason;
+import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
 import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
 import ar.edu.itba.cicla.model.analysis.exception.DocumentRejectionReason;
@@ -188,6 +190,43 @@ class BloodAnalysisControllerTest {
                 .andExpect(jsonPath("$.results[0].value").value("92"));
 
         verify(service).findById(1L, 37L);
+    }
+
+    @Test
+    void exposesMatchedAmbiguousAndUnmatchedBiomarkerAssociations() throws Exception {
+        BloodAnalysis base = confirmedReviewedAnalysis();
+        List<AnalysisResult> results = List.of(
+                resultWithAssociation(501L, base.id(), 0, "Glucemia", "92", "mg/dL",
+                        BiomarkerAssociation.matched(AssociationReason.EXACT_ALIAS_AND_UNIT,
+                                "GLUCOSE_SERUM_PLASMA")),
+                resultWithAssociation(502L, base.id(), 1, "T4", "1.2", "ng/dL",
+                        BiomarkerAssociation.ambiguous(AssociationReason.INSUFFICIENT_SPECIFICITY,
+                                List.of("FREE_T4_SERUM_PLASMA"))),
+                resultWithAssociation(503L, base.id(), 2, "Marcador desconocido", "5", "mg/dL",
+                        BiomarkerAssociation.unmatched(AssociationReason.NO_CATALOG_MATCH)));
+        BloodAnalysis analysis = new BloodAnalysis(base.id(), base.patientId(), base.document(), base.status(),
+                base.extractionStatus(), base.analysisDate(), results, base.extractionIssues(), base.createdAt(),
+                base.updatedAt(), base.confirmedAt());
+        when(service.findById(1L, 37L)).thenReturn(Optional.of(analysis));
+
+        mvc.perform(get("/api/analyses/37"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].association.status").value("MATCHED"))
+                .andExpect(jsonPath("$.results[0].association.reason").value("EXACT_ALIAS_AND_UNIT"))
+                .andExpect(jsonPath("$.results[0].association.biomarkerCode")
+                        .value("GLUCOSE_SERUM_PLASMA"))
+                .andExpect(jsonPath("$.results[0].association.candidateCodes").isEmpty())
+                .andExpect(jsonPath("$.results[1].association.status").value("AMBIGUOUS"))
+                .andExpect(jsonPath("$.results[1].association.reason").value("INSUFFICIENT_SPECIFICITY"))
+                .andExpect(jsonPath("$.results[1].association.biomarkerCode")
+                        .value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.results[1].association.candidateCodes[0]")
+                        .value("FREE_T4_SERUM_PLASMA"))
+                .andExpect(jsonPath("$.results[2].association.status").value("UNMATCHED"))
+                .andExpect(jsonPath("$.results[2].association.reason").value("NO_CATALOG_MATCH"))
+                .andExpect(jsonPath("$.results[2].association.biomarkerCode")
+                        .value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.results[2].association.candidateCodes").isEmpty());
     }
 
     // Las advertencias se guardan por posición del resultado y la respuesta las expone con su identificador.
@@ -530,5 +569,12 @@ class BloodAnalysisControllerTest {
         return new BloodAnalysis(reviewed.id(), reviewed.patientId(), reviewed.document(), AnalysisStatus.CONFIRMED,
                 reviewed.extractionStatus(), reviewed.analysisDate(), reviewed.results(), List.of(),
                 reviewed.createdAt(), reviewed.updatedAt(), Instant.parse("2026-10-12T13:00:00Z"));
+    }
+
+    private static AnalysisResult resultWithAssociation(long id, long analysisId, int position,
+                                                        String originalName, String value, String unit,
+                                                        BiomarkerAssociation association) {
+        return new AnalysisResult(id, analysisId, position, originalName, value, AnalysisValueType.NUMERIC,
+                unit, null, ResultClassification.UNCLASSIFIED, association);
     }
 }
