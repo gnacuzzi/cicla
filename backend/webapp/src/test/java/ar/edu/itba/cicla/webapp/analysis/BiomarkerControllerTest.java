@@ -11,6 +11,7 @@ import ar.edu.itba.cicla.model.analysis.BiomarkerEvolution;
 import ar.edu.itba.cicla.model.analysis.BiomarkerMeasurement;
 import ar.edu.itba.cicla.model.analysis.BiomarkerUnit;
 import ar.edu.itba.cicla.model.analysis.ClassificationReason;
+import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
 import ar.edu.itba.cicla.model.auth.PatientAccount;
 import ar.edu.itba.cicla.model.auth.PatientIdentity;
@@ -81,6 +82,15 @@ class BiomarkerControllerTest {
                 .andExpect(jsonPath("$.measurements[0].analysisId").value(37))
                 .andExpect(jsonPath("$.measurements[0].analysisDate").value("2026-09-01"))
                 .andExpect(jsonPath("$.measurements[0].originalName").value("Glucemia"))
+                .andExpect(jsonPath("$.measurements[0].value").value("92"))
+                .andExpect(jsonPath("$.measurements[0].valueType").value("NUMERIC"))
+                .andExpect(jsonPath("$.measurements[0].unit").value("mg/dl"))
+                .andExpect(jsonPath("$.measurements[0].referenceRange.minimum").value("70"))
+                .andExpect(jsonPath("$.measurements[0].referenceRange.maximum").value("100"))
+                .andExpect(jsonPath("$.measurements[0].referenceRange.originalText")
+                        .value("70 - 100 mg/dL"))
+                .andExpect(jsonPath("$.measurements[0].document.id").value(137))
+                .andExpect(jsonPath("$.measurements[0].document.fileName").value("laboratorio.pdf"))
                 .andExpect(jsonPath("$.measurements[1].resultId").value(502))
                 .andExpect(jsonPath("$.measurements[1].analysisDate").value("2026-10-01"));
 
@@ -130,7 +140,8 @@ class BiomarkerControllerTest {
     private static BiomarkerMeasurement measurement(long resultId, long analysisId, LocalDate date,
                                                      String originalName) {
         AnalysisResult result = new AnalysisResult(resultId, analysisId, 0, originalName, "92",
-                AnalysisValueType.NUMERIC, "mg/dL", null, ResultClassification.WITHIN_RANGE,
+                AnalysisValueType.NUMERIC, "mg/dl", new ReferenceRange("70", "100", "70 - 100 mg/dL"),
+                ResultClassification.WITHIN_RANGE,
                 ClassificationReason.VALUE_WITHIN_RANGE, BiomarkerAssociation.matched(
                 AssociationReason.NORMALIZED_ALIAS_AND_UNIT, "GLUCOSE_SERUM_PLASMA"));
         AnalysisDocumentMetadata document = new AnalysisDocumentMetadata(analysisId + 100,

@@ -6,7 +6,6 @@ import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
-import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -50,13 +49,6 @@ public record BloodAnalysisResponse(long id, String status, String extractionSta
         static AssociationResponse from(BiomarkerAssociation association) {
             return new AssociationResponse(association.status().name(), association.reason().name(),
                     association.biomarkerCode(), association.candidateCodes());
-        }
-    }
-
-    public record ReferenceRangeResponse(String minimum, String maximum, String originalText) {
-        static ReferenceRangeResponse from(ReferenceRange range) {
-            return range == null ? null
-                    : new ReferenceRangeResponse(range.minimum(), range.maximum(), range.originalText());
         }
     }
 

@@ -24,10 +24,16 @@ public record BiomarkerEvolutionResponse(BiomarkerResponse biomarker, String ord
     public record TerminologyResponse(String system, String code, String display, String version) {}
 
     public record MeasurementResponse(long resultId, long analysisId, LocalDate analysisDate,
-                                      String originalName) {
+                                      String originalName, String value, String valueType, String unit,
+                                      ReferenceRangeResponse referenceRange, DocumentResponse document) {
         static MeasurementResponse from(BiomarkerMeasurement measurement) {
             return new MeasurementResponse(measurement.result().id(), measurement.result().analysisId(),
-                    measurement.analysisDate(), measurement.result().originalName());
+                    measurement.analysisDate(), measurement.result().originalName(),
+                    measurement.result().value(), measurement.result().valueType().name(),
+                    measurement.result().unit(), ReferenceRangeResponse.from(measurement.result().referenceRange()),
+                    new DocumentResponse(measurement.document().id(), measurement.document().fileName()));
         }
     }
+
+    public record DocumentResponse(long id, String fileName) {}
 }
