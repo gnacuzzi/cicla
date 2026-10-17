@@ -2,6 +2,7 @@ package ar.edu.itba.cicla.services.analysis;
 
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisDao;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisService;
+import ar.edu.itba.cicla.interfaces.analysis.BiomarkerCatalogDao;
 import ar.edu.itba.cicla.interfaces.analysis.LabReportExtractor;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
@@ -31,6 +32,7 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class BloodAnalysisServiceImpl implements BloodAnalysisService {
@@ -47,10 +49,15 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
 
     private final BloodAnalysisDao dao;
     private final LabReportExtractor extractor;
+    private final BiomarkerMatcher biomarkerMatcher;
+    private final BiomarkerCatalogDao biomarkerCatalog;
 
-    public BloodAnalysisServiceImpl(BloodAnalysisDao dao, LabReportExtractor extractor) {
+    public BloodAnalysisServiceImpl(BloodAnalysisDao dao, LabReportExtractor extractor,
+                                    BiomarkerMatcher biomarkerMatcher, BiomarkerCatalogDao biomarkerCatalog) {
         this.dao = dao;
         this.extractor = extractor;
+        this.biomarkerMatcher = biomarkerMatcher;
+        this.biomarkerCatalog = biomarkerCatalog;
     }
 
     // La clave se consulta antes de extraer para que un reintento no vuelva a procesar el PDF.
@@ -152,6 +159,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     }
 
     @Override
+    @Transactional
     public Optional<BloodAnalysis> confirm(long patientId, long analysisId,
                                            LocalDate analysisDate,
                                            List<NewAnalysisResult> results) {
@@ -163,17 +171,34 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         Optional<BloodAnalysis> current = dao.findById(patientId, analysisId);
         if (current.isEmpty()) return Optional.empty();
         if (current.orElseThrow().status() == AnalysisStatus.CONFIRMED) {
-            return Optional.of(idempotentConfirmation(current.orElseThrow(), analysisDate, finalResults));
+            BloodAnalysis confirmed = idempotentConfirmation(current.orElseThrow(), analysisDate, finalResults);
+            associateBiomarkers(patientId, confirmed);
+            return Optional.of(confirmed);
         }
 
         Optional<BloodAnalysis> confirmed = dao.confirmPending(
                 patientId, analysisId, analysisDate, finalResults);
-        if (confirmed.isPresent()) return confirmed;
+        if (confirmed.isPresent()) {
+            associateBiomarkers(patientId, confirmed.orElseThrow());
+            return confirmed;
+        }
 
         // Otra solicitud pudo confirmar el análisis entre la lectura y la actualización.
         BloodAnalysis concurrent = dao.findById(patientId, analysisId)
                 .orElseThrow(() -> new IllegalStateException("Analysis is no longer available"));
-        return Optional.of(idempotentConfirmation(concurrent, analysisDate, finalResults));
+        BloodAnalysis concurrentlyConfirmed = idempotentConfirmation(concurrent, analysisDate, finalResults);
+        associateBiomarkers(patientId, concurrentlyConfirmed);
+        return Optional.of(concurrentlyConfirmed);
+    }
+
+    private void associateBiomarkers(long patientId, BloodAnalysis analysis) {
+        for (AnalysisResult result : analysis.results()) {
+            biomarkerMatcher.match(result.originalName(), result.unit()).ifPresent(match -> {
+                boolean updated = biomarkerCatalog.updateResultBiomarker(
+                        patientId, result.id(), match.biomarker().code());
+                if (!updated) throw new IllegalStateException("Confirmed result is no longer available");
+            });
+        }
     }
 
     @Override

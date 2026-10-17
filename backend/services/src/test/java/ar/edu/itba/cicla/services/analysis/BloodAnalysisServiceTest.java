@@ -1,6 +1,7 @@
 package ar.edu.itba.cicla.services.analysis;
 
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisDao;
+import ar.edu.itba.cicla.interfaces.analysis.BiomarkerCatalogDao;
 import ar.edu.itba.cicla.interfaces.analysis.LabReportExtractor;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
@@ -8,6 +9,8 @@ import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
+import ar.edu.itba.cicla.model.analysis.BiomarkerDefinition;
+import ar.edu.itba.cicla.model.analysis.BiomarkerUnit;
 import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
@@ -59,7 +62,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysis created = persistedAnalysis(requestWith(key, TestPdfs.onePage()));
         when(dao.createPending(eq(7L), any())).thenReturn(created);
 
-        assertSame(created, new BloodAnalysisServiceImpl(dao, extractor).upload(7L, key, document));
+        assertSame(created, service(dao, extractor).upload(7L, key, document));
 
         verify(dao).createPending(eq(7L), argThat(request -> request.extractionStatus() == ExtractionStatus.PARTIAL
                 && request.results().equals(extracted) && request.extractionIssues().equals(issues)
@@ -75,7 +78,7 @@ class BloodAnalysisServiceTest {
         NewAnalysisDocument document = new NewAnalysisDocument("analysis.pdf", "application/pdf", TestPdfs.onePage());
         when(dao.createPending(eq(7L), any())).thenReturn(persistedAnalysis(validRequest()));
 
-        new BloodAnalysisServiceImpl(dao, broken).upload(7L, UUID.randomUUID(), document);
+        service(dao, broken).upload(7L, UUID.randomUUID(), document);
 
         verify(dao).createPending(eq(7L), argThat(request -> request.extractionStatus() == ExtractionStatus.FAILED
                 && request.results().isEmpty()));
@@ -89,7 +92,7 @@ class BloodAnalysisServiceTest {
         NewAnalysisDocument document = new NewAnalysisDocument("analysis.pdf", "application/pdf", TestPdfs.onePage());
         when(dao.createPending(eq(7L), any())).thenReturn(persistedAnalysis(validRequest()));
 
-        new BloodAnalysisServiceImpl(dao, inconsistent).upload(7L, UUID.randomUUID(), document);
+        service(dao, inconsistent).upload(7L, UUID.randomUUID(), document);
 
         verify(dao).createPending(eq(7L), argThat(request -> request.extractionStatus() == ExtractionStatus.FAILED
                 && request.results().isEmpty()));
@@ -103,7 +106,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysis original = persistedAnalysis(request);
         when(dao.findByIdempotencyKey(7L, request.idempotencyKey())).thenReturn(Optional.of(original));
 
-        BloodAnalysis result = new BloodAnalysisServiceImpl(dao, extractor)
+        BloodAnalysis result = service(dao, extractor)
                 .upload(7L, request.idempotencyKey(), request.document());
 
         assertSame(original, result);
@@ -119,7 +122,7 @@ class BloodAnalysisServiceTest {
                 "%PDF-1.7 dañado".getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
         assertThrows(InvalidAnalysisDocumentException.class,
-                () -> new BloodAnalysisServiceImpl(dao, extractor).upload(7L, UUID.randomUUID(), corrupt));
+                () -> service(dao, extractor).upload(7L, UUID.randomUUID(), corrupt));
 
         verifyNoInteractions(extractor, dao);
     }
@@ -131,7 +134,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysis created = persistedAnalysis(request);
         when(dao.createPending(7L, request)).thenReturn(created);
 
-        BloodAnalysis result = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION).createPending(7L, request);
+        BloodAnalysis result = service(dao, NO_EXTRACTION).createPending(7L, request);
 
         assertSame(created, result);
         verify(dao).createPending(7L, request);
@@ -144,7 +147,7 @@ class BloodAnalysisServiceTest {
         AnalysisDocument document = new AnalysisDocument(analysis.document(), new byte[]{1, 2, 3});
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(analysis));
         when(dao.findDocumentByAnalysisId(7L, 11L)).thenReturn(Optional.of(document));
-        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
+        BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
 
         assertEquals(Optional.of(analysis), service.findById(7L, 11L));
         assertEquals(Optional.of(document), service.findDocumentByAnalysisId(7L, 11L));
@@ -156,7 +159,7 @@ class BloodAnalysisServiceTest {
     @Test
     void invalidIdentifiersDoNotReachPersistence() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
-        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
+        BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
 
         assertThrows(IllegalArgumentException.class, () -> service.createPending(0, validRequest()));
         assertThrows(IllegalArgumentException.class, () -> service.listPending(0));
@@ -174,7 +177,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysis oldest = confirmedAnalysis(11L, LocalDate.of(2026, 9, 1));
         when(dao.findConfirmedByPatientId(7L)).thenReturn(List.of(newest, oldest));
 
-        List<BloodAnalysis> result = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION).listConfirmed(7L);
+        List<BloodAnalysis> result = service(dao, NO_EXTRACTION).listConfirmed(7L);
 
         assertEquals(List.of(newest, oldest), result);
         assertThrows(UnsupportedOperationException.class, () -> result.add(newest));
@@ -187,7 +190,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysis pending = persistedAnalysis(validRequest());
         when(dao.findPendingByPatientId(7L)).thenReturn(List.of(pending));
 
-        List<BloodAnalysis> result = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION).listPending(7L);
+        List<BloodAnalysis> result = service(dao, NO_EXTRACTION).listPending(7L);
 
         assertEquals(List.of(pending), result);
         assertThrows(UnsupportedOperationException.class, () -> result.add(pending));
@@ -197,7 +200,7 @@ class BloodAnalysisServiceTest {
     @Test
     void invalidDocumentDoesNotReachPersistence() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
-        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
+        BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
         NewBloodAnalysis request = new NewBloodAnalysis(UUID.randomUUID(),
                 new NewAnalysisDocument("analysis.txt", "text/plain", new byte[]{1}),
                 LocalDate.of(2026, 10, 10), ExtractionStatus.FAILED, List.of());
@@ -212,7 +215,7 @@ class BloodAnalysisServiceTest {
     @Test
     void duplicatedResultPositionsDoNotReachPersistence() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
-        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
+        BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
         NewAnalysisResult first = result(0, "Glucosa");
         NewAnalysisResult second = result(0, "Hemoglobina");
         NewBloodAnalysis request = new NewBloodAnalysis(UUID.randomUUID(),
@@ -231,7 +234,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysis original = persistedAnalysis(request);
         when(dao.findByIdempotencyKey(7L, request.idempotencyKey())).thenReturn(Optional.of(original));
 
-        BloodAnalysis result = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION).createPending(7L, request);
+        BloodAnalysis result = service(dao, NO_EXTRACTION).createPending(7L, request);
 
         assertSame(original, result);
         verify(dao, never()).createPending(anyLong(), any());
@@ -246,7 +249,7 @@ class BloodAnalysisServiceTest {
                 .thenReturn(Optional.of(persistedAnalysis(other)));
 
         assertThrows(IdempotencyKeyReusedException.class,
-                () -> new BloodAnalysisServiceImpl(dao, NO_EXTRACTION).createPending(7L, request));
+                () -> service(dao, NO_EXTRACTION).createPending(7L, request));
 
         verify(dao, never()).createPending(anyLong(), any());
     }
@@ -260,7 +263,7 @@ class BloodAnalysisServiceTest {
                 .thenReturn(Optional.empty(), Optional.of(concurrent));
         when(dao.createPending(7L, request)).thenThrow(new DuplicateIdempotencyKeyException());
 
-        BloodAnalysis result = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION).createPending(7L, request);
+        BloodAnalysis result = service(dao, NO_EXTRACTION).createPending(7L, request);
 
         assertSame(concurrent, result);
     }
@@ -273,7 +276,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysis created = persistedAnalysis(requestWith(key, TestPdfs.onePage()));
         when(dao.createPending(eq(7L), any())).thenReturn(created);
 
-        assertSame(created, new BloodAnalysisServiceImpl(dao, NO_EXTRACTION).upload(7L, key, document));
+        assertSame(created, service(dao, NO_EXTRACTION).upload(7L, key, document));
 
         verify(dao).createPending(eq(7L), argThat(request -> request.idempotencyKey().equals(key)
                 && request.extractionStatus() == ExtractionStatus.FAILED
@@ -287,7 +290,7 @@ class BloodAnalysisServiceTest {
                 TestPdfs.onePage());
 
         assertThrows(IllegalArgumentException.class,
-                () -> new BloodAnalysisServiceImpl(dao, NO_EXTRACTION).upload(7L, UUID.randomUUID(), document));
+                () -> service(dao, NO_EXTRACTION).upload(7L, UUID.randomUUID(), document));
 
         verifyNoInteractions(dao);
     }
@@ -308,7 +311,7 @@ class BloodAnalysisServiceTest {
         when(dao.updatePending(7L, 11L, correctedDate, correctedResults, List.of()))
                 .thenReturn(Optional.of(updated));
 
-        Optional<BloodAnalysis> result = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION)
+        Optional<BloodAnalysis> result = service(dao, NO_EXTRACTION)
                 .updatePending(7L, 11L, correctedDate, corrections);
 
         assertEquals(Optional.of(updated), result);
@@ -321,7 +324,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
         when(dao.findById(7L, 99L)).thenReturn(Optional.empty());
 
-        Optional<BloodAnalysis> result = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION)
+        Optional<BloodAnalysis> result = service(dao, NO_EXTRACTION)
                 .updatePending(7L, 99L, null, List.of());
 
         assertEquals(Optional.empty(), result);
@@ -338,7 +341,7 @@ class BloodAnalysisServiceTest {
                 pending.extractionStatus(), pending.analysisDate(), pending.results(), pending.extractionIssues(),
                 pending.createdAt(), pending.updatedAt(), Instant.parse("2026-10-12T13:00:00Z"));
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(confirmed));
-        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
+        BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
 
         assertThrows(IllegalStateException.class,
                 () -> service.updatePending(7L, 11L, confirmed.analysisDate(), List.of()));
@@ -350,7 +353,7 @@ class BloodAnalysisServiceTest {
     @Test
     void invalidDraftDoesNotReachPersistence() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
-        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
+        BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
         List<PendingAnalysisResultUpdate> duplicates = List.of(
                 update(null, 0, "Glucosa", "92", null, "mg/dL", null),
                 update(null, 0, "Hemoglobina", "13", null, "g/dL", null));
@@ -400,7 +403,7 @@ class BloodAnalysisServiceTest {
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
         when(dao.updatePending(7L, 11L, reviewedDate, saved, remaining)).thenReturn(Optional.of(current));
 
-        new BloodAnalysisServiceImpl(dao, NO_EXTRACTION)
+        service(dao, NO_EXTRACTION)
                 .updatePending(7L, 11L, reviewedDate, corrections);
 
         verify(dao).updatePending(7L, 11L, reviewedDate, saved, remaining);
@@ -420,7 +423,7 @@ class BloodAnalysisServiceTest {
         when(dao.updatePending(7L, 11L, current.analysisDate(), List.of(), List.of()))
                 .thenReturn(Optional.of(current));
 
-        new BloodAnalysisServiceImpl(dao, NO_EXTRACTION)
+        service(dao, NO_EXTRACTION)
                 .updatePending(7L, 11L, current.analysisDate(), List.of());
 
         verify(dao).updatePending(7L, 11L, current.analysisDate(), List.of(), List.of());
@@ -436,7 +439,7 @@ class BloodAnalysisServiceTest {
                         "mg/dL", null, ResultClassification.UNCLASSIFIED)), List.of(),
                 base.createdAt(), base.updatedAt(), base.confirmedAt());
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
-        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
+        BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
 
         assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L,
                 current.analysisDate(), List.of(update(999L, 0, "Glucosa", "92",
@@ -456,7 +459,7 @@ class BloodAnalysisServiceTest {
                         "mg/dL", null, ResultClassification.UNCLASSIFIED)), List.of(),
                 base.createdAt(), base.updatedAt(), base.confirmedAt());
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
-        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
+        BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
 
         assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L,
                 current.analysisDate(), List.of(update(31L, 0, "Glucosa", "hola",
@@ -475,7 +478,7 @@ class BloodAnalysisServiceTest {
     @Test
     void rejectsFutureDraftDateBeforeLoadingTheAnalysis() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
-        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
+        BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
 
         assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L,
                 LocalDate.now().plusDays(1), List.of()));
@@ -493,12 +496,36 @@ class BloodAnalysisServiceTest {
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending));
         when(dao.confirmPending(7L, 11L, date, results)).thenReturn(Optional.of(confirmed));
 
-        Optional<BloodAnalysis> response = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION)
+        Optional<BloodAnalysis> response = service(dao, NO_EXTRACTION)
                 .confirm(7L, 11L, date, results);
 
         assertEquals(Optional.of(confirmed), response);
         verify(dao).findById(7L, 11L);
         verify(dao).confirmPending(7L, 11L, date, results);
+    }
+
+    @Test
+    void confirmingAssociatesResultsWithOneReliableBiomarkerMatch() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BiomarkerCatalogDao catalog = mock(BiomarkerCatalogDao.class);
+        BloodAnalysis pending = persistedAnalysis(validRequest());
+        LocalDate date = LocalDate.of(2026, 10, 12);
+        List<NewAnalysisResult> results = List.of(result(0, "Glucemia"));
+        BloodAnalysis confirmed = confirmedAnalysis(pending, date, results);
+        BiomarkerDefinition glucose = new BiomarkerDefinition(
+                "GLUCOSE_SERUM_PLASMA", "Glucosa", "http://loinc.org", "2345-7", "2.83",
+                "Glucose [Mass/volume] in Serum or Plasma", "MCnc", "Ser/Plas", "Qn", null, true,
+                List.of("Glucemia"), List.of(new BiomarkerUnit("mg/dL", "mg/dL", "mg/dL")));
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending));
+        when(dao.confirmPending(7L, 11L, date, results)).thenReturn(Optional.of(confirmed));
+        when(catalog.findActiveByNormalizedAlias("GLUCEMIA")).thenReturn(List.of(glucose));
+        when(catalog.updateResultBiomarker(7L, 31L, "GLUCOSE_SERUM_PLASMA")).thenReturn(true);
+
+        Optional<BloodAnalysis> response = service(dao, NO_EXTRACTION, catalog)
+                .confirm(7L, 11L, date, results);
+
+        assertEquals(Optional.of(confirmed), response);
+        verify(catalog).updateResultBiomarker(7L, 31L, "GLUCOSE_SERUM_PLASMA");
     }
 
     @Test
@@ -508,7 +535,7 @@ class BloodAnalysisServiceTest {
         List<NewAnalysisResult> results = List.of(result(0, "Glucosa"));
         when(dao.findById(7L, 99L)).thenReturn(Optional.empty());
 
-        Optional<BloodAnalysis> response = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION)
+        Optional<BloodAnalysis> response = service(dao, NO_EXTRACTION)
                 .confirm(7L, 99L, date, results);
 
         assertEquals(Optional.empty(), response);
@@ -524,7 +551,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysis confirmed = confirmedAnalysis(persistedAnalysis(validRequest()), date, results);
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(confirmed));
 
-        Optional<BloodAnalysis> response = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION)
+        Optional<BloodAnalysis> response = service(dao, NO_EXTRACTION)
                 .confirm(7L, 11L, date, results);
 
         assertEquals(Optional.of(confirmed), response);
@@ -539,7 +566,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysis confirmed = confirmedAnalysis(persistedAnalysis(validRequest()), confirmedDate, results);
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(confirmed));
 
-        assertThrows(IllegalStateException.class, () -> new BloodAnalysisServiceImpl(dao, NO_EXTRACTION)
+        assertThrows(IllegalStateException.class, () -> service(dao, NO_EXTRACTION)
                 .confirm(7L, 11L, confirmedDate.plusDays(1), results));
 
         verify(dao, never()).confirmPending(anyLong(), anyLong(), any(), any());
@@ -555,7 +582,7 @@ class BloodAnalysisServiceTest {
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending), Optional.of(confirmed));
         when(dao.confirmPending(7L, 11L, date, results)).thenReturn(Optional.empty());
 
-        Optional<BloodAnalysis> response = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION)
+        Optional<BloodAnalysis> response = service(dao, NO_EXTRACTION)
                 .confirm(7L, 11L, date, results);
 
         assertEquals(Optional.of(confirmed), response);
@@ -565,7 +592,7 @@ class BloodAnalysisServiceTest {
     @Test
     void invalidConfirmationDoesNotReachPersistence() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
-        BloodAnalysisServiceImpl service = new BloodAnalysisServiceImpl(dao, NO_EXTRACTION);
+        BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
         LocalDate date = LocalDate.of(2026, 10, 12);
         List<NewAnalysisResult> duplicates = List.of(result(0, "Glucosa"), result(0, "Hemoglobina"));
         List<NewAnalysisResult> missingName = List.of(result(0, " "));
@@ -587,6 +614,15 @@ class BloodAnalysisServiceTest {
 
     private static NewBloodAnalysis validRequest() {
         return requestWith(UUID.randomUUID(), TestPdfs.onePage());
+    }
+
+    private static BloodAnalysisServiceImpl service(BloodAnalysisDao dao, LabReportExtractor extractor) {
+        return service(dao, extractor, mock(BiomarkerCatalogDao.class));
+    }
+
+    private static BloodAnalysisServiceImpl service(BloodAnalysisDao dao, LabReportExtractor extractor,
+                                                     BiomarkerCatalogDao catalog) {
+        return new BloodAnalysisServiceImpl(dao, extractor, new BiomarkerMatcher(catalog), catalog);
     }
 
     private static NewBloodAnalysis requestWith(UUID idempotencyKey, byte[] pdf) {
