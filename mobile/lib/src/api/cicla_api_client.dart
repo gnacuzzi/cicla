@@ -369,6 +369,26 @@ class CiclaApiClient {
     required int analysisId,
     required DateTime? analysisDate,
     required List<BloodAnalysisResultUpdate> results,
+  }) => _updateBloodAnalysis(
+    analysisId: analysisId,
+    analysisDate: analysisDate,
+    results: results,
+  );
+
+  Future<BloodAnalysis> updateConfirmedBloodAnalysis({
+    required int analysisId,
+    required DateTime analysisDate,
+    required List<BloodAnalysisResultUpdate> results,
+  }) => _updateBloodAnalysis(
+    analysisId: analysisId,
+    analysisDate: analysisDate,
+    results: results,
+  );
+
+  Future<BloodAnalysis> _updateBloodAnalysis({
+    required int analysisId,
+    required DateTime? analysisDate,
+    required List<BloodAnalysisResultUpdate> results,
   }) async {
     final response = await _personalRequest(
       (headers) => _httpClient.patch(

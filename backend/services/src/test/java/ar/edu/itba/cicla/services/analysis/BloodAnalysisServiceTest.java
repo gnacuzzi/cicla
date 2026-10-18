@@ -520,8 +520,10 @@ class BloodAnalysisServiceTest {
         ReferenceRange glucoseRange = new ReferenceRange("70", "100", "70 - 100 mg/dl");
         ReferenceRange tshRange = new ReferenceRange("0,4", "4,0", "0,4 - 4,0 mUI/L");
         List<PendingAnalysisResultUpdate> corrections = List.of(
-                update(31L, 0, "Glucemia (1):", "105", AnalysisValueType.UNKNOWN, "mg/dl", glucoseRange),
-                update(null, 1, "TSH", "2,1", null, "mUI/L", tshRange));
+                update(31L, 0, "Glucemia (1):", "105", AnalysisValueType.UNKNOWN, "mg/dl",
+                        new ReferenceRange(null, null, "70 - 100 mg/dl")),
+                update(null, 1, "TSH", "2,1", null, "mUI/L",
+                        new ReferenceRange("99", "100", "0,4 - 4,0 mUI/L")));
         List<NewAnalysisResult> recalculated = List.of(
                 new NewAnalysisResult(0, "Glucemia (1):", "105", AnalysisValueType.NUMERIC, "mg/dl",
                         glucoseRange, ResultClassification.ABOVE_RANGE,

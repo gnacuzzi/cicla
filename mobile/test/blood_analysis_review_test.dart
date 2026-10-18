@@ -72,6 +72,12 @@ void main() {
     await tester.tap(find.byKey(const Key('edit-analysis-data')));
     await tester.pumpAndSettle();
     expect(find.text('Editar estudio'), findsOneWidget);
+    expect(
+      find.text('Rango de referencia informado por el laboratorio'),
+      findsOneWidget,
+    );
+    expect(find.text('Rango mínimo'), findsNothing);
+    expect(find.text('Rango máximo'), findsNothing);
     expect(find.byKey(const Key('save-analysis-corrections')), findsOneWidget);
     expect(
       tester.getSize(find.byKey(const Key('cancel-analysis-edit'))),
@@ -132,6 +138,9 @@ void main() {
     expect(api.savedResults.first.id, 501);
     expect(api.savedResults.first.unit, 'UI/mL');
     expect(api.savedResults.first.valueType, 'NUMERIC_BOUND');
+    expect(api.savedResults.first.referenceRange?.minimum, isNull);
+    expect(api.savedResults.first.referenceRange?.maximum, isNull);
+    expect(api.savedResults.first.referenceRange?.originalText, 'Negativo');
     expect(api.savedResults[1].id, isNull);
     expect(api.savedResults[1].originalName, 'Vitamina D');
     expect(api.savedResults[1].value, '32');

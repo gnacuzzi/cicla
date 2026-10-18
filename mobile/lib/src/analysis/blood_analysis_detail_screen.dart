@@ -4,6 +4,7 @@ import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
 import 'blood_analysis_document_screen.dart';
+import 'blood_analysis_review_screen.dart';
 import 'file_size_label.dart';
 
 class BloodAnalysisDetailScreen extends StatefulWidget {
@@ -61,6 +62,23 @@ class _BloodAnalysisDetailScreenState extends State<BloodAnalysisDetailScreen> {
     );
   }
 
+  Future<void> _edit(BloodAnalysis analysis) async {
+    final updated = await Navigator.of(context).push<BloodAnalysis>(
+      MaterialPageRoute(
+        builder: (_) => BloodAnalysisReviewScreen(
+          apiClient: widget.apiClient,
+          analysis: analysis,
+          startEditing: true,
+        ),
+      ),
+    );
+    if (!mounted || updated == null) return;
+    setState(() => _analysis = updated);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Guardamos tus correcciones.')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -68,6 +86,15 @@ class _BloodAnalysisDetailScreenState extends State<BloodAnalysisDetailScreen> {
         'Detalle del estudio',
         style: editorialStyle.copyWith(fontSize: 24),
       ),
+      actions: [
+        if (_analysis case final analysis?)
+          IconButton(
+            key: const Key('edit-confirmed-analysis'),
+            tooltip: 'Editar estudio',
+            onPressed: _loading ? null : () => _edit(analysis),
+            icon: const Icon(Icons.edit_outlined),
+          ),
+      ],
     ),
     body: SafeArea(
       child: Center(

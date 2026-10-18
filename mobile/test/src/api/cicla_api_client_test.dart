@@ -352,6 +352,77 @@ void main() {
     expect(updated.extractionIssues, isEmpty);
   });
 
+  test('updates a confirmed analysis with its corrected data', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((request) async {
+        expect(request.method, 'PATCH');
+        expect(request.url.path, '/api/analyses/47');
+        expect(request.headers['Authorization'], 'Bearer test-token');
+        expect(jsonDecode(request.body), {
+          'analysisDate': '2026-10-12',
+          'results': [
+            {
+              'id': 501,
+              'originalName': 'Glucosa',
+              'value': '105',
+              'valueType': 'NUMERIC',
+              'unit': 'mg/dL',
+              'referenceRange': null,
+              'classification': 'UNCLASSIFIED',
+            },
+          ],
+        });
+        return http.Response(
+          jsonEncode({
+            'id': 47,
+            'status': 'CONFIRMED',
+            'extractionStatus': 'COMPLETED',
+            'analysisDate': '2026-10-12',
+            'document': {
+              'id': 81,
+              'fileName': 'confirmado.pdf',
+              'contentType': 'application/pdf',
+              'sizeBytes': 1200,
+            },
+            'results': [
+              {
+                'id': 501,
+                'originalName': 'Glucosa',
+                'value': '105',
+                'valueType': 'NUMERIC',
+                'unit': 'mg/dL',
+                'referenceRange': null,
+                'classification': 'ABOVE_RANGE',
+              },
+            ],
+            'extractionIssues': <Object>[],
+          }),
+          200,
+        );
+      }),
+    )..setAccessToken('test-token');
+
+    final updated = await client.updateConfirmedBloodAnalysis(
+      analysisId: 47,
+      analysisDate: DateTime(2026, 10, 12),
+      results: const [
+        BloodAnalysisResultUpdate(
+          id: 501,
+          originalName: 'Glucosa',
+          value: '105',
+          valueType: 'NUMERIC',
+          unit: 'mg/dL',
+          referenceRange: null,
+          classification: 'UNCLASSIFIED',
+        ),
+      ],
+    );
+
+    expect(updated.status, 'CONFIRMED');
+    expect(updated.results.single.classification, 'ABOVE_RANGE');
+  });
+
   test(
     'confirms an authenticated blood analysis with its reviewed data',
     () async {

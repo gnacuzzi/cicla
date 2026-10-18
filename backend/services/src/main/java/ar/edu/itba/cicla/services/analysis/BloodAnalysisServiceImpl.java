@@ -18,6 +18,7 @@ import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
+import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import java.time.LocalDate;
@@ -132,7 +133,17 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     }
 
     private static List<NewAnalysisResult> classify(List<NewAnalysisResult> results) {
-        return results.stream().map(ResultClassifier::classify).toList();
+        return results.stream()
+                .map(BloodAnalysisServiceImpl::deriveReferenceRange)
+                .map(ResultClassifier::classify)
+                .toList();
+    }
+
+    private static NewAnalysisResult deriveReferenceRange(NewAnalysisResult result) {
+        ReferenceRange range = result.referenceRange();
+        ReferenceRange derived = range == null ? null : ReferenceRangeParser.parse(range.originalText());
+        return new NewAnalysisResult(result.position(), result.originalName(), result.value(), result.valueType(),
+                result.unit(), derived, result.classification(), result.classificationReason());
     }
 
     @Override
@@ -155,10 +166,9 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         }
 
         validateResultIds(pending.results(), results);
-        List<NewAnalysisResult> correctedResults = results.stream()
+        List<NewAnalysisResult> correctedResults = classify(results.stream()
                 .map(BloodAnalysisServiceImpl::toResult)
-                .map(ResultClassifier::classify)
-                .toList();
+                .toList());
         validateStructuredResults(results, correctedResults);
         List<ExtractionIssue> remainingIssues = remainingIssues(pending, analysisDate, results);
 
@@ -179,10 +189,9 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         requirePositive(analysisId, "analysisId");
         validateConfirmedUpdate(analysisDate, results);
 
-        List<NewAnalysisResult> correctedResults = results.stream()
+        List<NewAnalysisResult> correctedResults = classify(results.stream()
                 .map(BloodAnalysisServiceImpl::toResult)
-                .map(ResultClassifier::classify)
-                .toList();
+                .toList());
         validateConfirmation(analysisDate, correctedResults);
         validateStructuredResults(results, correctedResults);
 

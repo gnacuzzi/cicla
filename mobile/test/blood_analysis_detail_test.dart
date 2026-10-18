@@ -49,6 +49,42 @@ void main() {
     expect(api.detailCalls, 2);
   });
 
+  testWidgets('edits a confirmed analysis and refreshes its detail', (
+    tester,
+  ) async {
+    final api = _DetailApi();
+    await showDetail(tester, api);
+
+    await tester.tap(find.byKey(const Key('edit-confirmed-analysis')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Editar estudio'), findsOneWidget);
+    expect(find.text('Corregí los datos del estudio'), findsOneWidget);
+    expect(
+      find.byKey(const Key('request-analysis-confirmation')),
+      findsNothing,
+    );
+
+    final valueField = find.byKey(const Key('result-value-501'));
+    await tester.scrollUntilVisible(
+      valueField,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(valueField, '105');
+    await tester.tap(find.byKey(const Key('save-analysis-corrections')));
+    await tester.pumpAndSettle();
+
+    expect(api.confirmedUpdates, 1);
+    expect(
+      api.updatedResults.firstWhere((result) => result.id == 501).value,
+      '105',
+    );
+    expect(find.text('Detalle del estudio'), findsOneWidget);
+    expect(find.text('105 mg/dL'), findsOneWidget);
+    expect(find.text('Guardamos tus correcciones.'), findsOneWidget);
+  });
+
   testWidgets('downloads the document before building its viewer', (
     tester,
   ) async {
@@ -107,6 +143,8 @@ class _DetailApi extends CiclaApiClient {
   bool failDocument = false;
   int detailCalls = 0;
   int documentCalls = 0;
+  int confirmedUpdates = 0;
+  List<BloodAnalysisResultUpdate> updatedResults = [];
 
   @override
   Future<BloodAnalysis> getBloodAnalysis(int analysisId) async {
@@ -120,6 +158,37 @@ class _DetailApi extends CiclaApiClient {
     documentCalls++;
     if (failDocument) throw const CiclaApiException('Offline');
     return Uint8List.fromList(const [0x25, 0x50, 0x44, 0x46]);
+  }
+
+  @override
+  Future<BloodAnalysis> updateConfirmedBloodAnalysis({
+    required int analysisId,
+    required DateTime analysisDate,
+    required List<BloodAnalysisResultUpdate> results,
+  }) async {
+    confirmedUpdates++;
+    updatedResults = results;
+    return BloodAnalysis(
+      id: analysisId,
+      status: 'CONFIRMED',
+      extractionStatus: 'COMPLETED',
+      analysisDate: analysisDate.toIso8601String().split('T').first,
+      document: _analysis.document,
+      results: [
+        for (final result in results)
+          BloodAnalysisResult(
+            id: result.id ?? 700,
+            originalName: result.originalName,
+            value: result.value,
+            valueType: result.valueType ?? 'UNKNOWN',
+            unit: result.unit,
+            referenceRange: result.referenceRange,
+            classification: result.value == '105'
+                ? 'ABOVE_RANGE'
+                : 'WITHIN_RANGE',
+          ),
+      ],
+    );
   }
 }
 

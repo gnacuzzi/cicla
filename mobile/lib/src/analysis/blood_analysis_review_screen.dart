@@ -13,10 +13,12 @@ class BloodAnalysisReviewScreen extends StatefulWidget {
     super.key,
     required this.apiClient,
     required this.analysis,
+    this.startEditing = false,
   });
 
   final CiclaApiClient apiClient;
   final BloodAnalysis analysis;
+  final bool startEditing;
 
   @override
   State<BloodAnalysisReviewScreen> createState() =>
@@ -29,7 +31,7 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
   late List<_EditableResult> _results;
   GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   int _nextNewResultId = 0;
-  bool _editing = false;
+  late bool _editing;
   bool _saving = false;
   String? _error;
 
@@ -37,7 +39,12 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
   void initState() {
     super.initState();
     _replaceAnalysis(widget.analysis);
+    _editing = widget.startEditing;
   }
+
+  bool get _isConfirmed => _analysis.status == 'CONFIRMED';
+
+  bool get _isConfirmedEditRoute => widget.startEditing && _isConfirmed;
 
   void _replaceAnalysis(BloodAnalysis analysis) {
     _analysis = analysis;
@@ -85,7 +92,9 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
       context: context,
       builder: (dialogContext) => _DecisionDialog(
         title: '¿Eliminar resultado?',
-        message: 'Este resultado dejará de formar parte del borrador cuando guardes los cambios.',
+        message: _isConfirmed
+            ? 'Este resultado dejará de formar parte del estudio cuando guardes los cambios.'
+            : 'Este resultado dejará de formar parte del borrador cuando guardes los cambios.',
         actionLabel: 'Eliminar',
         closeKey: const Key('cancel-remove-analysis-result'),
         actionKey: const Key('confirm-remove-analysis-result'),
@@ -106,6 +115,10 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
   }
 
   void _cancelEditing() {
+    if (_isConfirmedEditRoute) {
+      Navigator.of(context).pop();
+      return;
+    }
     setState(() {
       _replaceAnalysis(_analysis);
       _editing = false;
@@ -121,17 +134,35 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
       );
       return;
     }
+    if (_isConfirmed) {
+      final validationError = _confirmedEditError();
+      if (validationError != null) {
+        setState(() => _error = validationError);
+        return;
+      }
+    }
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      final updated = await widget.apiClient.updatePendingBloodAnalysis(
-        analysisId: _analysis.id,
-        analysisDate: _analysisDate,
-        results: _results.map((result) => result.toUpdate()).toList(),
-      );
+      final results = _results.map((result) => result.toUpdate()).toList();
+      final updated = _isConfirmed
+          ? await widget.apiClient.updateConfirmedBloodAnalysis(
+              analysisId: _analysis.id,
+              analysisDate: _analysisDate!,
+              results: results,
+            )
+          : await widget.apiClient.updatePendingBloodAnalysis(
+              analysisId: _analysis.id,
+              analysisDate: _analysisDate,
+              results: results,
+            );
       if (!mounted) return;
+      if (_isConfirmedEditRoute) {
+        Navigator.of(context).pop(updated);
+        return;
+      }
       setState(() {
         _replaceAnalysis(updated);
         _editing = false;
@@ -150,6 +181,16 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
     }
   }
 
+  String? _confirmedEditError() {
+    if (_analysisDate == null) {
+      return 'Ingresá la fecha del análisis antes de guardar.';
+    }
+    if (_results.isEmpty) {
+      return 'Agregá al menos un resultado antes de guardar.';
+    }
+    return null;
+  }
+
   String? _confirmationError() {
     if (_analysisDate == null) {
       return 'Agregá la fecha del análisis antes de confirmar.';
@@ -162,8 +203,6 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
           !_hasText(result.name) &&
           !_hasText(result.value) &&
           !_hasText(result.unit) &&
-          !_hasText(result.minimum) &&
-          !_hasText(result.maximum) &&
           !_hasText(result.rangeText),
     )) {
       return 'Hay un resultado vacío. Completalo o eliminalo antes de confirmar.';
@@ -187,7 +226,7 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
       context: context,
       builder: (dialogContext) => _DecisionDialog(
         title: '¿Confirmar estudio?',
-        message: 'El estudio se agregará a tu historial. Después de confirmarlo, ya no vas a poder editar sus datos.',
+        message: 'El estudio se agregará a tu historial. Podrás corregir sus datos más adelante desde el detalle.',
         actionLabel: 'Confirmar estudio',
         closeKey: const Key('cancel-analysis-confirmation'),
         actionKey: const Key('confirm-analysis'),
@@ -231,7 +270,7 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !_saving && !_editing,
+    canPop: !_saving && (!_editing || _isConfirmedEditRoute),
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop && _editing && !_saving) _cancelEditing();
     },
@@ -267,7 +306,7 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
                           .where((issue) => issue.field == 'analysisDate')
                           .toList(),
                       onChoose: _chooseDate,
-                      onClear: _analysisDate == null
+                      onClear: _analysisDate == null || _isConfirmed
                           ? null
                           : () => setState(() => _analysisDate = null),
                     )
@@ -341,6 +380,7 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
         onCancel: _cancelEditing,
         onSave: _save,
         onConfirm: _requestConfirmation,
+        canConfirm: !_isConfirmed,
       ),
     ),
   );
@@ -357,8 +397,6 @@ class _EditableResult {
     required this.name,
     required this.value,
     required this.unit,
-    required this.minimum,
-    required this.maximum,
     required this.rangeText,
     required this.editorKey,
     required this.valueType,
@@ -370,9 +408,7 @@ class _EditableResult {
         name: result.originalName ?? '',
         value: result.value ?? '',
         unit: result.unit ?? '',
-        minimum: result.referenceRange?.minimum ?? '',
-        maximum: result.referenceRange?.maximum ?? '',
-        rangeText: result.referenceRange?.originalText ?? '',
+        rangeText: _referenceRangeText(result.referenceRange),
         editorKey: '${result.id}',
         valueType: result.valueType,
       );
@@ -382,8 +418,6 @@ class _EditableResult {
     name: '',
     value: '',
     unit: '',
-    minimum: '',
-    maximum: '',
     rangeText: '',
     editorKey: 'new-$localId',
     valueType: null,
@@ -393,17 +427,15 @@ class _EditableResult {
   String name;
   String value;
   String unit;
-  String minimum;
-  String maximum;
   String rangeText;
   final String editorKey;
   final String? valueType;
 
   BloodAnalysisResultUpdate toUpdate() {
-    final range = [minimum, maximum, rangeText].any(_hasText)
+    final range = _hasText(rangeText)
         ? BloodAnalysisReferenceRange(
-            minimum: _textOrNull(minimum),
-            maximum: _textOrNull(maximum),
+            minimum: null,
+            maximum: null,
             originalText: _textOrNull(rangeText),
           )
         : null;
@@ -426,6 +458,7 @@ class _ReviewSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final confirmed = analysis.status == 'CONFIRMED';
     final failed = analysis.extractionStatus == 'FAILED';
     final hasIssues = analysis.extractionIssues.isNotEmpty;
     return Container(
@@ -447,12 +480,16 @@ class _ReviewSummary extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Text(
-            'Corregí la extracción',
+            confirmed
+                ? 'Corregí los datos del estudio'
+                : 'Corregí la extracción',
             style: editorialStyle.copyWith(fontSize: 24),
           ),
           const SizedBox(height: 8),
           Text(
-            failed
+            confirmed
+                ? 'Los cambios se aplicarán a los datos estructurados. El documento original se conservará sin modificaciones.'
+                : failed
                 ? 'No pudimos extraer resultados automáticamente. Podés registrarlos usando el documento original.'
                 : hasIssues
                 ? 'Algunos datos necesitan que los revises en el documento.'
@@ -604,17 +641,7 @@ class _ResultCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final unit = _textOrNull(result.unit);
-    final minimum = _textOrNull(result.minimum);
-    final maximum = _textOrNull(result.maximum);
     final rangeText = _textOrNull(result.rangeText);
-    final range =
-        rangeText ??
-        switch ((minimum, maximum)) {
-          (final String min, final String max) => '$min–$max',
-          (final String min, null) => 'Desde $min',
-          (null, final String max) => 'Hasta $max',
-          _ => null,
-        };
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -640,9 +667,9 @@ class _ResultCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            range == null
+            rangeText == null
                 ? 'Rango de referencia no informado'
-                : 'Rango de referencia: $range',
+                : 'Rango de referencia: $rangeText',
             style: const TextStyle(color: CiclaColors.muted, height: 1.4),
           ),
           for (final issue in issues) ...[
@@ -730,32 +757,10 @@ class _EditableResultCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: _Field(
-                initialValue: result.minimum,
-                label: 'Rango mínimo',
-                onChanged: (value) => result.minimum = value,
-                validator: _optionalNumber,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _Field(
-                initialValue: result.maximum,
-                label: 'Rango máximo',
-                onChanged: (value) => result.maximum = value,
-                validator: _optionalNumber,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
         _Field(
           key: Key('result-range-text-${result.editorKey}'),
           initialValue: result.rangeText,
-          label: 'Rango como figura en el PDF',
+          label: 'Rango de referencia informado por el laboratorio',
           maxLines: 5,
           onChanged: (value) => result.rangeText = value,
           validator: (value) => _rangeTextError(result, value),
@@ -806,6 +811,7 @@ class _ReviewActions extends StatelessWidget {
     required this.onCancel,
     required this.onSave,
     required this.onConfirm,
+    required this.canConfirm,
   });
 
   final bool editing;
@@ -815,6 +821,7 @@ class _ReviewActions extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onSave;
   final VoidCallback onConfirm;
+  final bool canConfirm;
 
   @override
   Widget build(BuildContext context) => Material(
@@ -876,7 +883,7 @@ class _ReviewActions extends StatelessWidget {
                       ),
                     ],
                   )
-                else
+                else if (canConfirm)
                   Row(
                     children: [
                       Expanded(
@@ -908,6 +915,15 @@ class _ReviewActions extends StatelessWidget {
                         ),
                       ),
                     ],
+                  )
+                else
+                  SizedBox(
+                    height: 56,
+                    child: OutlinedButton(
+                      key: const Key('edit-analysis-data'),
+                      onPressed: saving ? null : onEdit,
+                      child: const Text('Editar datos'),
+                    ),
                   ),
               ],
             ),
@@ -1055,16 +1071,6 @@ String? _maximumLength(String? value, int maximum) {
   return null;
 }
 
-String? _optionalNumber(String? value) {
-  final lengthError = _maximumLength(value, 100);
-  if (lengthError != null) return lengthError;
-  final text = value?.trim() ?? '';
-  if (text.isNotEmpty && !_numericValue.hasMatch(text)) {
-    return 'Ingresá solamente un número.';
-  }
-  return null;
-}
-
 String? _resultValueError(_EditableResult result, String? value) {
   final requiredError = _requiredText(value, 255, 'Ingresá el valor.');
   if (requiredError != null) return requiredError;
@@ -1076,6 +1082,20 @@ String? _resultValueError(_EditableResult result, String? value) {
       'Ingresá un límite, por ejemplo <5 o mayor a 90.',
     _ => null,
   };
+}
+
+String _referenceRangeText(BloodAnalysisReferenceRange? range) {
+  if (range == null) return '';
+  final original = range.originalText?.trim();
+  if (original != null && original.isNotEmpty) return original;
+  final minimum = range.minimum?.trim();
+  final maximum = range.maximum?.trim();
+  if (minimum != null && minimum.isNotEmpty) {
+    if (maximum != null && maximum.isNotEmpty) return '$minimum - $maximum';
+    return 'Desde $minimum';
+  }
+  if (maximum != null && maximum.isNotEmpty) return 'Hasta $maximum';
+  return '';
 }
 
 String? _rangeTextError(_EditableResult result, String? value) {
