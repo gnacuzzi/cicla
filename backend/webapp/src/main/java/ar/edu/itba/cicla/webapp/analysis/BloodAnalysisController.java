@@ -2,8 +2,10 @@ package ar.edu.itba.cicla.webapp.analysis;
 
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisService;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
+import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
+import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
@@ -11,6 +13,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -85,12 +88,19 @@ public class BloodAnalysisController {
     }
 
     @PatchMapping("/{analysisId}")
-    public ResponseEntity<?> updatePending(@PathVariable long analysisId,
-                                           @RequestBody UpdateBloodAnalysisRequest request) {
-        return service.updatePending(CurrentPatient.id(), analysisId, request.analysisDate(), request.toUpdates())
+    public ResponseEntity<?> update(@PathVariable long analysisId,
+                                    @RequestBody UpdateBloodAnalysisRequest request) {
+        long patientId = CurrentPatient.id();
+        List<PendingAnalysisResultUpdate> updates = request.toUpdates();
+        Optional<BloodAnalysis> current = service.findById(patientId, analysisId);
+        if (current.isEmpty()) return analysisNotFound();
+
+        Optional<BloodAnalysis> updated = current.orElseThrow().status() == AnalysisStatus.CONFIRMED
+                ? service.updateConfirmed(patientId, analysisId, request.analysisDate(), updates)
+                : service.updatePending(patientId, analysisId, request.analysisDate(), updates);
+        return updated
                 .<ResponseEntity<?>>map(analysis -> ResponseEntity.ok(BloodAnalysisResponse.from(analysis)))
-                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
-                        .body(ApiError.of("ANALYSIS_NOT_FOUND", "No se encontró el análisis.")));
+                .orElseGet(BloodAnalysisController::analysisNotFound);
     }
 
     @PutMapping("/{analysisId}/confirmation")
@@ -139,7 +149,8 @@ public class BloodAnalysisController {
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ApiError> handleInvalidState() {
         return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(ApiError.of("INVALID_ANALYSIS_STATE", "El análisis ya no está pendiente de revisión."));
+                .body(ApiError.of("INVALID_ANALYSIS_STATE",
+                        "El análisis cambió de estado. Volvé a cargarlo e intentá nuevamente."));
     }
 
     private static UUID parseKey(String idempotencyKey) {

@@ -346,6 +346,7 @@ class BloodAnalysisControllerTest {
     @Test
     void updatesPendingAnalysisWithAuthenticatedPatientsCorrections() throws Exception {
         BloodAnalysis updated = correctedPendingAnalysis();
+        when(service.findById(1L, 37L)).thenReturn(Optional.of(updated));
         when(service.updatePending(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 11)), any()))
                 .thenReturn(Optional.of(updated));
 
@@ -398,18 +399,51 @@ class BloodAnalysisControllerTest {
     }
 
     @Test
+    void updatesConfirmedAnalysisWithAuthenticatedPatientsCorrections() throws Exception {
+        BloodAnalysis confirmed = confirmedReviewedAnalysis();
+        when(service.findById(1L, 37L)).thenReturn(Optional.of(confirmed));
+        when(service.updateConfirmed(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 11)), any()))
+                .thenReturn(Optional.of(confirmed));
+
+        mvc.perform(patch("/api/analyses/37")
+                        .contentType("application/json")
+                        .content(reviewedAnalysisJson()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(37))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.analysisDate").value("2026-10-11"))
+                .andExpect(jsonPath("$.results[0].id").value(501))
+                .andExpect(jsonPath("$.results[0].originalName").value("Glucosa en sangre"))
+                .andExpect(jsonPath("$.results[0].classification").value("WITHIN_RANGE"))
+                .andExpect(jsonPath("$.results[0].classificationReason").value("VALUE_WITHIN_RANGE"));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<PendingAnalysisResultUpdate>> results = ArgumentCaptor.forClass(List.class);
+        verify(service).updateConfirmed(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 11)), results.capture());
+        assertEquals(501L, results.getValue().getFirst().id());
+        assertEquals(0, results.getValue().getFirst().position());
+        assertEquals(AnalysisValueType.NUMERIC, results.getValue().getFirst().valueType());
+        assertEquals(null, results.getValue().get(1).id());
+        verify(service, never()).updatePending(anyLong(), anyLong(), any(), any());
+    }
+
+    @Test
     void hidesMissingOrOtherPatientsAnalysisAsNotFound() throws Exception {
-        when(service.updatePending(eq(1L), eq(99L), any(), any())).thenReturn(Optional.empty());
+        when(service.findById(1L, 99L)).thenReturn(Optional.empty());
 
         mvc.perform(patch("/api/analyses/99")
                         .contentType("application/json")
                         .content("{\"analysisDate\":null,\"results\":[]}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("ANALYSIS_NOT_FOUND"));
+
+        verify(service, never()).updatePending(anyLong(), anyLong(), any(), any());
+        verify(service, never()).updateConfirmed(anyLong(), anyLong(), any(), any());
     }
 
     @Test
     void rejectsEditingAnalysisThatIsNoLongerPending() throws Exception {
+        when(service.findById(1L, 37L)).thenReturn(Optional.of(correctedPendingAnalysis()));
         when(service.updatePending(eq(1L), eq(37L), any(), any()))
                 .thenThrow(new IllegalStateException("Only pending analyses can be updated"));
 
