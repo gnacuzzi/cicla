@@ -553,6 +553,45 @@ class BloodAnalysisJdbcDaoIntegrationTest {
         assertTrue(pending.stream().allMatch(analysis -> analysis.status().name().equals("PENDING_REVIEW")));
     }
 
+    @Test
+    void deletesAnalysisDocumentAndEveryDependentRow() {
+        var created = dao.createPending(1L, analysisWithIssues(List.of(
+                ExtractionIssue.forResult(0, ExtractionIssueCode.RANGE_NOT_EXTRACTED))));
+        long documentId = created.document().id();
+        long resultId = created.results().getFirst().id();
+        jdbc.update("""
+                INSERT INTO blood_analysis_result_biomarker_candidates (result_id, biomarker_code)
+                VALUES (?, 'GLUCOSE_SERUM_PLASMA')
+                """, resultId);
+
+        assertTrue(dao.deleteById(1L, created.id()));
+
+        assertTrue(dao.findById(1L, created.id()).isEmpty());
+        assertTrue(dao.findDocumentByAnalysisId(1L, created.id()).isEmpty());
+        assertEquals(0, count("analysis_documents", "id", documentId));
+        assertEquals(0, count("blood_analyses", "id", created.id()));
+        assertEquals(0, count("blood_analysis_results", "analysis_id", created.id()));
+        assertEquals(0, count("blood_analysis_extraction_issues", "analysis_id", created.id()));
+        assertEquals(0, count("blood_analysis_result_biomarker_candidates", "result_id", resultId));
+    }
+
+    @Test
+    void doesNotDeleteAnotherPatientsAnalysisOrDocument() {
+        long otherPatient = insertPatient();
+        var created = dao.createPending(1L, analysis("privado.pdf", LocalDate.of(2026, 10, 10)));
+
+        assertFalse(dao.deleteById(otherPatient, created.id()));
+        assertFalse(dao.deleteById(1L, created.id() + 999));
+
+        assertTrue(dao.findById(1L, created.id()).isPresent());
+        assertTrue(dao.findDocumentByAnalysisId(1L, created.id()).isPresent());
+    }
+
+    private int count(String table, String column, long id) {
+        return jdbc.queryForObject(
+                "SELECT COUNT(*) FROM " + table + " WHERE " + column + " = ?", Integer.class, id);
+    }
+
     private NewBloodAnalysis analysis(String fileName, LocalDate date) {
         return new NewBloodAnalysis(UUID.randomUUID(),
                 new NewAnalysisDocument(fileName, "application/pdf", "%PDF".getBytes(StandardCharsets.UTF_8)),

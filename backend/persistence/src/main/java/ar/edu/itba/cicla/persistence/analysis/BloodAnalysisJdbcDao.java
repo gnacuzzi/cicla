@@ -163,6 +163,19 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     }
 
     @Override
+    @Transactional
+    public boolean deleteById(long patientId, long analysisId) {
+        int deleted = jdbc.update("""
+                DELETE FROM analysis_documents d
+                USING blood_analyses a
+                WHERE d.id = a.document_id
+                  AND a.id = ?
+                  AND a.patient_id = ?
+                """, analysisId, patientId);
+        return deleted == 1;
+    }
+
+    @Override
     public List<BloodAnalysis> findPendingByPatientId(long patientId) {
         String sql = ANALYSIS_SELECT + """
                 AND a.status = 'PENDING_REVIEW'

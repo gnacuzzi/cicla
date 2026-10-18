@@ -32,6 +32,16 @@ public interface BloodAnalysisDao {
     Optional<BloodAnalysis> updateConfirmed(long patientId, long analysisId,
                                             LocalDate analysisDate,
                                             List<ConfirmedAnalysisResultUpdate> results);
+
+    /**
+     * Elimina el análisis perteneciente a la paciente junto con su documento original. Las filas
+     * dependientes, incluidos resultados, advertencias y candidatos de biomarcadores, se eliminan
+     * mediante las restricciones en cascada de la base.
+     *
+     * @return {@code true} si se eliminó el análisis; {@code false} si no existe para esa paciente.
+     */
+    boolean deleteById(long patientId, long analysisId);
+
     List<BloodAnalysis> findPendingByPatientId(long patientId);
     List<BloodAnalysis> findConfirmedByPatientId(long patientId);
 
