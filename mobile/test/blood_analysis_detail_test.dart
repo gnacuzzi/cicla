@@ -85,6 +85,26 @@ void main() {
     expect(find.text('Guardamos tus correcciones.'), findsOneWidget);
   });
 
+  testWidgets('keeps the detail open when deletion fails', (tester) async {
+    final api = _DetailApi()..failDeletion = true;
+    await showDetail(tester, api);
+
+    await tester.tap(find.byKey(const Key('delete-analysis')));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Eliminar estudio?'), findsOneWidget);
+    expect(find.textContaining('documento PDF'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('confirm-delete-analysis')));
+    await tester.pumpAndSettle();
+
+    expect(api.deletedAnalysisIds, [47]);
+    expect(find.text('Detalle del estudio'), findsOneWidget);
+    expect(
+      find.text('No pudimos eliminar el estudio. Intentá de nuevo.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('downloads the document before building its viewer', (
     tester,
   ) async {
@@ -141,10 +161,12 @@ class _DetailApi extends CiclaApiClient {
 
   bool failDetail = false;
   bool failDocument = false;
+  bool failDeletion = false;
   int detailCalls = 0;
   int documentCalls = 0;
   int confirmedUpdates = 0;
   List<BloodAnalysisResultUpdate> updatedResults = [];
+  final List<int> deletedAnalysisIds = [];
 
   @override
   Future<BloodAnalysis> getBloodAnalysis(int analysisId) async {
@@ -158,6 +180,12 @@ class _DetailApi extends CiclaApiClient {
     documentCalls++;
     if (failDocument) throw const CiclaApiException('Offline');
     return Uint8List.fromList(const [0x25, 0x50, 0x44, 0x46]);
+  }
+
+  @override
+  Future<void> deleteBloodAnalysis(int analysisId) async {
+    deletedAnalysisIds.add(analysisId);
+    if (failDeletion) throw const CiclaApiException('Offline');
   }
 
   @override

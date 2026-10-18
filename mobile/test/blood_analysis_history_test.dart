@@ -99,6 +99,36 @@ void main() {
     expect(api.requestedAnalysisIds, [47]);
   });
 
+  testWidgets('deletes an analysis after explicit confirmation', (
+    tester,
+  ) async {
+    final selected = analysis(47, '2026-10-10', 'laboratorio.pdf', 3148, 1);
+    final api = _AnalysisHistoryApi()..analyses = [selected];
+    await showAnalysisHistory(tester, api);
+
+    await tester.tap(find.byKey(const Key('blood-analysis-47')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('delete-analysis')));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Cerrar'), findsOneWidget);
+    expect(find.text('Cancelar'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('cancel-delete-analysis')));
+    await tester.pumpAndSettle();
+    expect(api.deletedAnalysisIds, isEmpty);
+    expect(find.text('Detalle del estudio'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('delete-analysis')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-delete-analysis')));
+    await tester.pumpAndSettle();
+
+    expect(api.deletedAnalysisIds, [47]);
+    expect(find.text('Estudios médicos'), findsOneWidget);
+    expect(find.byKey(const Key('blood-analysis-47')), findsNothing);
+    expect(find.text('Eliminamos el estudio.'), findsOneWidget);
+  });
+
   testWidgets('shows pending analyses and reopens their review', (
     tester,
   ) async {
@@ -229,6 +259,7 @@ class _AnalysisHistoryApi extends CiclaApiClient {
   bool fail = false;
   int calls = 0;
   final List<int> requestedAnalysisIds = [];
+  final List<int> deletedAnalysisIds = [];
 
   @override
   Future<List<BloodAnalysis>> getBloodAnalyses() async {
@@ -247,5 +278,11 @@ class _AnalysisHistoryApi extends CiclaApiClient {
   Future<BloodAnalysis> getBloodAnalysis(int analysisId) async {
     requestedAnalysisIds.add(analysisId);
     return analyses.singleWhere((analysis) => analysis.id == analysisId);
+  }
+
+  @override
+  Future<void> deleteBloodAnalysis(int analysisId) async {
+    deletedAnalysisIds.add(analysisId);
+    analyses.removeWhere((analysis) => analysis.id == analysisId);
   }
 }

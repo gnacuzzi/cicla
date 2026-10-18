@@ -563,6 +563,29 @@ void main() {
     expect(document, const [0x25, 0x50, 0x44, 0x46]);
   });
 
+  test('deletes an authenticated blood analysis', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((request) async {
+        expect(request.method, 'DELETE');
+        expect(request.url.path, '/api/analyses/47');
+        expect(request.headers['Authorization'], 'Bearer test-token');
+        return http.Response('', 204);
+      }),
+    )..setAccessToken('test-token');
+
+    await client.deleteBloodAnalysis(47);
+  });
+
+  test('reports a failed blood analysis deletion', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((_) async => http.Response('Not found', 404)),
+    );
+
+    expect(client.deleteBloodAnalysis(99), throwsA(isA<CiclaApiException>()));
+  });
+
   test('reports failed analysis detail and document requests', () async {
     final client = CiclaApiClient(
       config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),

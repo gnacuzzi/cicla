@@ -64,8 +64,8 @@ class _BloodAnalysisHistoryScreenState
     }
   }
 
-  void _openAnalysis(BloodAnalysis analysis) {
-    Navigator.of(context).push<void>(
+  Future<void> _openAnalysis(BloodAnalysis analysis) async {
+    final deleted = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => BloodAnalysisDetailScreen(
           apiClient: widget.apiClient,
@@ -73,6 +73,11 @@ class _BloodAnalysisHistoryScreenState
         ),
       ),
     );
+    if (!mounted || deleted != true) return;
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Eliminamos el estudio.')));
   }
 
   Future<void> _openPending(BloodAnalysis analysis) async {

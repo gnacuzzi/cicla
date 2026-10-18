@@ -365,6 +365,18 @@ class CiclaApiClient {
     return response.bodyBytes;
   }
 
+  Future<void> deleteBloodAnalysis(int analysisId) async {
+    final response = await _personalRequest(
+      (headers) =>
+          _httpClient.delete(config.analysisUri(analysisId), headers: headers),
+    );
+    if (response.statusCode != 204) {
+      throw CiclaApiException(
+        'Blood analysis deletion failed with status ${response.statusCode}',
+      );
+    }
+  }
+
   Future<BloodAnalysis> updatePendingBloodAnalysis({
     required int analysisId,
     required DateTime? analysisDate,

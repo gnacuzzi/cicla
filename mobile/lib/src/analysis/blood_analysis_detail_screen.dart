@@ -26,6 +26,7 @@ class _BloodAnalysisDetailScreenState extends State<BloodAnalysisDetailScreen> {
   BloodAnalysis? _analysis;
   bool _loading = true;
   bool _failed = false;
+  bool _deleting = false;
 
   @override
   void initState() {
@@ -79,6 +80,31 @@ class _BloodAnalysisDetailScreenState extends State<BloodAnalysisDetailScreen> {
     );
   }
 
+  Future<void> _requestDeletion(BloodAnalysis analysis) async {
+    if (_deleting) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => _DeleteAnalysisDialog(
+        onCancel: () => Navigator.of(dialogContext).pop(false),
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _deleting = true);
+    try {
+      await widget.apiClient.deleteBloodAnalysis(analysis.id);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _deleting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No pudimos eliminar el estudio. Intentá de nuevo.'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -89,9 +115,18 @@ class _BloodAnalysisDetailScreenState extends State<BloodAnalysisDetailScreen> {
       actions: [
         if (_analysis case final analysis?)
           IconButton(
+            key: const Key('delete-analysis'),
+            tooltip: 'Eliminar estudio',
+            onPressed: _loading || _deleting
+                ? null
+                : () => _requestDeletion(analysis),
+            icon: const Icon(Icons.delete_outline_rounded),
+          ),
+        if (_analysis case final analysis?)
+          IconButton(
             key: const Key('edit-confirmed-analysis'),
             tooltip: 'Editar estudio',
-            onPressed: _loading ? null : () => _edit(analysis),
+            onPressed: _loading || _deleting ? null : () => _edit(analysis),
             icon: const Icon(Icons.edit_outlined),
           ),
       ],
@@ -111,6 +146,61 @@ class _BloodAnalysisDetailScreenState extends State<BloodAnalysisDetailScreen> {
           },
         ),
       ),
+    ),
+  );
+}
+
+class _DeleteAnalysisDialog extends StatelessWidget {
+  const _DeleteAnalysisDialog({
+    required this.onCancel,
+    required this.onConfirm,
+  });
+
+  final VoidCallback onCancel;
+  final VoidCallback onConfirm;
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+    child: Stack(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 32),
+                child: Text(
+                  '¿Eliminar estudio?',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Se eliminarán el documento PDF y todos sus resultados. El estudio dejará de aparecer en tu historial y en las visualizaciones. Esta acción no se puede deshacer.',
+                style: TextStyle(height: 1.45),
+              ),
+              const SizedBox(height: 24),
+              FilledButton(
+                key: const Key('confirm-delete-analysis'),
+                onPressed: onConfirm,
+                child: const Text('Eliminar estudio'),
+              ),
+            ],
+          ),
+        ),
+        Positioned(
+          top: 4,
+          right: 4,
+          child: IconButton(
+            key: const Key('cancel-delete-analysis'),
+            tooltip: 'Cerrar',
+            onPressed: onCancel,
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ),
+      ],
     ),
   );
 }
