@@ -3,6 +3,7 @@ package ar.edu.itba.cicla.interfaces.analysis;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.BiomarkerMeasurement;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
+import ar.edu.itba.cicla.model.analysis.ConfirmedAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
@@ -22,6 +23,15 @@ public interface BloodAnalysisDao {
                                           List<ExtractionIssue> extractionIssues);
     Optional<BloodAnalysis> confirmPending(long patientId, long analysisId,
                                            LocalDate analysisDate, List<NewAnalysisResult> results);
+
+    /**
+     * Reemplaza los datos estructurados de un análisis confirmado sin modificar su documento.
+     * Un resultado con {@code id} conserva esa identidad; uno sin {@code id} se inserta y las filas
+     * existentes omitidas se eliminan. Las asociaciones se reinician para que el servicio las recalcule.
+     */
+    Optional<BloodAnalysis> updateConfirmed(long patientId, long analysisId,
+                                            LocalDate analysisDate,
+                                            List<ConfirmedAnalysisResultUpdate> results);
     List<BloodAnalysis> findPendingByPatientId(long patientId);
     List<BloodAnalysis> findConfirmedByPatientId(long patientId);
 

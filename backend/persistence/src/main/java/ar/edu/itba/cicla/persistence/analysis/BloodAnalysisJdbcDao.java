@@ -12,6 +12,7 @@ import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
 import ar.edu.itba.cicla.model.analysis.BiomarkerMeasurement;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ClassificationReason;
+import ar.edu.itba.cicla.model.analysis.ConfirmedAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
@@ -29,9 +30,13 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -110,6 +115,50 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
         jdbc.update("DELETE FROM blood_analysis_results WHERE analysis_id = ?", analysisId);
         for (NewAnalysisResult result : results) insertResult(analysisId, result);
 
+        return findById(patientId, analysisId);
+    }
+
+    @Override
+    @Transactional
+    public Optional<BloodAnalysis> updateConfirmed(long patientId, long analysisId,
+                                                   LocalDate analysisDate,
+                                                   List<ConfirmedAnalysisResultUpdate> results) {
+        validateConfirmedUpdates(results);
+        boolean editable = !jdbc.queryForList("""
+                SELECT id
+                FROM blood_analyses
+                WHERE id = ? AND patient_id = ? AND status = 'CONFIRMED'
+                FOR UPDATE
+                """, Long.class, analysisId, patientId).isEmpty();
+        if (!editable) return Optional.empty();
+
+        List<Long> storedIds = findResultIds(analysisId);
+        Set<Long> retainedIds = results.stream()
+                .map(ConfirmedAnalysisResultUpdate::id)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (!storedIds.containsAll(retainedIds)) {
+            throw new IllegalArgumentException("result id does not belong to analysis");
+        }
+
+        for (long storedId : storedIds) {
+            if (!retainedIds.contains(storedId)) {
+                jdbc.update("DELETE FROM blood_analysis_results WHERE id = ? AND analysis_id = ?",
+                        storedId, analysisId);
+            }
+        }
+
+        moveRetainedResultsToTemporaryPositions(analysisId, results);
+        for (ConfirmedAnalysisResultUpdate update : results) {
+            if (update.id() == null) insertResult(analysisId, update.result());
+            else updateResult(analysisId, update.id(), update.result());
+        }
+
+        jdbc.update("""
+                UPDATE blood_analyses
+                SET analysis_date = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND patient_id = ? AND status = 'CONFIRMED'
+                """, Date.valueOf(analysisDate), analysisId, patientId);
         return findById(patientId, analysisId);
     }
 
@@ -246,6 +295,71 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                 result.unit(), range == null ? null : range.minimum(), range == null ? null : range.maximum(),
                 range == null ? null : range.originalText(), result.classification().name(),
                 result.classificationReason().name());
+    }
+
+    private void updateResult(long analysisId, long resultId, NewAnalysisResult result) {
+        ReferenceRange range = result.referenceRange();
+        jdbc.update("DELETE FROM blood_analysis_result_biomarker_candidates WHERE result_id = ?", resultId);
+        int updated = jdbc.update("""
+                        UPDATE blood_analysis_results
+                        SET position = ?, original_name = ?, value_text = ?, value_type = ?, unit = ?,
+                            reference_minimum = ?, reference_maximum = ?, reference_original_text = ?,
+                            classification = ?, classification_reason = ?, biomarker_code = NULL,
+                            association_status = 'UNMATCHED', association_reason = 'NO_CATALOG_MATCH',
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE id = ? AND analysis_id = ?
+                        """,
+                result.position(), result.originalName(), result.value(), result.valueType().name(), result.unit(),
+                range == null ? null : range.minimum(), range == null ? null : range.maximum(),
+                range == null ? null : range.originalText(), result.classification().name(),
+                result.classificationReason().name(), resultId, analysisId);
+        if (updated != 1) throw new IllegalStateException("Analysis result is no longer available");
+    }
+
+    private List<Long> findResultIds(long analysisId) {
+        return jdbc.queryForList("""
+                SELECT id
+                FROM blood_analysis_results
+                WHERE analysis_id = ?
+                ORDER BY id
+                """, Long.class, analysisId);
+    }
+
+    private void moveRetainedResultsToTemporaryPositions(long analysisId,
+                                                         List<ConfirmedAnalysisResultUpdate> results) {
+        List<Long> retainedIds = results.stream()
+                .map(ConfirmedAnalysisResultUpdate::id)
+                .filter(Objects::nonNull)
+                .toList();
+        if (retainedIds.isEmpty()) return;
+
+        Integer storedMaximum = jdbc.queryForObject("""
+                SELECT COALESCE(MAX(position), -1)
+                FROM blood_analysis_results
+                WHERE analysis_id = ?
+                """, Integer.class, analysisId);
+        int requestedMaximum = results.stream()
+                .mapToInt(update -> update.result().position())
+                .max()
+                .orElse(-1);
+        int temporaryPosition = Math.addExact(Math.max(storedMaximum, requestedMaximum), 1);
+        for (long resultId : retainedIds) {
+            jdbc.update("""
+                    UPDATE blood_analysis_results
+                    SET position = ?
+                    WHERE id = ? AND analysis_id = ?
+                    """, temporaryPosition++, resultId, analysisId);
+        }
+    }
+
+    private static void validateConfirmedUpdates(List<ConfirmedAnalysisResultUpdate> results) {
+        if (results == null) throw new IllegalArgumentException("results are required");
+        Set<Long> ids = new HashSet<>();
+        Set<Integer> positions = new HashSet<>();
+        boolean valid = results.stream().allMatch(update -> update != null
+                && (update.id() == null || ids.add(update.id()))
+                && positions.add(update.result().position()));
+        if (!valid) throw new IllegalArgumentException("result ids and positions must be unique");
     }
 
     private void insertIssue(long analysisId, ExtractionIssue issue) {

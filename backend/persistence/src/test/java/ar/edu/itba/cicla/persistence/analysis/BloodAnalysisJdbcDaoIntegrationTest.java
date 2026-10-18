@@ -3,6 +3,7 @@ package ar.edu.itba.cicla.persistence.analysis;
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.ClassificationReason;
+import ar.edu.itba.cicla.model.analysis.ConfirmedAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
@@ -13,6 +14,7 @@ import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -357,6 +359,124 @@ class BloodAnalysisJdbcDaoIntegrationTest {
         assertEquals(LocalDate.of(2026, 10, 10), unchanged.analysisDate());
         assertEquals(1, unchanged.results().size());
         assertEquals("Glucosa", unchanged.results().getFirst().originalName());
+    }
+
+    @Test
+    void updatesConfirmedAnalysisPreservingRetainedResultAndDocumentIds() {
+        byte[] pdf = "%PDF original".getBytes(StandardCharsets.UTF_8);
+        var created = dao.createPending(1L, new NewBloodAnalysis(UUID.randomUUID(),
+                new NewAnalysisDocument("original.pdf", "application/pdf", pdf),
+                LocalDate.of(2026, 10, 10), ExtractionStatus.COMPLETED, List.of(
+                new NewAnalysisResult(0, "Glucosa", "92", AnalysisValueType.NUMERIC, "mg/dL",
+                        new ReferenceRange("70", "100", "70 - 100 mg/dL"),
+                        ResultClassification.WITHIN_RANGE),
+                new NewAnalysisResult(1, "Hemoglobina", "13", AnalysisValueType.NUMERIC, "g/dL",
+                        new ReferenceRange("12", "16", "12 - 16 g/dL"),
+                        ResultClassification.WITHIN_RANGE))));
+        confirm(created.id());
+        var confirmed = dao.findById(1L, created.id()).orElseThrow();
+        long removedId = confirmed.results().getFirst().id();
+        long retainedId = confirmed.results().get(1).id();
+        Instant confirmedAt = confirmed.confirmedAt();
+        jdbc.update("""
+                UPDATE blood_analysis_results
+                SET biomarker_code = NULL, association_status = 'AMBIGUOUS',
+                    association_reason = 'INSUFFICIENT_SPECIFICITY'
+                WHERE id = ?
+                """, retainedId);
+        jdbc.update("""
+                INSERT INTO blood_analysis_result_biomarker_candidates (result_id, biomarker_code)
+                VALUES (?, 'HEMOGLOBIN_BLOOD')
+                """, retainedId);
+
+        var updated = dao.updateConfirmed(1L, created.id(), LocalDate.of(2026, 10, 12), List.of(
+                new ConfirmedAnalysisResultUpdate(retainedId,
+                        new NewAnalysisResult(0, "Hemoglobina", "13,4", AnalysisValueType.NUMERIC, "g/dl",
+                                new ReferenceRange("12", "16", "12 - 16 g/dl"),
+                                ResultClassification.WITHIN_RANGE)),
+                new ConfirmedAnalysisResultUpdate(null,
+                        new NewAnalysisResult(1, "TSH", "2,1", AnalysisValueType.NUMERIC, "mUI/L",
+                                new ReferenceRange("0,4", "4,0", "0,4 - 4,0 mUI/L"),
+                                ResultClassification.WITHIN_RANGE)))).orElseThrow();
+
+        assertEquals(LocalDate.of(2026, 10, 12), updated.analysisDate());
+        assertEquals(confirmedAt, updated.confirmedAt());
+        assertEquals(List.of(retainedId), updated.results().stream().limit(1).map(AnalysisResult::id).toList());
+        assertEquals("13,4", updated.results().getFirst().value());
+        assertEquals("TSH", updated.results().get(1).originalName());
+        assertNotEquals(retainedId, updated.results().get(1).id());
+        assertEquals("UNMATCHED", updated.results().getFirst().association().status().name());
+        assertEquals("NO_CATALOG_MATCH", updated.results().getFirst().association().reason().name());
+        assertTrue(updated.results().getFirst().association().candidateCodes().isEmpty());
+        assertEquals(0, jdbc.queryForObject("""
+                SELECT COUNT(*)
+                FROM blood_analysis_result_biomarker_candidates
+                WHERE result_id = ?
+                """, Integer.class, retainedId));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM blood_analysis_results WHERE id = ?", Integer.class, removedId));
+        assertEquals(created.document().id(), updated.document().id());
+        assertArrayEquals(pdf, dao.findDocumentByAnalysisId(1L, created.id()).orElseThrow().content());
+    }
+
+    @Test
+    void reordersRetainedResultsWithoutChangingTheirIds() {
+        var created = dao.createPending(1L, new NewBloodAnalysis(UUID.randomUUID(),
+                new NewAnalysisDocument("orden.pdf", "application/pdf",
+                        "%PDF".getBytes(StandardCharsets.UTF_8)),
+                LocalDate.of(2026, 10, 10), ExtractionStatus.COMPLETED, List.of(
+                new NewAnalysisResult(0, "Glucosa", "92", AnalysisValueType.NUMERIC, "mg/dL", null,
+                        ResultClassification.UNCLASSIFIED),
+                new NewAnalysisResult(1, "TSH", "2,1", AnalysisValueType.NUMERIC, "mUI/L", null,
+                        ResultClassification.UNCLASSIFIED))));
+        confirm(created.id());
+        var before = dao.findById(1L, created.id()).orElseThrow();
+        long glucoseId = before.results().getFirst().id();
+        long tshId = before.results().get(1).id();
+
+        var updated = dao.updateConfirmed(1L, created.id(), before.analysisDate(), List.of(
+                new ConfirmedAnalysisResultUpdate(glucoseId,
+                        new NewAnalysisResult(1, "Glucosa", "92", AnalysisValueType.NUMERIC, "mg/dL", null,
+                                ResultClassification.UNCLASSIFIED)),
+                new ConfirmedAnalysisResultUpdate(tshId,
+                        new NewAnalysisResult(0, "TSH", "2,1", AnalysisValueType.NUMERIC, "mUI/L", null,
+                                ResultClassification.UNCLASSIFIED)))).orElseThrow();
+
+        assertEquals(List.of(tshId, glucoseId), updated.results().stream().map(AnalysisResult::id).toList());
+        assertEquals(List.of(0, 1), updated.results().stream().map(AnalysisResult::position).toList());
+    }
+
+    @Test
+    void doesNotUpdateConfirmedAnalysisOwnedByAnotherPatientOrAPendingAnalysis() {
+        long otherPatient = insertPatient();
+        var pending = dao.createPending(1L, analysis("pendiente.pdf", LocalDate.of(2026, 10, 10)));
+        var confirmed = dao.createPending(1L, analysis("confirmado.pdf", LocalDate.of(2026, 10, 10)));
+        confirm(confirmed.id());
+
+        assertTrue(dao.updateConfirmed(otherPatient, confirmed.id(), LocalDate.of(2026, 10, 12), List.of())
+                .isEmpty());
+        assertTrue(dao.updateConfirmed(1L, pending.id(), LocalDate.of(2026, 10, 12), List.of()).isEmpty());
+        assertEquals(LocalDate.of(2026, 10, 10),
+                dao.findById(1L, confirmed.id()).orElseThrow().analysisDate());
+        assertEquals(1, dao.findById(1L, pending.id()).orElseThrow().results().size());
+    }
+
+    @Test
+    void rollsBackConfirmedUpdateWhenAResultIdBelongsToAnotherAnalysis() {
+        var first = dao.createPending(1L, analysis("primero.pdf", LocalDate.of(2026, 10, 10)));
+        var second = dao.createPending(1L, analysis("segundo.pdf", LocalDate.of(2026, 10, 11)));
+        confirm(first.id(), second.id());
+        long foreignResultId = dao.findById(1L, second.id()).orElseThrow().results().getFirst().id();
+        var replacement = new ConfirmedAnalysisResultUpdate(foreignResultId,
+                new NewAnalysisResult(0, "Glucosa", "99", AnalysisValueType.NUMERIC, "mg/dL", null,
+                        ResultClassification.UNCLASSIFIED));
+
+        assertThrows(IllegalArgumentException.class, () -> transaction.executeWithoutResult(status ->
+                dao.updateConfirmed(1L, first.id(), LocalDate.of(2026, 10, 15), List.of(replacement))));
+
+        var unchanged = dao.findById(1L, first.id()).orElseThrow();
+        assertEquals(LocalDate.of(2026, 10, 10), unchanged.analysisDate());
+        assertEquals("92", unchanged.results().getFirst().value());
     }
 
     @Test
