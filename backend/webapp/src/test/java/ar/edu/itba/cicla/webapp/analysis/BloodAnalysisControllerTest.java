@@ -58,6 +58,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -341,6 +342,28 @@ class BloodAnalysisControllerTest {
                 .andExpect(jsonPath("$.code").value("ANALYSIS_NOT_FOUND"));
 
         verify(service).findDocumentByAnalysisId(1L, 99L);
+    }
+
+    @Test
+    void deletesAuthenticatedPatientsAnalysis() throws Exception {
+        when(service.deleteById(1L, 37L)).thenReturn(true);
+
+        mvc.perform(delete("/api/analyses/37"))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(service).deleteById(1L, 37L);
+    }
+
+    @Test
+    void hidesMissingOrOtherPatientsAnalysisDuringDeletion() throws Exception {
+        when(service.deleteById(1L, 99L)).thenReturn(false);
+
+        mvc.perform(delete("/api/analyses/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ANALYSIS_NOT_FOUND"));
+
+        verify(service).deleteById(1L, 99L);
     }
 
     @Test

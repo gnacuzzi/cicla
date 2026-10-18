@@ -23,6 +23,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -73,6 +74,12 @@ public class BloodAnalysisController {
         return service.findDocumentByAnalysisId(CurrentPatient.id(), analysisId)
                 .<ResponseEntity<?>>map(BloodAnalysisController::documentResponse)
                 .orElseGet(BloodAnalysisController::analysisNotFound);
+    }
+
+    @DeleteMapping("/{analysisId}")
+    public ResponseEntity<?> delete(@PathVariable long analysisId) {
+        if (!service.deleteById(CurrentPatient.id(), analysisId)) return analysisNotFound();
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
