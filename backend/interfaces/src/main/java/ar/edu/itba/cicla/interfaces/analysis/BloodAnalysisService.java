@@ -27,4 +27,7 @@ public interface BloodAnalysisService {
     List<BloodAnalysis> listConfirmed(long patientId);
     Optional<BloodAnalysis> findById(long patientId, long analysisId);
     Optional<AnalysisDocument> findDocumentByAnalysisId(long patientId, long analysisId);
+
+    /** Elimina el análisis y su documento si pertenecen a la paciente indicada. */
+    boolean deleteById(long patientId, long analysisId);
 }

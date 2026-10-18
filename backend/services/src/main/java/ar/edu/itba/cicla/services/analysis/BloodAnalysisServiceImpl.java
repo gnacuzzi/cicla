@@ -287,6 +287,13 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         return dao.findDocumentByAnalysisId(patientId, analysisId);
     }
 
+    @Override
+    public boolean deleteById(long patientId, long analysisId) {
+        requirePositive(patientId, "patientId");
+        requirePositive(analysisId, "analysisId");
+        return dao.deleteById(patientId, analysisId);
+    }
+
     /** Un reintento con la misma clave solo es válido si envía el mismo documento. */
     private static BloodAnalysis retried(BloodAnalysis previous, String sha256) {
         if (!previous.document().sha256().equals(sha256)) throw new IdempotencyKeyReusedException();

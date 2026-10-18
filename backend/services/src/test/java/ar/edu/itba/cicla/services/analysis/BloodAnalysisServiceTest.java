@@ -181,6 +181,28 @@ class BloodAnalysisServiceTest {
     }
 
     @Test
+    void deletesAnalysisScopedToPatient() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        when(dao.deleteById(7L, 11L)).thenReturn(true);
+
+        boolean deleted = service(dao, NO_EXTRACTION).deleteById(7L, 11L);
+
+        assertEquals(true, deleted);
+        verify(dao).deleteById(7L, 11L);
+    }
+
+    @Test
+    void reportsWhenAnalysisCannotBeDeleted() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        when(dao.deleteById(7L, 99L)).thenReturn(false);
+
+        boolean deleted = service(dao, NO_EXTRACTION).deleteById(7L, 99L);
+
+        assertEquals(false, deleted);
+        verify(dao).deleteById(7L, 99L);
+    }
+
+    @Test
     void invalidIdentifiersDoNotReachPersistence() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
         BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
@@ -190,6 +212,8 @@ class BloodAnalysisServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.listConfirmed(0));
         assertThrows(IllegalArgumentException.class, () -> service.findById(7L, 0));
         assertThrows(IllegalArgumentException.class, () -> service.findDocumentByAnalysisId(-1, 11L));
+        assertThrows(IllegalArgumentException.class, () -> service.deleteById(0, 11L));
+        assertThrows(IllegalArgumentException.class, () -> service.deleteById(7L, -1));
 
         verifyNoInteractions(dao);
     }
