@@ -1,6 +1,6 @@
 package ar.edu.itba.cicla.model.analysis;
 
-/** Fila enviada por la paciente al corregir un análisis pendiente. */
+/** Fila enviada por la paciente al corregir los datos estructurados de un análisis. */
 public record PendingAnalysisResultUpdate(Long id, int position, String originalName, String value,
                                           AnalysisValueType valueType, String unit,
                                           ReferenceRange referenceRange,

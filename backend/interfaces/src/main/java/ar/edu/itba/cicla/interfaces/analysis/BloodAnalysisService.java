@@ -17,6 +17,10 @@ public interface BloodAnalysisService {
     BloodAnalysis createPending(long patientId, NewBloodAnalysis analysis);
     Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
                                           LocalDate analysisDate, List<PendingAnalysisResultUpdate> results);
+
+    /** Modifica un análisis confirmado y recalcula clasificación, asociación y datos derivados. */
+    Optional<BloodAnalysis> updateConfirmed(long patientId, long analysisId,
+                                            LocalDate analysisDate, List<PendingAnalysisResultUpdate> results);
     Optional<BloodAnalysis> confirm(long patientId, long analysisId,
                                     LocalDate analysisDate, List<NewAnalysisResult> results);
     List<BloodAnalysis> listPending(long patientId);

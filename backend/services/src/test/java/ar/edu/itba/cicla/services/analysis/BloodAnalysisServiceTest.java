@@ -14,6 +14,7 @@ import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
 import ar.edu.itba.cicla.model.analysis.BiomarkerDefinition;
 import ar.edu.itba.cicla.model.analysis.BiomarkerUnit;
 import ar.edu.itba.cicla.model.analysis.ClassificationReason;
+import ar.edu.itba.cicla.model.analysis.ConfirmedAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
@@ -507,6 +508,122 @@ class BloodAnalysisServiceTest {
                 LocalDate.now().plusDays(1), List.of()));
 
         verifyNoInteractions(dao);
+    }
+
+    @Test
+    void updatesConfirmedAnalysisRecalculatingClassificationAndAssociations() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BiomarkerCatalogDao catalog = mock(BiomarkerCatalogDao.class);
+        BloodAnalysis pending = persistedAnalysis(validRequest());
+        BloodAnalysis current = confirmedAnalysis(pending, LocalDate.of(2026, 10, 10),
+                List.of(result(0, "Glucemia")));
+        ReferenceRange glucoseRange = new ReferenceRange("70", "100", "70 - 100 mg/dl");
+        ReferenceRange tshRange = new ReferenceRange("0,4", "4,0", "0,4 - 4,0 mUI/L");
+        List<PendingAnalysisResultUpdate> corrections = List.of(
+                update(31L, 0, "Glucemia (1):", "105", AnalysisValueType.UNKNOWN, "mg/dl", glucoseRange),
+                update(null, 1, "TSH", "2,1", null, "mUI/L", tshRange));
+        List<NewAnalysisResult> recalculated = List.of(
+                new NewAnalysisResult(0, "Glucemia (1):", "105", AnalysisValueType.NUMERIC, "mg/dl",
+                        glucoseRange, ResultClassification.ABOVE_RANGE,
+                        ClassificationReason.VALUE_ABOVE_MAXIMUM),
+                new NewAnalysisResult(1, "TSH", "2,1", AnalysisValueType.NUMERIC, "mUI/L", tshRange,
+                        ResultClassification.WITHIN_RANGE, ClassificationReason.VALUE_WITHIN_RANGE));
+        List<ConfirmedAnalysisResultUpdate> replacements = List.of(
+                new ConfirmedAnalysisResultUpdate(31L, recalculated.getFirst()),
+                new ConfirmedAnalysisResultUpdate(null, recalculated.get(1)));
+        BloodAnalysis persisted = confirmedAnalysis(pending, LocalDate.of(2026, 10, 12), recalculated);
+        BiomarkerDefinition glucose = new BiomarkerDefinition(
+                "GLUCOSE_SERUM_PLASMA", "Glucosa", "http://loinc.org", "2345-7", "2.83",
+                "Glucose [Mass/volume] in Serum or Plasma", "MCnc", "Ser/Plas", "Qn", null, true,
+                List.of("Glucemia"), List.of(new BiomarkerUnit("mg/dl", "mg/dL", "mg/dL")));
+        BiomarkerAssociation glucoseAssociation = BiomarkerAssociation.matched(
+                AssociationReason.NORMALIZED_ALIAS_AND_UNIT, "GLUCOSE_SERUM_PLASMA");
+        BiomarkerAssociation tshAssociation = BiomarkerAssociation.unmatched(AssociationReason.NO_CATALOG_MATCH);
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
+        when(dao.updateConfirmed(7L, 11L, LocalDate.of(2026, 10, 12), replacements))
+                .thenReturn(Optional.of(persisted));
+        when(catalog.findActiveByNormalizedAlias("GLUCEMIA")).thenReturn(List.of(glucose));
+        when(catalog.updateResultAssociation(7L, 31L, glucoseAssociation)).thenReturn(true);
+        when(catalog.updateResultAssociation(7L, 32L, tshAssociation)).thenReturn(true);
+
+        BloodAnalysis updated = service(dao, NO_EXTRACTION, catalog)
+                .updateConfirmed(7L, 11L, LocalDate.of(2026, 10, 12), corrections)
+                .orElseThrow();
+
+        assertEquals(ResultClassification.ABOVE_RANGE, updated.results().getFirst().classification());
+        assertEquals(ClassificationReason.VALUE_ABOVE_MAXIMUM,
+                updated.results().getFirst().classificationReason());
+        assertEquals(glucoseAssociation, updated.results().getFirst().association());
+        assertEquals(tshAssociation, updated.results().get(1).association());
+        verify(dao).updateConfirmed(7L, 11L, LocalDate.of(2026, 10, 12), replacements);
+        verify(catalog).updateResultAssociation(7L, 31L, glucoseAssociation);
+        verify(catalog).updateResultAssociation(7L, 32L, tshAssociation);
+    }
+
+    @Test
+    void confirmedUpdateReturnsEmptyForAMissingAnalysis() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        when(dao.findById(7L, 99L)).thenReturn(Optional.empty());
+
+        Optional<BloodAnalysis> updated = service(dao, NO_EXTRACTION)
+                .updateConfirmed(7L, 99L, LocalDate.of(2026, 10, 12),
+                        List.of(update(null, 0, "Glucosa", "92", null, "mg/dL", null)));
+
+        assertEquals(Optional.empty(), updated);
+        verify(dao).findById(7L, 99L);
+        verify(dao, never()).updateConfirmed(anyLong(), anyLong(), any(), any());
+    }
+
+    @Test
+    void pendingAnalysisDoesNotReachConfirmedUpdatePersistence() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(persistedAnalysis(validRequest())));
+
+        assertThrows(IllegalStateException.class, () -> service(dao, NO_EXTRACTION)
+                .updateConfirmed(7L, 11L, LocalDate.of(2026, 10, 12),
+                        List.of(update(null, 0, "Glucosa", "92", null, "mg/dL", null))));
+
+        verify(dao, never()).updateConfirmed(anyLong(), anyLong(), any(), any());
+    }
+
+    @Test
+    void invalidConfirmedUpdateDoesNotReachPersistence() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
+        LocalDate date = LocalDate.of(2026, 10, 12);
+        List<PendingAnalysisResultUpdate> duplicatePositions = List.of(
+                update(null, 0, "Glucosa", "92", null, "mg/dL", null),
+                update(null, 0, "TSH", "2,1", null, "mUI/L", null));
+        List<PendingAnalysisResultUpdate> blankName = List.of(
+                update(null, 0, " ", "92", null, "mg/dL", null));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.updateConfirmed(7L, 11L, null, List.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.updateConfirmed(7L, 11L, LocalDate.now().plusDays(1), List.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.updateConfirmed(7L, 11L, date, List.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.updateConfirmed(7L, 11L, date, duplicatePositions));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.updateConfirmed(7L, 11L, date, blankName));
+
+        verifyNoInteractions(dao);
+    }
+
+    @Test
+    void rejectsAConfirmedResultIdThatDoesNotBelongToTheAnalysis() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysis pending = persistedAnalysis(validRequest());
+        BloodAnalysis current = confirmedAnalysis(pending, LocalDate.of(2026, 10, 10),
+                List.of(result(0, "Glucosa")));
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
+
+        assertThrows(IllegalArgumentException.class, () -> service(dao, NO_EXTRACTION)
+                .updateConfirmed(7L, 11L, LocalDate.of(2026, 10, 12),
+                        List.of(update(999L, 0, "Glucosa", "92", null, "mg/dL", null))));
+
+        verify(dao, never()).updateConfirmed(anyLong(), anyLong(), any(), any());
     }
 
     @Test

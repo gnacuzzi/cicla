@@ -9,6 +9,7 @@ import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
+import ar.edu.itba.cicla.model.analysis.ConfirmedAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssueCode;
@@ -158,7 +159,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
                 .map(BloodAnalysisServiceImpl::toResult)
                 .map(ResultClassifier::classify)
                 .toList();
-        validateDraftResults(results, correctedResults);
+        validateStructuredResults(results, correctedResults);
         List<ExtractionIssue> remainingIssues = remainingIssues(pending, analysisDate, results);
 
         Optional<BloodAnalysis> updated = dao.updatePending(
@@ -167,6 +168,40 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
             throw new IllegalStateException("Analysis is no longer pending");
         }
         return updated;
+    }
+
+    @Override
+    @Transactional
+    public Optional<BloodAnalysis> updateConfirmed(long patientId, long analysisId,
+                                                   LocalDate analysisDate,
+                                                   List<PendingAnalysisResultUpdate> results) {
+        requirePositive(patientId, "patientId");
+        requirePositive(analysisId, "analysisId");
+        validateConfirmedUpdate(analysisDate, results);
+
+        List<NewAnalysisResult> correctedResults = results.stream()
+                .map(BloodAnalysisServiceImpl::toResult)
+                .map(ResultClassifier::classify)
+                .toList();
+        validateConfirmation(analysisDate, correctedResults);
+        validateStructuredResults(results, correctedResults);
+
+        Optional<BloodAnalysis> current = dao.findById(patientId, analysisId);
+        if (current.isEmpty()) return Optional.empty();
+        BloodAnalysis confirmed = current.orElseThrow();
+        if (confirmed.status() != AnalysisStatus.CONFIRMED) {
+            throw new IllegalStateException("Only confirmed analyses can be updated");
+        }
+        validateResultIds(confirmed.results(), results);
+
+        List<ConfirmedAnalysisResultUpdate> replacements = java.util.stream.IntStream
+                .range(0, results.size())
+                .mapToObj(index -> new ConfirmedAnalysisResultUpdate(
+                        results.get(index).id(), correctedResults.get(index)))
+                .toList();
+        BloodAnalysis updated = dao.updateConfirmed(patientId, analysisId, analysisDate, replacements)
+                .orElseThrow(() -> new IllegalStateException("Analysis is no longer confirmed"));
+        return Optional.of(associateBiomarkers(patientId, updated));
     }
 
     @Override
@@ -265,8 +300,8 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         if (!valid) throw new IllegalArgumentException("result positions and ids must be unique");
     }
 
-    private static void validateDraftResults(List<PendingAnalysisResultUpdate> updates,
-                                             List<NewAnalysisResult> results) {
+    private static void validateStructuredResults(List<PendingAnalysisResultUpdate> updates,
+                                                  List<NewAnalysisResult> results) {
         for (int index = 0; index < results.size(); index++) {
             PendingAnalysisResultUpdate update = updates.get(index);
             NewAnalysisResult result = results.get(index);
@@ -409,6 +444,18 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         boolean complete = results.stream().allMatch(result -> hasText(result.originalName())
                 && hasText(result.value()));
         if (!complete) throw new IllegalArgumentException("result name and value are required");
+    }
+
+    private static void validateConfirmedUpdate(LocalDate analysisDate,
+                                                List<PendingAnalysisResultUpdate> results) {
+        if (analysisDate == null) throw new IllegalArgumentException("analysisDate is required");
+        if (analysisDate.isAfter(LocalDate.now())) {
+            throw new IllegalArgumentException("analysisDate must not be in the future");
+        }
+        if (results == null || results.isEmpty()) {
+            throw new IllegalArgumentException("at least one result is required");
+        }
+        validateUpdates(results);
     }
 
     private static BloodAnalysis idempotentConfirmation(BloodAnalysis analysis, LocalDate analysisDate,
