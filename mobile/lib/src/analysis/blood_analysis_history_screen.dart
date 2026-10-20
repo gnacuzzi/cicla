@@ -7,6 +7,7 @@ import 'blood_analysis_detail_screen.dart';
 import 'blood_analysis_review_screen.dart';
 import 'blood_analysis_upload_screen.dart';
 import 'file_size_label.dart';
+import 'biomarker_evolution_screen.dart';
 
 class BloodAnalysisHistoryScreen extends StatefulWidget {
   const BloodAnalysisHistoryScreen({super.key, required this.apiClient});
@@ -109,6 +110,17 @@ class _BloodAnalysisHistoryScreenState
         style: editorialStyle.copyWith(fontSize: 24),
       ),
       actions: [
+        IconButton(
+          key: const Key('open-biomarker-evolution'),
+          tooltip: 'Evolución de biomarcadores',
+          onPressed: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) =>
+                  BiomarkerEvolutionScreen(apiClient: widget.apiClient),
+            ),
+          ),
+          icon: const Icon(Icons.show_chart_rounded),
+        ),
         IconButton(
           key: const Key('open-analysis-upload'),
           tooltip: 'Cargar estudio',

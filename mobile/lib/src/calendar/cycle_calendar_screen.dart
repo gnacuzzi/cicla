@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../analysis/blood_analysis_history_screen.dart';
+import '../analysis/biomarker_evolution_screen.dart';
 import '../api/cicla_api_client.dart';
 import '../config/app_config.dart';
 import '../history/period_history_screen.dart';
@@ -110,6 +111,14 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => BloodAnalysisHistoryScreen(apiClient: widget.apiClient),
+      ),
+    );
+  }
+
+  void _openBiomarkerEvolution() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => BiomarkerEvolutionScreen(apiClient: widget.apiClient),
       ),
     );
   }
@@ -246,6 +255,12 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                           tooltip: 'Estudios médicos',
                           onPressed: _openBloodAnalysisHistory,
                           icon: const Icon(Icons.biotech_outlined),
+                        ),
+                        IconButton(
+                          key: const Key('open-biomarker-evolution'),
+                          tooltip: 'Evolución de biomarcadores',
+                          onPressed: _openBiomarkerEvolution,
+                          icon: const Icon(Icons.show_chart_rounded),
                         ),
                         IconButton(
                           tooltip: 'Historial de períodos',

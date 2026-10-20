@@ -318,6 +318,21 @@ class CiclaApiClient {
         .toList();
   }
 
+  Future<BiomarkerEvolution> getBiomarkerEvolution(String code) async {
+    final response = await _personalRequest(
+      (headers) =>
+          _httpClient.get(config.biomarkerEvolutionUri(code), headers: headers),
+    );
+    if (response.statusCode != 200) {
+      throw const CiclaApiException(
+        'No pudimos cargar la evolución de este biomarcador.',
+      );
+    }
+    return BiomarkerEvolution.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
   Future<List<BloodAnalysis>> getPendingBloodAnalyses() async {
     final uri = config.analysesUri.replace(
       queryParameters: const {'status': 'PENDING_REVIEW'},
@@ -748,6 +763,8 @@ class BloodAnalysisResult {
     required this.unit,
     required this.referenceRange,
     required this.classification,
+    this.classificationReason,
+    this.association,
   });
 
   final int id;
@@ -757,6 +774,8 @@ class BloodAnalysisResult {
   final String? unit;
   final BloodAnalysisReferenceRange? referenceRange;
   final String classification;
+  final String? classificationReason;
+  final BloodAnalysisAssociation? association;
 
   factory BloodAnalysisResult.fromJson(Map<String, dynamic> json) =>
       BloodAnalysisResult(
@@ -771,7 +790,171 @@ class BloodAnalysisResult {
                 json['referenceRange'] as Map<String, dynamic>,
               ),
         classification: json['classification'] as String,
+        classificationReason: json['classificationReason'] as String?,
+        association: json['association'] == null
+            ? null
+            : BloodAnalysisAssociation.fromJson(
+                json['association'] as Map<String, dynamic>,
+              ),
       );
+}
+
+class BloodAnalysisAssociation {
+  const BloodAnalysisAssociation({
+    required this.status,
+    required this.reason,
+    required this.biomarkerCode,
+    this.candidateCodes = const [],
+  });
+
+  final String status;
+  final String reason;
+  final String? biomarkerCode;
+  final List<String> candidateCodes;
+
+  factory BloodAnalysisAssociation.fromJson(Map<String, dynamic> json) =>
+      BloodAnalysisAssociation(
+        status: json['status'] as String,
+        reason: json['reason'] as String,
+        biomarkerCode: json['biomarkerCode'] as String?,
+        candidateCodes: List<String>.from(
+          json['candidateCodes'] as List? ?? [],
+        ),
+      );
+}
+
+class BiomarkerEvolution {
+  const BiomarkerEvolution({
+    required this.code,
+    required this.displayName,
+    required this.measurements,
+    required this.series,
+  });
+
+  final String code;
+  final String displayName;
+  final List<BiomarkerMeasurement> measurements;
+  final List<BiomarkerSeries> series;
+
+  factory BiomarkerEvolution.fromJson(Map<String, dynamic> json) {
+    final biomarker = json['biomarker'] as Map<String, dynamic>;
+    return BiomarkerEvolution(
+      code: biomarker['code'] as String,
+      displayName: biomarker['displayName'] as String,
+      measurements: (json['measurements'] as List)
+          .map(
+            (item) =>
+                BiomarkerMeasurement.fromJson(item as Map<String, dynamic>),
+          )
+          .toList(),
+      series: (json['series'] as List)
+          .map((item) => BiomarkerSeries.fromJson(item as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
+
+class BiomarkerMeasurement {
+  const BiomarkerMeasurement({
+    required this.resultId,
+    required this.analysisId,
+    required this.analysisDate,
+    required this.originalName,
+    required this.value,
+    required this.valueType,
+    required this.unit,
+    required this.referenceRange,
+    required this.classification,
+    required this.classificationReason,
+    required this.documentFileName,
+    required this.plotEligibility,
+    required this.seriesKey,
+    required this.exclusionReason,
+  });
+
+  final int resultId;
+  final int analysisId;
+  final String? analysisDate;
+  final String? originalName;
+  final String? value;
+  final String valueType;
+  final String? unit;
+  final BloodAnalysisReferenceRange? referenceRange;
+  final String classification;
+  final String classificationReason;
+  final String documentFileName;
+  final String plotEligibility;
+  final String? seriesKey;
+  final String? exclusionReason;
+
+  DateTime? get date =>
+      analysisDate == null ? null : DateTime.tryParse(analysisDate!);
+
+  factory BiomarkerMeasurement.fromJson(Map<String, dynamic> json) {
+    final plot = json['plot'] as Map<String, dynamic>;
+    final document = json['document'] as Map<String, dynamic>;
+    return BiomarkerMeasurement(
+      resultId: json['resultId'] as int,
+      analysisId: json['analysisId'] as int,
+      analysisDate: json['analysisDate'] as String?,
+      originalName: json['originalName'] as String?,
+      value: json['value'] as String?,
+      valueType: json['valueType'] as String,
+      unit: json['unit'] as String?,
+      referenceRange: json['referenceRange'] == null
+          ? null
+          : BloodAnalysisReferenceRange.fromJson(
+              json['referenceRange'] as Map<String, dynamic>,
+            ),
+      classification: json['classification'] as String,
+      classificationReason: json['classificationReason'] as String,
+      documentFileName: document['fileName'] as String,
+      plotEligibility: plot['eligibility'] as String,
+      seriesKey: plot['seriesKey'] as String?,
+      exclusionReason: plot['exclusionReason'] as String?,
+    );
+  }
+}
+
+class BiomarkerSeries {
+  const BiomarkerSeries({
+    required this.key,
+    required this.unit,
+    required this.points,
+  });
+
+  final String key;
+  final String unit;
+  final List<BiomarkerPoint> points;
+
+  factory BiomarkerSeries.fromJson(Map<String, dynamic> json) =>
+      BiomarkerSeries(
+        key: json['key'] as String,
+        unit: json['unit'] as String,
+        points: (json['points'] as List)
+            .map(
+              (item) => BiomarkerPoint.fromJson(item as Map<String, dynamic>),
+            )
+            .toList(),
+      );
+}
+
+class BiomarkerPoint {
+  const BiomarkerPoint({
+    required this.resultId,
+    required this.date,
+    required this.value,
+  });
+
+  final int resultId;
+  final DateTime date;
+  final double value;
+
+  factory BiomarkerPoint.fromJson(Map<String, dynamic> json) => BiomarkerPoint(
+    resultId: json['resultId'] as int,
+    date: DateTime.parse(json['analysisDate'] as String),
+    value: (json['numericValue'] as num).toDouble(),
+  );
 }
 
 class BloodAnalysisResultUpdate {

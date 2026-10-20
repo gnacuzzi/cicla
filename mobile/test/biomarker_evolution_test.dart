@@ -1,0 +1,613 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
+import 'package:cicla_mobile/src/analysis/biomarker_evolution_screen.dart';
+import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
+import 'package:cicla_mobile/src/api/cicla_api_client.dart';
+import 'package:cicla_mobile/src/calendar/cycle_calendar_screen.dart';
+import 'package:cicla_mobile/src/config/app_config.dart';
+import 'package:cicla_mobile/src/theme/cicla_theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+const _config = AppConfig(apiBaseUrl: 'http://localhost:8080');
+
+Future<void> _show(
+  WidgetTester tester,
+  CiclaApiClient api, {
+  bool calendar = false,
+  double width = 390,
+}) async {
+  await tester.binding.setSurfaceSize(Size(width, 844));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildCiclaTheme(),
+      home: calendar
+          ? CycleCalendarScreen(config: _config, apiClient: api)
+          : BiomarkerEvolutionScreen(apiClient: api),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets(
+    'overview lists all stored biomarkers with their own graphs and no single selector',
+    (tester) async {
+      final backend = _Backend();
+      backend.analyses = [
+        _analysis(
+          results: [
+            _result(501, 'Glucosa', 'glucose'),
+            _result(601, 'TSH', 'tsh'),
+          ],
+        ),
+      ];
+      await _show(tester, backend.client, calendar: true);
+      await tester.tap(find.byKey(const Key('open-biomarker-evolution')));
+      await tester.pumpAndSettle();
+      expect(find.text('Tus biomarcadores'), findsOneWidget);
+      expect(find.text('Glucosa plasmática'), findsOneWidget);
+      expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+      expect(find.byType(DataTable), findsNothing);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('open-measurements-tsh')),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Tirotrofina'), findsOneWidget);
+      expect(
+        backend.requests,
+        containsAll([
+          '/api/biomarkers/glucose/evolution',
+          '/api/biomarkers/tsh/evolution',
+        ]),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'graph opens the chronological table and a row opens the result for that date',
+    (tester) async {
+      final backend = _Backend();
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        [
+          _measurement(502, '2026-10-01', 105),
+          _measurement(501, '2026-08-01', 92),
+        ],
+      );
+      await _show(tester, backend.client);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('open-chart-glucose|mg/dL')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('open-chart-glucose|mg/dL')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BiomarkerMeasurementsScreen), findsOneWidget);
+      expect(find.byType(BiomarkerEvolutionChart), findsNothing);
+      final table = tester.widget<DataTable>(find.byType(DataTable));
+      expect(
+        table.rows.map((row) => (row.cells.first.child as TextButton).key),
+        [
+          const Key('evolution-measurement-501'),
+          const Key('evolution-measurement-502'),
+        ],
+      );
+      // Clicking the value, rather than only the date button, selects the row.
+      await tester.tap(find.text('105'));
+      await tester.pumpAndSettle();
+      expect(find.text('Detalle de la medición'), findsOneWidget);
+      expect(find.text('105 mg/dL'), findsOneWidget);
+      expect(find.text('1 de octubre de 2026'), findsOneWidget);
+      expect(find.text('Rango de referencia: 70 - 110'), findsOneWidget);
+      expect(find.text('octubre.pdf'), findsOneWidget);
+      backend.failDocument = true;
+      await tester.tap(find.byKey(const Key('evolution-open-document')));
+      await tester.pumpAndSettle();
+      final viewer = tester.widget<BloodAnalysisDocumentScreen>(
+        find.byType(BloodAnalysisDocumentScreen),
+      );
+      expect(viewer.analysisId, 58);
+      expect(viewer.fileName, 'octubre.pdf');
+      expect(backend.requests.last, '/api/analyses/58/document');
+    },
+  );
+
+  testWidgets(
+    'keeps different units in separate graphs within the same biomarker and retains bounded results in its table',
+    (tester) async {
+      final backend = _Backend();
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        [
+          _measurement(501, '2026-08-01', 92),
+          _measurement(502, '2026-10-01', 5.2, unit: 'mmol/L'),
+          _measurement(
+            503,
+            '2026-09-01',
+            null,
+            value: '< 5',
+            exclusion: 'BOUNDED_VALUE',
+          ),
+        ],
+      );
+      await _show(tester, backend.client);
+      final charts = tester
+          .widgetList<BiomarkerEvolutionChart>(
+            find.byType(BiomarkerEvolutionChart),
+          )
+          .toList();
+      expect(charts.map((chart) => chart.series.unit), ['mg/dL', 'mmol/L']);
+      expect(charts.first.series.points.map((point) => point.resultId), [501]);
+      expect(charts.last.series.points.map((point) => point.resultId), [502]);
+      expect(find.byType(ChoiceChip), findsNothing);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('open-measurements-glucose')),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('open-measurements-glucose')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('open-measurements-glucose')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<DataTable>(find.byType(DataTable)).rows.length, 3);
+      await tester.ensureVisible(
+        find.byKey(const Key('evolution-measurement-503')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('evolution-measurement-503')));
+      await tester.pumpAndSettle();
+      expect(find.text('< 5 mg/dL'), findsOneWidget);
+      expect(find.textContaining('Fuera del gráfico:'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'one biomarker can fail and retry without preventing the others from loading',
+    (tester) async {
+      final backend = _Backend();
+      backend.analyses = [
+        _analysis(
+          results: [
+            _result(501, 'Glucosa', 'glucose'),
+            _result(601, 'TSH', 'tsh'),
+          ],
+        ),
+      ];
+      backend.failedCodes.add('glucose');
+      await _show(tester, backend.client);
+      expect(
+        find.byKey(const ValueKey('retry-biomarker-glucose')),
+        findsOneWidget,
+      );
+      expect(find.text('Tirotrofina'), findsOneWidget);
+      backend.failedCodes.clear();
+      await tester.tap(find.byKey(const ValueKey('retry-biomarker-glucose')));
+      await tester.pumpAndSettle();
+      expect(find.text('Glucosa plasmática'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('retry-biomarker-glucose')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets('a late card response cannot overwrite the refreshed overview', (
+    tester,
+  ) async {
+    final backend = _Backend();
+    final delayed = Completer<http.Response>();
+    backend.delayedGlucose = delayed;
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: BiomarkerEvolutionScreen(apiClient: backend.client),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    backend.delayedGlucose = null;
+    backend.evolutions['glucose'] = _evolution(
+      'glucose',
+      'Glucosa actualizada',
+      [_measurement(505, '2026-10-10', 99)],
+    );
+    await tester.tap(find.byKey(const Key('refresh-evolution')));
+    await tester.pumpAndSettle();
+    expect(find.text('Glucosa actualizada'), findsOneWidget);
+    delayed.complete(
+      http.Response(
+        jsonEncode(
+          _evolution('glucose', 'Respuesta anterior', [
+            _measurement(501, '2026-08-01', 92),
+          ]),
+        ),
+        200,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Glucosa actualizada'), findsOneWidget);
+    expect(find.text('Respuesta anterior'), findsNothing);
+    expect(
+      tester
+          .widget<BiomarkerEvolutionChart>(find.byType(BiomarkerEvolutionChart))
+          .series
+          .points
+          .single
+          .resultId,
+      505,
+    );
+  });
+
+  testWidgets(
+    'shows ambiguous and unmatched results separately and excludes drafts',
+    (tester) async {
+      final backend = _Backend();
+      backend.analyses = [
+        _analysis(
+          results: [
+            _result(501, 'Glucosa', 'glucose'),
+            _result(701, 'Resultado ambiguo', null, status: 'AMBIGUOUS'),
+            _result(702, 'Resultado sin asociación', null, status: 'UNMATCHED'),
+          ],
+        ),
+        _analysis(
+          id: 99,
+          status: 'PENDING_REVIEW',
+          results: [_result(999, 'Borrador', 'draft')],
+        ),
+      ];
+      await _show(tester, backend.client);
+      expect(find.text('Borrador'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('unassociated-result-701')),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Resultado ambiguo'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('unassociated-result-702')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Resultado sin asociación'), findsOneWidget);
+      expect(backend.requests.any((path) => path.contains('/draft/')), isFalse);
+    },
+  );
+
+  testWidgets(
+    'refreshes the table after leaving an analysis and the overview after leaving the table',
+    (tester) async {
+      final backend = _Backend();
+      await _show(tester, backend.client);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('open-measurements-glucose')),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('open-measurements-glucose')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('open-measurements-glucose')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('evolution-measurement-501')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('evolution-open-analysis')));
+      await tester.pumpAndSettle();
+      expect(find.text('Detalle del estudio'), findsOneWidget);
+      backend.analyses = [];
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        [],
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Este biomarcador todavía no tiene mediciones confirmadas.'),
+        findsOneWidget,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Todavía no tenés resultados confirmados'),
+        findsOneWidget,
+      );
+      expect(find.byType(BiomarkerEvolutionChart), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'handles an empty account without requesting an arbitrary biomarker',
+    (tester) async {
+      final backend = _Backend()..analyses = [];
+      await _show(tester, backend.client, width: 320);
+      expect(
+        find.textContaining('Todavía no tenés resultados confirmados'),
+        findsOneWidget,
+      );
+      expect(backend.requests, ['/api/analyses']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'biomarkers without comparable points still open their ordered table with missing dates last',
+    (tester) async {
+      final backend = _Backend();
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        [
+          _measurement(503, null, 90, exclusion: 'MISSING_ANALYSIS_DATE'),
+          _measurement(
+            502,
+            '2026-10-01',
+            null,
+            value: '< 5',
+            exclusion: 'BOUNDED_VALUE',
+          ),
+          _measurement(
+            501,
+            '2026-08-01',
+            null,
+            value: 'Negativo',
+            exclusion: 'NON_NUMERIC_VALUE',
+          ),
+        ],
+      );
+      await _show(tester, backend.client, width: 320);
+      expect(
+        find.textContaining('No hay mediciones comparables'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('open-measurements-glucose')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('open-measurements-glucose')));
+      await tester.pumpAndSettle();
+      final table = tester.widget<DataTable>(find.byType(DataTable));
+      expect(
+        table.rows.map((row) => (row.cells.first.child as TextButton).key),
+        [
+          const Key('evolution-measurement-501'),
+          const Key('evolution-measurement-502'),
+          const Key('evolution-measurement-503'),
+        ],
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('can retry the source list and a table load independently', (
+    tester,
+  ) async {
+    final backend = _Backend()..failSources = true;
+    await _show(tester, backend.client);
+    expect(find.text('No pudimos cargar tus biomarcadores.'), findsOneWidget);
+    backend.failSources = false;
+    await tester.tap(find.text('Reintentar'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('open-measurements-glucose')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const ValueKey('open-measurements-glucose')));
+    await tester.pumpAndSettle();
+    backend.failEvolution = true;
+    await tester.tap(find.byTooltip('Actualizar mediciones'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No pudimos cargar las mediciones de este biomarcador.'),
+      findsOneWidget,
+    );
+    backend.failEvolution = false;
+    await tester.tap(find.text('Reintentar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DataTable), findsOneWidget);
+  });
+
+  test('evolution requests reuse session expiry and reject previous-session responses', () async {
+    final response = Completer<http.Response>();
+    final api = CiclaApiClient(
+      config: _config,
+      httpClient: MockClient((_) => response.future),
+    )..setAccessToken('first-session');
+    final request = api.getBiomarkerEvolution('glucose');
+    final assertion = expectLater(
+      request,
+      throwsA(isA<SessionExpiredException>()),
+    );
+    api.setAccessToken('second-session');
+    response.complete(
+      http.Response(jsonEncode(_evolution('glucose', 'Glucosa', [])), 200),
+    );
+    await assertion;
+    var expired = false;
+    final unauthorized =
+        CiclaApiClient(
+            config: _config,
+            httpClient: MockClient((_) async => http.Response('', 401)),
+          )
+          ..setAccessToken('expired')
+          ..onSessionExpired = () => expired = true;
+    await expectLater(
+      unauthorized.getBiomarkerEvolution('glucose'),
+      throwsA(isA<SessionExpiredException>()),
+    );
+    expect(expired, isTrue);
+  });
+}
+
+class _Backend {
+  late final client = CiclaApiClient(
+    config: _config,
+    httpClient: MockClient(_respond),
+  )..setAccessToken('test-token');
+  final requests = <String>[];
+  var failSources = false;
+  var failEvolution = false;
+  final failedCodes = <String>{};
+  var failDocument = false;
+  Completer<http.Response>? delayedGlucose;
+  List<Map<String, dynamic>> analyses = [_analysis()];
+  final evolutions = {
+    'glucose': _evolution('glucose', 'Glucosa plasmática', [
+      _measurement(501, '2026-08-01', 92),
+      _measurement(502, '2026-10-01', 105),
+    ]),
+    'tsh': _evolution('tsh', 'Tirotrofina', [
+      _measurement(601, '2026-08-01', 2.5, unit: 'mUI/L', code: 'tsh'),
+    ]),
+  };
+
+  Future<http.Response> _respond(http.Request request) async {
+    expect(request.headers['Authorization'], 'Bearer test-token');
+    requests.add(request.url.path);
+    if (request.url.path == '/api/periods') return http.Response('[]', 200);
+    if (request.url.path == '/api/analyses') {
+      return http.Response(jsonEncode(analyses), failSources ? 500 : 200);
+    }
+    if (request.url.path == '/api/analyses/47') {
+      return http.Response(jsonEncode(_analysis()), 200);
+    }
+    if (request.url.path.endsWith('/document')) {
+      return http.Response('', failDocument ? 500 : 404);
+    }
+    if (request.url.path == '/api/biomarkers/glucose/evolution' &&
+        delayedGlucose != null) {
+      return delayedGlucose!.future;
+    }
+    final code = request.url.pathSegments[2];
+    return http.Response(
+      jsonEncode(evolutions[code]),
+      failEvolution || failedCodes.contains(code) ? 500 : 200,
+    );
+  }
+}
+
+Map<String, dynamic> _analysis({
+  int id = 47,
+  String status = 'CONFIRMED',
+  List<Map<String, dynamic>>? results,
+}) => {
+  'id': id,
+  'status': status,
+  'extractionStatus': 'COMPLETED',
+  'analysisDate': '2026-08-01',
+  'document': {
+    'id': 81,
+    'fileName': 'agosto.pdf',
+    'contentType': 'application/pdf',
+    'sizeBytes': 300,
+  },
+  'results': results ?? [_result(501, 'Glucosa', 'glucose')],
+};
+
+Map<String, dynamic> _result(
+  int id,
+  String name,
+  String? code, {
+  String status = 'MATCHED',
+}) => {
+  'id': id,
+  'originalName': name,
+  'value': '92',
+  'valueType': 'NUMERIC',
+  'unit': 'mg/dL',
+  'referenceRange': null,
+  'classification': 'UNCLASSIFIED',
+  'classificationReason': 'MISSING_REFERENCE_RANGE',
+  'association': {
+    'status': status,
+    'reason': status == 'MATCHED' ? 'CATALOG_ALIAS' : 'NO_MATCH',
+    'biomarkerCode': code,
+    'candidateCodes': [],
+  },
+};
+
+Map<String, dynamic> _measurement(
+  int id,
+  String? date,
+  num? numericValue, {
+  String? value,
+  String unit = 'mg/dL',
+  String code = 'glucose',
+  String? exclusion,
+}) => {
+  'resultId': id,
+  'analysisId': id == 502 ? 58 : 47,
+  'analysisDate': date,
+  'originalName': code == 'tsh' ? 'TSH' : 'Glucosa en sangre',
+  'value': value ?? numericValue.toString(),
+  'numericValue': numericValue,
+  'valueType': exclusion == 'BOUNDED_VALUE' ? 'NUMERIC_BOUND' : 'NUMERIC',
+  'unit': unit,
+  'normalizedUnit': unit,
+  'referenceRange': {
+    'minimum': '70',
+    'maximum': id == 502 ? '110' : '100',
+    'originalText': id == 502 ? '70 - 110' : '70 - 100',
+  },
+  'classification': 'UNCLASSIFIED',
+  'classificationReason': 'MISSING_REFERENCE_RANGE',
+  'document': {'id': id, 'fileName': id == 502 ? 'octubre.pdf' : 'agosto.pdf'},
+  'plot': {
+    'eligibility': exclusion == null ? 'ELIGIBLE' : 'INELIGIBLE',
+    'seriesKey': exclusion == null ? '$code|$unit' : null,
+    'exclusionReason': exclusion,
+  },
+};
+
+Map<String, dynamic> _evolution(
+  String code,
+  String name,
+  List<Map<String, dynamic>> measurements,
+) {
+  final bySeries = <String, List<Map<String, dynamic>>>{};
+  for (final measurement in measurements) {
+    final plot = measurement['plot'] as Map<String, dynamic>;
+    if (plot['eligibility'] == 'ELIGIBLE') {
+      bySeries
+          .putIfAbsent(plot['seriesKey'] as String, () => [])
+          .add(measurement);
+    }
+  }
+  return {
+    'biomarker': {'code': code, 'displayName': name},
+    'order': 'ASC',
+    'measurements': measurements,
+    'series': [
+      for (final entry in bySeries.entries)
+        {
+          'key': entry.key,
+          'unit': entry.value.first['unit'],
+          'points': [
+            for (final measurement in entry.value)
+              {
+                'resultId': measurement['resultId'],
+                'analysisId': measurement['analysisId'],
+                'analysisDate': measurement['analysisDate'],
+                'numericValue': measurement['numericValue'],
+              },
+          ],
+        },
+    ],
+  };
+}
