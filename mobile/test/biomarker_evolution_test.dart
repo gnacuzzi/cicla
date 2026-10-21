@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
 import 'package:cicla_mobile/src/analysis/biomarker_evolution_screen.dart';
+import 'package:cicla_mobile/src/analysis/blood_analysis_detail_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/calendar/cycle_calendar_screen.dart';
@@ -117,6 +118,182 @@ void main() {
       expect(viewer.analysisId, 58);
       expect(viewer.fileName, 'octubre.pdf');
       expect(backend.requests.last, '/api/analyses/58/document');
+    },
+  );
+
+  testWidgets(
+    'opens each selected study and PDF while preserving complete conditional and ambiguous ranges',
+    (tester) async {
+      const ranges = [
+        'Rangos según la condición informada:\n'
+            'Condición A: 70 a 100 mg/dL\n'
+            'Condición B: 75 a 110 mg/dL\n'
+            'Condición C: 80 a 115 mg/dL\n'
+            'Condición D: 85 a 120 mg/dL\n'
+            'Consultar la condición registrada en el estudio.',
+        'Rango ambiguo informado por el laboratorio:\n'
+            'Intervalo A: 60 a 90 mg/dL\n'
+            'Intervalo B: 80 a 110 mg/dL\n'
+            'Intervalo C: 90 a 130 mg/dL\n'
+            'No se identifica cuál corresponde al resultado.\n'
+            'Se conserva el texto completo sin elegir un intervalo.',
+      ];
+      final backend = _Backend();
+      final measurements = [
+        _measurement(501, '2026-08-01', 92),
+        _measurement(502, '2026-10-01', 105),
+      ];
+      for (var index = 0; index < measurements.length; index++) {
+        measurements[index]['referenceRange'] = {
+          'minimum': null,
+          'maximum': null,
+          'originalText': ranges[index],
+        };
+        measurements[index]['classificationReason'] =
+            'AMBIGUOUS_REFERENCE_RANGE';
+      }
+      backend.analyses = [
+        for (final measurement in measurements)
+          _analysis(
+              id: measurement['analysisId'] as int,
+              results: [
+                _result(measurement['resultId'] as int, 'Glucosa', 'glucose')
+                  ..['value'] = measurement['value']
+                  ..['referenceRange'] = measurement['referenceRange']
+                  ..['classificationReason'] =
+                      measurement['classificationReason'],
+              ],
+            )
+            ..['analysisDate'] = measurement['analysisDate']
+            ..['document'] = {
+              ...measurement['document'] as Map<String, dynamic>,
+              'contentType': 'application/pdf',
+              'sizeBytes': 300,
+            },
+      ];
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        measurements.reversed.toList(),
+      );
+      await _show(tester, backend.client, width: 320);
+      final chart = find.byKey(const ValueKey('open-chart-glucose|mg/dL'));
+      await tester.ensureVisible(chart);
+      await tester.pumpAndSettle();
+      await tester.tap(chart);
+      await tester.pumpAndSettle();
+
+      // Select the newer study first so the test cannot rely on list order.
+      for (final index in [1, 0]) {
+        final measurement = measurements[index];
+        final analysisId = measurement['analysisId'] as int;
+        final fileName = (measurement['document'] as Map)['fileName'] as String;
+        final row = find.byKey(
+          Key('evolution-measurement-${measurement['resultId']}'),
+        );
+
+        Future<void> openMeasurement() async {
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          expect(
+            find.text('Rango de referencia: ${ranges[index]}'),
+            findsOneWidget,
+          );
+        }
+
+        void checkDocument() {
+          final viewer = tester.widget<BloodAnalysisDocumentScreen>(
+            find.byType(BloodAnalysisDocumentScreen),
+          );
+          expect(viewer.analysisId, analysisId);
+          expect(viewer.fileName, fileName);
+          expect(backend.requests.last, '/api/analyses/$analysisId/document');
+        }
+
+        await openMeasurement();
+        await tester.ensureVisible(
+          find.byKey(const Key('evolution-open-document')),
+        );
+        await tester.tap(find.byKey(const Key('evolution-open-document')));
+        await tester.pumpAndSettle();
+        checkDocument();
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        await openMeasurement();
+        await tester.ensureVisible(
+          find.byKey(const Key('evolution-open-analysis')),
+        );
+        await tester.tap(find.byKey(const Key('evolution-open-analysis')));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<BloodAnalysisDetailScreen>(
+                find.byType(BloodAnalysisDetailScreen),
+              )
+              .analysisId,
+          analysisId,
+        );
+        expect(backend.requests.last, '/api/analyses/$analysisId');
+        final range = find.text('Rango de referencia: ${ranges[index]}');
+        await tester.scrollUntilVisible(range, 200);
+        expect(range, findsOneWidget);
+        final text = tester.widget<Text>(range);
+        expect(text.maxLines, isNull);
+        expect(text.overflow, isNot(TextOverflow.ellipsis));
+        expect(
+          find.text('Rango de referencia: ${ranges[1 - index]}'),
+          findsNothing,
+        );
+        expect(find.text('Sin clasificar'), findsOneWidget);
+        final pdf = find.byKey(const Key('open-analysis-document'));
+        await tester.ensureVisible(pdf);
+        await tester.pumpAndSettle();
+        await tester.tap(pdf);
+        await tester.pumpAndSettle();
+        checkDocument();
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'downloads the selected study bytes and passes them to its viewer',
+    (tester) async {
+      final backend = _Backend();
+      backend.documents[47] = utf8.encode('%PDF-1.7\nDocumento de agosto');
+      backend.documents[58] = utf8.encode('%PDF-1.7\nDocumento de octubre');
+      for (final study in [
+        (id: 58, file: 'octubre.pdf'),
+        (id: 47, file: 'agosto.pdf'),
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildCiclaTheme(),
+            home: BloodAnalysisDocumentScreen(
+              key: ValueKey(study.id),
+              apiClient: backend.client,
+              analysisId: study.id,
+              fileName: study.file,
+              viewerBuilder: (bytes, fileName) {
+                expect(bytes, orderedEquals(backend.documents[study.id]!));
+                expect(fileName, study.file);
+                return const Text('Documento recibido');
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Documento recibido'), findsOneWidget);
+        expect(backend.requests.last, '/api/analyses/${study.id}/document');
+      }
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -678,6 +855,7 @@ class _Backend {
   var failEvolution = false;
   final failedCodes = <String>{};
   var failDocument = false;
+  final documents = <int, List<int>>{};
   Completer<http.Response>? delayedGlucose;
   List<Map<String, dynamic>> analyses = [_analysis()];
   final evolutions = {
@@ -697,11 +875,28 @@ class _Backend {
     if (request.url.path == '/api/analyses') {
       return http.Response(jsonEncode(analyses), failSources ? 500 : 200);
     }
-    if (request.url.path == '/api/analyses/47') {
-      return http.Response(jsonEncode(_analysis()), 200);
+    if (request.url.pathSegments.length == 3 &&
+        request.url.pathSegments[1] == 'analyses') {
+      final analysisId = int.tryParse(request.url.pathSegments.last);
+      final analysis = analyses
+          .where((item) => item['id'] == analysisId)
+          .firstOrNull;
+      return http.Response(
+        jsonEncode(analysis),
+        analysis == null ? 404 : 200,
+        headers: const {'content-type': 'application/json; charset=utf-8'},
+      );
     }
     if (request.url.path.endsWith('/document')) {
-      return http.Response('', failDocument ? 500 : 404);
+      final bytes = documents[int.tryParse(request.url.pathSegments[2])];
+      if (failDocument || bytes == null) {
+        return http.Response('', failDocument ? 500 : 404);
+      }
+      return http.Response.bytes(
+        bytes,
+        200,
+        headers: const {'content-type': 'application/pdf'},
+      );
     }
     if (request.url.path == '/api/biomarkers/glucose/evolution' &&
         delayedGlucose != null) {
