@@ -328,3 +328,29 @@ range updates as the selected date changes.
 Changes are submitted together only when saving. Corrections that remove days
 require confirmation before their uncovered symptoms are deleted.
 The centered trash action deletes the period after confirmation.
+
+## Editing and deleting symptoms
+
+The symptom list and calendar day sheets provide pencil and trash actions for each
+saved symptom. The shared editor prefills the selected symptom, uses the same
+frequency-ranked options as registration, and opens custom descriptions under
+`Otro`. The original date is shown without an editing control.
+
+Saving sends only the symptom text to `PATCH /api/symptoms/{id}`. Deletion requires
+confirmation and sends `DELETE /api/symptoms/{id}`. Successful changes update the
+visible list and symptom option order; closing a day sheet refreshes the period
+detail. Cancel does not change saved data. Errors preserve input and allow retry,
+and controls are disabled while a request is pending. The dialogs share the
+period confirmation style, with outlined Cancel and filled action buttons in one row.
+
+## Period day summary
+
+The period detail shows a horizontal summary, ordered from the inclusive start
+to the end date. Swipe left to move forward through its daily cards; each card
+shows the date and symptoms for that day, with an explicit empty state when none
+were registered. Dates outside that period are not included. The first and last
+days are marked. Each card offers `Agregar síntoma`, opening symptom registration
+with that day's date selected and refreshing the summary on return. Each symptom
+also has a pencil to open the shared editor directly, preserving the date and
+the horizontal position after saving.
+Changing the period dates resets the summary to its new first day.
