@@ -23,7 +23,11 @@ class _Api extends CiclaApiClient {
   @override
   Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async => [];
   @override
-  Future<PeriodRegistration> updatePeriodEnd(int id, DateTime endDate) async {
+  Future<PeriodRegistration> updatePeriodDates(
+    int id, {
+    required DateTime startDate,
+    required DateTime endDate,
+  }) async {
     writes++;
     if (fail) throw const CiclaApiException('Unavailable');
     period = PeriodRegistration(
@@ -51,10 +55,12 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
 }
 
 Future<void> chooseEnd(WidgetTester tester, String day) async {
-  await tester.tap(
-    find.descendant(of: find.byType(Dialog), matching: find.text(day)),
+  await tap(tester, find.byKey(const Key('period-edit-end')));
+  await tap(
+    tester,
+    find.byKey(Key('picker-day-2026-10-${day.padLeft(2, '0')}')),
   );
-  await tester.pumpAndSettle();
+  await tap(tester, find.text('Aceptar'));
 }
 
 Color? dayColor(WidgetTester tester, String date) => tester
@@ -138,25 +144,25 @@ void main() {
         ),
       );
       await tap(tester, find.byKey(const Key('day-2026-10-09')));
-      await tap(tester, find.byTooltip('Modificar finalización'));
-      expect(find.text('ÚLTIMO DÍA'), findsOneWidget);
+      await tap(tester, find.byTooltip('Editar período'));
+      expect(find.text('Inicio'), findsOneWidget);
+      expect(find.text('Finalización'), findsOneWidget);
       expect(find.text('12 de octubre de 2026'), findsOneWidget);
       expect(
         find.text('Elegí el último día real de tu período.'),
         findsNothing,
       );
       await chooseEnd(tester, '10');
-      expect(dayColor(tester, '2026-10-09'), CiclaColors.blush);
-      expect(dayColor(tester, '2026-10-11'), CiclaColors.background);
-      expect(find.text('Duración: 3 días'), findsOneWidget);
+      expect(find.text('10 de octubre de 2026'), findsOneWidget);
       await tap(tester, find.text('Cancelar'));
       expect(api.writes, 0);
-      await tap(tester, find.byTooltip('Modificar finalización'));
+      await tap(tester, find.byTooltip('Editar período'));
       await chooseEnd(tester, '10');
       await tap(tester, find.text('Guardar'));
+      await tap(tester, find.text('Confirmar'));
       expect(api.writes, 1);
       expect(api.period.durationDays, 3);
-      expect(find.text('Finalización del período guardada'), findsOneWidget);
+      expect(find.text('Período actualizado'), findsOneWidget);
       expect(
         tester.getSemantics(find.byKey(const Key('day-2026-10-10'))).label,
         contains('período registrado'),
@@ -176,17 +182,18 @@ void main() {
       final api = _Api()..fail = true;
       await showPage(tester, PeriodHistoryScreen(apiClient: api));
       await tap(tester, find.byKey(const Key('history-period-1')));
-      await tap(tester, find.byTooltip('Modificar finalización'));
+      await tap(tester, find.byTooltip('Editar período'));
       await chooseEnd(tester, '8');
-      expect(find.text('Duración: 1 día'), findsOneWidget);
       await tap(tester, find.text('Guardar'));
+      await tap(tester, find.text('Confirmar'));
       expect(
-        find.text('No pudimos guardar la finalización. Intentá de nuevo.'),
+        find.text('No pudimos guardar el período. Intentá de nuevo.'),
         findsOneWidget,
       );
       expect(api.period.durationDays, 5);
       api.fail = false;
       await tap(tester, find.text('Guardar'));
+      await tap(tester, find.text('Confirmar'));
       expect(
         find.byKey(const Key('period-detail-day-2026-10-08')),
         findsOneWidget,

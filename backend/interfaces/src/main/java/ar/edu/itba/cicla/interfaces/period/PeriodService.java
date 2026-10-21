@@ -8,4 +8,6 @@ public interface PeriodService {
     List<MenstrualPeriod> list(long patientId);
     MenstrualPeriod create(long patientId, LocalDate startDate);
     Optional<MenstrualPeriod> updateEnd(long patientId, long id, LocalDate endDate);
+    Optional<MenstrualPeriod> update(long patientId, long id, LocalDate startDate, LocalDate endDate);
+    boolean delete(long patientId, long id);
 }

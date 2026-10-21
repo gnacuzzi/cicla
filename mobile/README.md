@@ -317,3 +317,14 @@ verification, login through the UI, native Keychain persistence across fresh app
 instances, saved clinical data and a second account's empty history. It preserves
 any earlier simulator credential. Without `MAILPIT_URL`, the integration check is skipped.
 Stop the test backend and run `docker stop cicla-login-mailpit` when finished.
+
+## Editing periods
+
+The pencil beside the duration opens a single editor for the start date, end date,
+and calculated duration in days. Duration cannot be edited; changing either date
+recalculates it inclusively. Both date pickers show the draft period in pale pink,
+with the selected start or end date highlighted in dark pink. The highlighted
+range updates as the selected date changes.
+Changes are submitted together only when saving. Corrections that remove days
+require confirmation before their uncovered symptoms are deleted.
+The centered trash action deletes the period after confirmation.

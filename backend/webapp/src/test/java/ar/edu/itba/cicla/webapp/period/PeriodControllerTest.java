@@ -126,4 +126,39 @@ class PeriodControllerTest {
         verify(dao).create(1L, start, 5);
         verifyNoMoreInteractions(dao);
     }
+    @Test
+    void correctsStartAndBothDatesWithoutChangingIdentity() throws Exception {
+        editablePeriod();
+        when(dao.updateDates(eq(1L), eq(7L), any(), anyInt())).thenAnswer(invocation ->
+                Optional.of(new MenstrualPeriod(7L, 1L, invocation.getArgument(2), invocation.getArgument(3))));
+        mvc.perform(patch("/api/periods/7").contentType("application/json")
+                        .content("{\"startDate\":\"2027-01-03\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.durationDays").value(1))
+                .andExpect(jsonPath("$.endDate").value("2027-01-03"));
+        mvc.perform(patch("/api/periods/7").contentType("application/json")
+                        .content("{\"startDate\":\"2028-02-28\",\"endDate\":\"2028-03-01\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.durationDays").value(3));
+    }
+
+    @Test
+    void rejectsReversedAndMalformedDates() throws Exception {
+        editablePeriod();
+        for (String body : new String[]{"{\"startDate\":\"2027-01-04\"}",
+                "{\"startDate\":\"invalid\"}", "{\"startDate\":null,\"endDate\":null}"}) {
+            mvc.perform(patch("/api/periods/7").contentType("application/json").content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        verify(dao, never()).deleteUncoveredSymptoms(anyLong(), any(), any());
+    }
+
+    @Test
+    void deletesOnlyOwnedPeriodAndCleansItsOldRange() throws Exception {
+        editablePeriod();
+        when(dao.delete(1L, 7L)).thenReturn(true);
+        mvc.perform(delete("/api/periods/7")).andExpect(status().isNoContent());
+        verify(dao).deleteUncoveredSymptoms(1L, LocalDate.of(2026, 12, 30), LocalDate.of(2027, 1, 3));
+        mvc.perform(delete("/api/periods/99")).andExpect(status().isNotFound());
+        verify(dao, never()).delete(1L, 99L);
+    }
+
 }

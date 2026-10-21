@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,11 +43,17 @@ public class PeriodController {
     }
 
     @PatchMapping("/{id}")
-    public ResponseEntity<PeriodResponse> updatePeriodEnd(@PathVariable long id,
-                                                         @RequestBody UpdatePeriodEndRequest request) {
-        return periodService.updateEnd(CurrentPatient.id(), id, request.endDate())
+    public ResponseEntity<PeriodResponse> updatePeriod(@PathVariable long id,
+                                                      @RequestBody UpdatePeriodRequest request) {
+        return periodService.update(CurrentPatient.id(), id, request.startDate(), request.endDate())
                 .map(PeriodResponse::from)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deletePeriod(@PathVariable long id) {
+        return periodService.delete(CurrentPatient.id(), id)
+                ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
     }
 }

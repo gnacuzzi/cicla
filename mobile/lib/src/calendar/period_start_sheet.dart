@@ -4,7 +4,8 @@ import '../api/cicla_api_client.dart';
 import '../theme/cicla_theme.dart';
 import '../symptoms/day_symptoms.dart';
 import 'calendar_dates.dart';
-import 'period_end_editor.dart';
+import 'period_editor.dart';
+import 'period_delete_dialog.dart';
 
 class PeriodStartSheet extends StatefulWidget {
   const PeriodStartSheet({
@@ -15,6 +16,7 @@ class PeriodStartSheet extends StatefulWidget {
     this.previousPeriod,
     required this.onSave,
     this.onUpdated,
+    this.onDeleted,
   });
 
   final DateTime date;
@@ -28,6 +30,7 @@ class PeriodStartSheet extends StatefulWidget {
       DateTime(start.year, start.month, start.day + durationDays - 1);
   final Future<void> Function() onSave;
   final ValueChanged<PeriodRegistration>? onUpdated;
+  final VoidCallback? onDeleted;
 
   @override
   State<PeriodStartSheet> createState() => _PeriodStartSheetState();
@@ -215,14 +218,16 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
                   ),
                   if (widget.isRegistered)
                     IconButton.outlined(
-                      tooltip: 'Modificar finalización',
+                      tooltip: 'Editar período',
                       onPressed: () async {
-                        final updated = await editPeriodEnd(
+                        final updated = await editPeriod(
                           context,
                           widget.registration!,
                           widget.apiClient,
                         );
-                        if (!mounted || updated == null) return;
+                        if (!mounted || !context.mounted || updated == null) {
+                          return;
+                        }
                         widget.onUpdated?.call(updated);
                         if (context.mounted) Navigator.of(context).pop();
                       },
@@ -290,6 +295,25 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
                 label: Text(
                   _saving ? 'Guardando…' : 'Agregar día',
                   textAlign: TextAlign.center,
+                ),
+              ),
+            ],
+            if (widget.isRegistered) ...[
+              const SizedBox(height: 16),
+              Center(
+                child: TextButton.icon(
+                  onPressed: () async {
+                    final deleted = await deletePeriodWithConfirmation(
+                      context,
+                      widget.registration!,
+                      widget.apiClient,
+                    );
+                    if (!mounted || !context.mounted || !deleted) return;
+                    widget.onDeleted?.call();
+                    Navigator.of(context).pop();
+                  },
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Eliminar período'),
                 ),
               ),
             ],
