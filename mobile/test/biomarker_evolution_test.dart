@@ -121,6 +121,122 @@ void main() {
   );
 
   testWidgets(
+    'shows each laboratory range beside its measurement and uses the same range in the selected result',
+    (tester) async {
+      final ranges = <Map<String, dynamic>?>[
+        {
+          'minimum': '70',
+          'maximum': '100',
+          'originalText': '70,0 – 100,0 mg/dL',
+        },
+        {'minimum': '70', 'maximum': '110', 'originalText': null},
+        {'minimum': '90', 'maximum': null, 'originalText': null},
+        {'minimum': null, 'maximum': '200', 'originalText': null},
+        null,
+        {'minimum': ' ', 'maximum': '', 'originalText': '\n '},
+        {'minimum': '0', 'maximum': '5', 'originalText': ' '},
+      ];
+      const expectedRanges = [
+        '70,0 – 100,0 mg/dL',
+        '70 – 110',
+        'Desde 90',
+        'Hasta 200',
+        'No informado',
+        'No informado',
+        '0 – 5',
+      ];
+      final backend = _Backend();
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        [
+          for (var index = 0; index < ranges.length; index++)
+            _measurement(
+              501 + index,
+              '2026-10-${(index + 1).toString().padLeft(2, '0')}',
+              90 + index,
+            )..['referenceRange'] = ranges[index],
+        ],
+      );
+      await _show(tester, backend.client);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('open-chart-glucose|mg/dL')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('open-chart-glucose|mg/dL')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Rango de referencia'), findsOneWidget);
+      for (var index = 0; index < expectedRanges.length; index++) {
+        final range = tester.widget<Text>(
+          find.byKey(ValueKey('evolution-range-${501 + index}')),
+        );
+        expect(range.data, expectedRanges[index]);
+      }
+      // A tap on the range cell selects that date's result, just like the other cells.
+      final rangeCell = find.byKey(const ValueKey('evolution-range-502'));
+      await tester.ensureVisible(rangeCell);
+      await tester.pumpAndSettle();
+      await tester.tap(rangeCell);
+      await tester.pumpAndSettle();
+      expect(find.text('2 de octubre de 2026'), findsOneWidget);
+      expect(find.text('91 mg/dL'), findsOneWidget);
+      expect(find.text('Rango de referencia: 70 – 110'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'keeps the complete multiline laboratory range readable in a narrow table and its measurement detail',
+    (tester) async {
+      const original =
+          'Rangos informados por el laboratorio:\n'
+          'Primera condición: 10 a 20\n'
+          'Segunda condición: 30 a 40\n'
+          'Tercera condición: 50 a 60\n'
+          'Cuarta condición: 70 a 80\n'
+          'Quinta condición: 90 a 100\n'
+          'Sexta condición: 110 a 120\n'
+          'Séptima condición: 130 a 140';
+      final backend = _Backend();
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        [
+          _measurement(501, '2026-10-01', 92)
+            ..['referenceRange'] = {
+              'minimum': null,
+              'maximum': null,
+              'originalText': original,
+            },
+        ],
+      );
+      await _show(tester, backend.client, width: 320);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('open-chart-glucose|mg/dL')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('open-chart-glucose|mg/dL')));
+      await tester.pumpAndSettle();
+      final rangeCell = find.byKey(const ValueKey('evolution-range-501'));
+      await tester.ensureVisible(rangeCell);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(rangeCell).data, original);
+      // The original eight-line range must expand the row beyond the old height limit.
+      final textHeight = tester.getSize(rangeCell).height;
+      expect(textHeight, greaterThan(88));
+      final cell = find
+          .ancestor(of: rangeCell, matching: find.byType(TableRowInkWell))
+          .first;
+      expect(tester.getSize(cell).height, greaterThanOrEqualTo(textHeight));
+      await tester.tap(rangeCell);
+      await tester.pumpAndSettle();
+      expect(find.text('Rango de referencia: $original'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'keeps different units in separate graphs within the same biomarker and retains bounded results in its table',
     (tester) async {
       final backend = _Backend();
@@ -498,6 +614,7 @@ class _Backend {
     return http.Response(
       jsonEncode(evolutions[code]),
       failEvolution || failedCodes.contains(code) ? 500 : 200,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
     );
   }
 }

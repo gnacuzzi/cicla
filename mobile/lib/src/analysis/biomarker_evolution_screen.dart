@@ -510,11 +510,12 @@ class _BiomarkerMeasurementsScreenState
               columnSpacing: 18,
               horizontalMargin: 0,
               dataRowMinHeight: 64,
-              dataRowMaxHeight: 88,
+              dataRowMaxHeight: double.infinity,
               columns: const [
                 DataColumn(label: Text('Fecha')),
                 DataColumn(label: Text('Valor')),
                 DataColumn(label: Text('Unidad')),
+                DataColumn(label: Text('Rango de referencia')),
                 DataColumn(label: Text('Resultado')),
                 DataColumn(label: Text('Gráfico')),
               ],
@@ -539,6 +540,21 @@ class _BiomarkerMeasurementsScreenState
                         ),
                       ),
                       DataCell(Text(_text(measurement.unit, 'No informada'))),
+                      DataCell(
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: SizedBox(
+                            width: 240,
+                            child: Text(
+                              _range(measurement.referenceRange),
+                              key: ValueKey(
+                                'evolution-range-${measurement.resultId}',
+                              ),
+                              style: const TextStyle(height: 1.4),
+                            ),
+                          ),
+                        ),
+                      ),
                       DataCell(
                         SizedBox(
                           width: 150,
