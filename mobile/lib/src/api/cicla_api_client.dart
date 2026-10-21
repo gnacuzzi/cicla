@@ -288,6 +288,38 @@ class CiclaApiClient {
     );
   }
 
+  Future<SymptomRegistration> updateSymptom(int id, String symptom) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.patch(
+        config.symptomsUri.replace(path: '${config.symptomsUri.path}/$id'),
+        headers: headers,
+        body: jsonEncode({'symptom': symptom.trim()}),
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Symptom update failed with status ${response.statusCode}',
+      );
+    }
+    return SymptomRegistration.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<void> deleteSymptom(int id) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.delete(
+        config.symptomsUri.replace(path: '${config.symptomsUri.path}/$id'),
+        headers: headers,
+      ),
+    );
+    if (response.statusCode != 204) {
+      throw CiclaApiException(
+        'Symptom deletion failed with status ${response.statusCode}',
+      );
+    }
+  }
+
   Future<List<PeriodRegistration>> getPeriods() async {
     final response = await _personalRequest(
       (headers) => _httpClient.get(config.periodsUri, headers: headers),

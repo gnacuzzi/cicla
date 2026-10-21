@@ -109,6 +109,12 @@ class SymptomControllerTest {
         return MockMvcBuilders.standaloneSetup(new SymptomController(new SymptomServiceImpl(repository))).build();
     }
     private static class StubSymptomDao implements SymptomDao {
+        @Override public java.util.Optional<SymptomRecord> update(long patientId, long id, String symptom) {
+            throw new UnsupportedOperationException();
+        }
+        @Override public boolean delete(long patientId, long id) {
+            throw new UnsupportedOperationException();
+        }
         @Override public List<SymptomRecord> findByPatientId(long patientId, LocalDate date) {
             throw new UnsupportedOperationException();
         }

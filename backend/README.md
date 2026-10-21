@@ -226,7 +226,7 @@ docker compose exec postgres psql -U cicla -d cicla -c "select * from flyway_sch
 docker compose exec postgres psql -U cicla -d cicla -c "select * from database_status;"
 ```
 
-## Symptoms API (HU04.1)
+## Symptoms API (HU04.1, HU04.4, HU04.5)
 
 Symptoms require the same authenticated patient identity as periods. Each record stores a date
 and a symptom as free text (1–100 characters, trimmed). Several symptoms can be
@@ -245,6 +245,32 @@ POST returns `201` with `id`, `patientId`, `date`, and `symptom`. Missing/invali
 dates, blank symptoms, or text longer than 100 characters return `400`.
 GET returns records newest first, optionally filtered by date. Migration V4 adds
 the symptoms table without changing saved periods.
+
+HU04.4 updates only the symptom text, preserving the record's ID, patient, date,
+and creation timestamp:
+
+```bash
+curl -X PATCH http://localhost:8080/api/symptoms/9 \
+  -H "Authorization: Bearer $CICLA_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"symptom":"Náuseas"}'
+```
+
+PATCH returns `200` with the updated record. The same text normalization and
+1–100 character validation as POST applies; missing, null, blank or oversized
+text returns `400`. The request contains only `symptom`; it cannot change the date.
+
+HU04.5 deletes exactly one symptom by ID:
+
+```bash
+curl -X DELETE http://localhost:8080/api/symptoms/9 \
+  -H "Authorization: Bearer $CICLA_ACCESS_TOKEN"
+```
+
+DELETE returns `204` with no body. PATCH and DELETE both return `404` for an
+unknown record or one owned by another patient. Deletion does not modify periods
+or other symptoms, including duplicate symptoms on the same date. Both operations
+require a valid Bearer session and preserve that session.
 
 ## Patient registration (HU01.1)
 

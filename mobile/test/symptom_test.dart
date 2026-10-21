@@ -319,7 +319,7 @@ void main() {
       await tester.tap(find.byKey(const Key('symptom-date')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('29').last);
-      await tester.tap(find.text('Elegir'));
+      await tester.tap(find.text('Aceptar'));
       await tester.pumpAndSettle();
       expect(api.loadedDates.last, isNull);
       expect(find.text('29 de septiembre de 2026'), findsOneWidget);

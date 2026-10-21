@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
-import '../calendar/period_start_sheet.dart';
+import '../symptoms/symptom_screen.dart';
+import '../symptoms/symptom_editor.dart';
 import '../calendar/period_editor.dart';
 import '../calendar/period_delete_dialog.dart';
 import '../theme/cicla_theme.dart';
+import 'period_day_summary.dart';
 
 class PeriodDetailScreen extends StatefulWidget {
   const PeriodDetailScreen({
@@ -26,6 +28,7 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
   List<SymptomRegistration> _symptoms = [];
   bool _loading = true;
   bool _failed = false;
+  bool _editingSymptom = false;
   int _loadVersion = 0;
 
   @override
@@ -53,28 +56,34 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
     }
   }
 
-  Future<void> _openDay(DateTime date) async {
-    bool deleted = false;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => PeriodStartSheet(
-        date: date,
-        registration: _period,
-        onUpdated: (period) {
-          setState(() => _period = period);
-        },
-        onDeleted: () => deleted = true,
-        apiClient: widget.apiClient,
-        onSave: () async {},
+  Future<void> _addSymptom(DateTime date) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => SymptomScreen(apiClient: widget.apiClient, date: date),
       ),
     );
-    if (!mounted) return;
-    if (deleted) {
-      Navigator.of(context).pop();
-    } else {
-      await _load();
+    if (mounted) await _load();
+  }
+
+  Future<void> _editSymptom(SymptomRegistration symptom) async {
+    if (_editingSymptom) return;
+    setState(() => _editingSymptom = true);
+    try {
+      final updated = await editSymptom(
+        context,
+        symptom,
+        widget.apiClient,
+        history: _symptoms,
+      );
+      if (!mounted || updated == null) return;
+      setState(() {
+        _symptoms = [
+          for (final record in _symptoms)
+            if (record.id == updated.id) updated else record,
+        ];
+      });
+    } finally {
+      if (mounted) setState(() => _editingSymptom = false);
     }
   }
 
@@ -164,87 +173,18 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
                     child: const Text('Reintentar'),
                   ),
                 ] else
-                  for (final date in _period.menstruationDates) ...[
-                    _PeriodDay(
-                      date: date,
-                      symptoms: _symptoms
-                          .where((symptom) => symptom.date == dateKey(date))
-                          .toList(),
-                      onTap: () => _openDay(date),
+                  PeriodDaySummary(
+                    key: ValueKey(
+                      'period-summary-${_period.id}-${_period.startDate}-${_period.durationDays}',
                     ),
-                    const SizedBox(height: 14),
-                  ],
+                    period: _period,
+                    symptoms: _symptoms,
+                    onAddSymptom: _addSymptom,
+                    onEditSymptom: _editingSymptom ? null : _editSymptom,
+                  ),
               ],
             ),
           ),
-        ),
-      ),
-    ),
-  );
-}
-
-class _PeriodDay extends StatelessWidget {
-  const _PeriodDay({
-    required this.date,
-    required this.symptoms,
-    required this.onTap,
-  });
-  final DateTime date;
-  final List<SymptomRegistration> symptoms;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    key: Key('period-detail-day-${dateKey(date)}'),
-    color: CiclaColors.surface,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(24),
-      side: const BorderSide(color: CiclaColors.border),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    dateLabel(date),
-                    style: editorialStyle.copyWith(fontSize: 20),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                const Icon(Icons.chevron_right_rounded, size: 20),
-              ],
-            ),
-            if (symptoms.isNotEmpty) const SizedBox(height: 14),
-            for (final symptom in symptoms)
-              Padding(
-                key: Key('period-detail-symptom-${symptom.id}'),
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(
-                      Icons.spa_outlined,
-                      color: CiclaColors.primary,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        symptom.symptom,
-                        style: const TextStyle(fontSize: 14, height: 1.5),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
         ),
       ),
     ),

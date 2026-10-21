@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
+import '../calendar/cicla_date_picker.dart';
 import '../theme/cicla_theme.dart';
 import 'symptom_options.dart';
+import 'symptom_fields.dart';
+import 'symptom_editor.dart';
+import 'symptom_actions.dart';
 
 class SymptomScreen extends StatefulWidget {
   const SymptomScreen({super.key, required this.apiClient, required this.date});
@@ -25,6 +29,8 @@ class _SymptomScreenState extends State<SymptomScreen> {
   bool _loading = true;
   bool _loadFailed = false;
   bool _saving = false;
+  bool _mutating = false;
+  bool get _busy => _saving || _mutating;
   bool _saveFailed = false;
   int _loadVersion = 0;
 
@@ -69,14 +75,16 @@ class _SymptomScreenState extends State<SymptomScreen> {
   }
 
   Future<void> _chooseDate() async {
-    final date = await showDatePicker(
+    final date = await showDialog<DateTime>(
       context: context,
-      initialDate: _date,
-      firstDate: DateTime(1900),
-      lastDate: DateTime(2100, 12, 31),
-      helpText: 'Fecha del síntoma',
-      cancelText: 'Cancelar',
-      confirmText: 'Elegir',
+      builder: (_) => CiclaDatePicker(
+        initialDate: _date,
+        firstDate: DateTime(1900),
+        lastDate: DateTime(2100, 12, 31),
+        title: 'FECHA DEL SÍNTOMA',
+        showDuration: false,
+        allowYearSelection: true,
+      ),
     );
     if (date == null || !mounted || date == _date) return;
     setState(() {
@@ -88,7 +96,7 @@ class _SymptomScreenState extends State<SymptomScreen> {
   }
 
   Future<void> _save() async {
-    if (_saving || !_formKey.currentState!.validate()) return;
+    if (_busy || !_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
     setState(() {
       _saving = true;
@@ -127,12 +135,56 @@ class _SymptomScreenState extends State<SymptomScreen> {
     }
   }
 
+  Future<void> _edit(SymptomRegistration symptom) async {
+    if (_busy) return;
+    setState(() => _mutating = true);
+    try {
+      final updated = await editSymptom(
+        context,
+        symptom,
+        widget.apiClient,
+        history: _history,
+      );
+      if (!mounted || updated == null) return;
+      setState(() {
+        _history = [
+          for (final record in _history)
+            if (record.id == updated.id) updated else record,
+        ];
+        _symptoms = _history
+            .where((record) => record.date == dateKey(_date))
+            .toList();
+      });
+    } finally {
+      if (mounted) setState(() => _mutating = false);
+    }
+  }
+
+  Future<void> _delete(SymptomRegistration symptom) async {
+    if (_busy) return;
+    setState(() => _mutating = true);
+    try {
+      final deleted = await deleteSymptomWithConfirmation(
+        context,
+        symptom,
+        widget.apiClient,
+      );
+      if (!mounted || !deleted) return;
+      setState(() {
+        _history.removeWhere((record) => record.id == symptom.id);
+        _symptoms.removeWhere((record) => record.id == symptom.id);
+      });
+    } finally {
+      if (mounted) setState(() => _mutating = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !_saving,
+    canPop: !_busy,
     child: Scaffold(
       appBar: AppBar(
-        automaticallyImplyLeading: !_saving,
+        automaticallyImplyLeading: !_busy,
         title: Text('Síntomas', style: editorialStyle.copyWith(fontSize: 24)),
       ),
       body: SafeArea(
@@ -172,70 +224,21 @@ class _SymptomScreenState extends State<SymptomScreen> {
                       style: const TextStyle(color: CiclaColors.text),
                     ),
                     trailing: const Icon(Icons.edit_outlined, size: 18),
-                    onTap: _saving ? null : _chooseDate,
+                    onTap: _busy ? null : _chooseDate,
                   ),
                 ),
                 const SizedBox(height: 24),
                 Form(
                   key: _formKey,
-                  child: Column(
-                    children: [
-                      DropdownButtonFormField<String>(
-                        key: const Key('symptom-selection'),
-                        isExpanded: true,
-                        menuMaxHeight: 360,
-                        borderRadius: BorderRadius.circular(20),
-                        dropdownColor: CiclaColors.surface,
-                        decoration: InputDecoration(
-                          labelText: 'Síntoma',
-                          filled: true,
-                          fillColor: CiclaColors.surface,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                        ),
-                        hint: const Text('Elegí un síntoma'),
-                        items: [
-                          for (final symptom in orderedSymptomOptions(_history))
-                            DropdownMenuItem(
-                              value: symptom,
-                              child: Text(symptom),
-                            ),
-                        ],
-                        onChanged: _saving
-                            ? null
-                            : (value) => setState(() {
-                                _selectedSymptom = value;
-                                _saveFailed = false;
-                              }),
-                        validator: (value) => value == null
-                            ? 'Elegí el síntoma que querés registrar.'
-                            : null,
-                      ),
-                      if (_selectedSymptom == 'Otro') ...[
-                        const SizedBox(height: 16),
-                        TextFormField(
-                          key: const Key('symptom-input'),
-                          controller: _symptom,
-                          enabled: !_saving,
-                          maxLength: 100,
-                          textCapitalization: TextCapitalization.sentences,
-                          decoration: InputDecoration(
-                            labelText: 'Otro síntoma',
-                            hintText: 'Escribí cómo te sentís',
-                            filled: true,
-                            fillColor: CiclaColors.surface,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                          ),
-                          validator: (value) =>
-                              value == null || value.trim().isEmpty
-                              ? 'Escribí el síntoma que querés registrar.'
-                              : null,
-                        ),
-                      ],
-                    ],
+                  child: SymptomFields(
+                    options: orderedSymptomOptions(_history),
+                    selected: _selectedSymptom,
+                    controller: _symptom,
+                    enabled: !_busy,
+                    onChanged: (value) => setState(() {
+                      _selectedSymptom = value;
+                      _saveFailed = false;
+                    }),
                   ),
                 ),
                 if (_saveFailed) ...[
@@ -247,7 +250,7 @@ class _SymptomScreenState extends State<SymptomScreen> {
                 ],
                 const SizedBox(height: 12),
                 FilledButton.icon(
-                  onPressed: _saving || _loading ? null : _save,
+                  onPressed: _busy || _loading ? null : _save,
                   icon: _saving
                       ? const SizedBox.square(
                           dimension: 18,
@@ -276,7 +279,7 @@ class _SymptomScreenState extends State<SymptomScreen> {
                           'No pudimos cargar los síntomas de este día.',
                         ),
                         TextButton(
-                          onPressed: _saving ? null : _load,
+                          onPressed: _busy ? null : _load,
                           child: const Text('Reintentar'),
                         ),
                       ],
@@ -299,6 +302,11 @@ class _SymptomScreenState extends State<SymptomScreen> {
                         leading: const Icon(
                           Icons.spa_outlined,
                           color: CiclaColors.primary,
+                        ),
+                        trailing: SymptomActions(
+                          id: symptom.id,
+                          onEdit: _busy ? null : () => _edit(symptom),
+                          onDelete: _busy ? null : () => _delete(symptom),
                         ),
                         title: Text(symptom.symptom),
                         subtitle: Text(dateLabel(DateTime.parse(symptom.date))),

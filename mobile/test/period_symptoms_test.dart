@@ -38,7 +38,7 @@ Future<void> showPage(
 
 void main() {
   testWidgets(
-    'period history opens every assigned day with only symptoms belonging to its dates',
+    'period summary scrolls from start to end and excludes symptoms outside its dates',
     (tester) async {
       final api = _Api()
         ..symptoms = [
@@ -84,10 +84,15 @@ void main() {
         find.byKey(const Key('period-detail-day-2026-12-31')),
         findsOneWidget,
       );
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('period-detail-day-2027-01-03')),
-        200,
-      );
+      await tester.ensureVisible(find.byKey(const Key('period-day-scroll')));
+      for (var i = 0; i < 4; i++) {
+        await tester.drag(
+          find.byKey(const Key('period-day-scroll')),
+          const Offset(-330, 0),
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Finalización').hitTestable(), findsOneWidget);
       await tester.pumpAndSettle();
       expect(find.text('Cansancio'), findsOneWidget);
       expect(find.text('Migraña'), findsOneWidget);
@@ -95,15 +100,122 @@ void main() {
         find.byKey(const Key('period-detail-day-2027-01-04')),
         findsNothing,
       );
-      await tester.tap(find.byKey(const Key('period-detail-day-2027-01-03')));
+      await tester.ensureVisible(
+        find.byKey(const Key('add-period-symptom-2027-01-03')),
+      );
+      await tester.tap(find.byKey(const Key('add-period-symptom-2027-01-03')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('day-symptom-4')), findsOneWidget);
-      expect(find.byKey(const Key('day-symptom-3')), findsNothing);
-      expect(api.requestedDates.last, DateTime(2027, 1, 3));
+      expect(find.byKey(const Key('symptom-4')), findsOneWidget);
+      expect(find.byKey(const Key('symptom-3')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('symptom-date')),
+          matching: find.text('3 de enero de 2027'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Confirmar inicio'), findsNothing);
       expect(api.writes, 0);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('period-day-scroll')),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Finalización').hitTestable(), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'add symptom uses the chosen summary date and refreshes on return',
+    (tester) async {
+      final api = _Api();
+      await showPage(
+        tester,
+        PeriodDetailScreen(period: period, apiClient: api),
+      );
+      await tester.ensureVisible(find.byKey(const Key('period-day-scroll')));
+      await tester.drag(
+        find.byKey(const Key('period-day-scroll')),
+        const Offset(-330, 0),
+      );
+      await tester.pumpAndSettle();
+      final action = find.byKey(const Key('add-period-symptom-2026-12-31'));
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('symptom-date')),
+          matching: find.text('31 de diciembre de 2026'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('symptom-selection')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cansancio').hitTestable());
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Guardar síntoma'));
+      await tester.tap(find.text('Guardar síntoma'));
+      await tester.pumpAndSettle();
+      expect(api.symptomWrites, 1);
+      expect(api.symptoms.single.date, '2026-12-31');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('period-detail-day-2026-12-31')),
+          matching: find.text('Cansancio'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Ver registro del día'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('a one-day period has a single summary and no adjacent dates', (
+    tester,
+  ) async {
+    final api = _Api()
+      ..symptoms = [
+        const SymptomRegistration(
+          id: 1,
+          patientId: 1,
+          date: '2026-12-30',
+          symptom: 'Cansancio',
+        ),
+        const SymptomRegistration(
+          id: 2,
+          patientId: 1,
+          date: '2026-12-31',
+          symptom: 'Fuera del período',
+        ),
+      ];
+    await showPage(
+      tester,
+      PeriodDetailScreen(
+        period: const PeriodRegistration(
+          id: 1,
+          patientId: 1,
+          startDate: '2026-12-30',
+          durationDays: 1,
+        ),
+        apiClient: api,
+      ),
+    );
+    expect(find.text('Día 1 de 1'), findsOneWidget);
+    expect(find.text('Inicio y fin'), findsOneWidget);
+    expect(find.text('Cansancio'), findsOneWidget);
+    expect(find.text('Fuera del período'), findsNothing);
+    expect(
+      find.text('Deslizá para recorrer los días de tu período.'),
+      findsNothing,
+    );
+    expect(find.byKey(const Key('period-detail-day-2026-12-31')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'calendar day shows its symptoms inside and outside a registered period',
@@ -161,11 +273,11 @@ void main() {
         find.text('No pudimos cargar los síntomas de este período.'),
         findsOneWidget,
       );
-      expect(find.text('No registraste síntomas en este día.'), findsNothing);
+      expect(find.text('No registraste síntomas este día.'), findsNothing);
       api.fails = false;
       await tester.tap(find.text('Reintentar'));
       await tester.pumpAndSettle();
-      expect(find.text('No registraste síntomas en este día.'), findsNothing);
+      expect(find.text('No registraste síntomas este día.'), findsWidgets);
       expect(
         find.byKey(const Key('period-detail-day-2026-12-30')),
         findsOneWidget,
@@ -241,6 +353,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const Key('period-detail-symptom-1')),
         200,
+        scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -254,6 +367,7 @@ class _Api extends CiclaApiClient {
   List<DateTime?> requestedDates = [];
   bool fails = false;
   int writes = 0;
+  int symptomWrites = 0;
 
   @override
   Future<List<PeriodRegistration>> getPeriods() async => [period];
@@ -264,6 +378,19 @@ class _Api extends CiclaApiClient {
     return symptoms
         .where((record) => date == null || DateTime.parse(record.date) == date)
         .toList();
+  }
+
+  @override
+  Future<SymptomRegistration> createSymptom(DateTime date, String text) async {
+    symptomWrites++;
+    final saved = SymptomRegistration(
+      id: 100,
+      patientId: 1,
+      date: date.toIso8601String().split('T').first,
+      symptom: text,
+    );
+    symptoms = [saved, ...symptoms];
+    return saved;
   }
 
   @override

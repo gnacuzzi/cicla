@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
+import 'symptom_actions.dart';
+import 'symptom_editor.dart';
 
 class DaySymptoms extends StatefulWidget {
   const DaySymptoms({super.key, required this.date, required this.apiClient});
@@ -17,6 +19,7 @@ class DaySymptoms extends StatefulWidget {
 class _DaySymptomsState extends State<DaySymptoms> {
   List<SymptomRegistration> _symptoms = [];
   bool _loading = true;
+  bool _mutating = false;
   bool _failed = false;
   int _loadVersion = 0;
 
@@ -50,6 +53,47 @@ class _DaySymptomsState extends State<DaySymptoms> {
       if (mounted && version == _loadVersion) setState(() => _failed = true);
     } finally {
       if (mounted && version == _loadVersion) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _edit(SymptomRegistration symptom) async {
+    if (_mutating) return;
+    setState(() => _mutating = true);
+    try {
+      final history = await widget.apiClient.getSymptoms();
+      if (!mounted) return;
+      final updated = await editSymptom(
+        context,
+        symptom,
+        widget.apiClient,
+        history: history,
+      );
+      if (mounted && updated != null) await _load();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No pudimos abrir la edición. Intentá de nuevo.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _mutating = false);
+    }
+  }
+
+  Future<void> _delete(SymptomRegistration symptom) async {
+    if (_mutating) return;
+    setState(() => _mutating = true);
+    try {
+      final deleted = await deleteSymptomWithConfirmation(
+        context,
+        symptom,
+        widget.apiClient,
+      );
+      if (mounted && deleted) await _load();
+    } finally {
+      if (mounted) setState(() => _mutating = false);
     }
   }
 
@@ -98,6 +142,11 @@ class _DaySymptomsState extends State<DaySymptoms> {
                         symptom.symptom,
                         style: const TextStyle(fontSize: 14, height: 1.5),
                       ),
+                    ),
+                    SymptomActions(
+                      id: symptom.id,
+                      onEdit: _mutating ? null : () => _edit(symptom),
+                      onDelete: _mutating ? null : () => _delete(symptom),
                     ),
                   ],
                 ),

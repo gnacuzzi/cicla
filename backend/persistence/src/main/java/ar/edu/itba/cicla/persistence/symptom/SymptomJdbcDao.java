@@ -4,8 +4,11 @@ import ar.edu.itba.cicla.interfaces.symptom.SymptomDao;
 import ar.edu.itba.cicla.model.symptom.SymptomRecord;
 import java.sql.Date;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -19,15 +22,15 @@ public class SymptomJdbcDao implements SymptomDao {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    @Override
     public List<SymptomRecord> findByPatientId(long patientId, LocalDate date) {
         String query = "SELECT id, patient_id, symptom_date, symptom FROM symptoms WHERE patient_id = ?";
         Object[] args = date == null ? new Object[]{patientId} : new Object[]{patientId, Date.valueOf(date)};
         if (date != null) query += " AND symptom_date = ?";
-        return jdbcTemplate.query(query + " ORDER BY symptom_date DESC, id DESC",
-                (rs, rowNum) -> new SymptomRecord(rs.getLong("id"), rs.getLong("patient_id"),
-                        rs.getDate("symptom_date").toLocalDate(), rs.getString("symptom")), args);
+        return jdbcTemplate.query(query + " ORDER BY symptom_date DESC, id DESC", this::map, args);
     }
 
+    @Override
     public SymptomRecord create(long patientId, LocalDate date, String symptom) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(connection -> {
@@ -41,5 +44,23 @@ public class SymptomJdbcDao implements SymptomDao {
         Number key = keyHolder.getKey();
         if (key == null) throw new IllegalStateException("Symptom id was not generated");
         return new SymptomRecord(key.longValue(), patientId, date, symptom);
+    }
+
+    @Override
+    public Optional<SymptomRecord> update(long patientId, long id, String symptom) {
+        return jdbcTemplate.query("""
+                UPDATE symptoms SET symptom = ? WHERE patient_id = ? AND id = ?
+                RETURNING id, patient_id, symptom_date, symptom
+                """, this::map, symptom, patientId, id).stream().findFirst();
+    }
+
+    @Override
+    public boolean delete(long patientId, long id) {
+        return jdbcTemplate.update("DELETE FROM symptoms WHERE patient_id = ? AND id = ?", patientId, id) > 0;
+    }
+
+    private SymptomRecord map(ResultSet rs, int row) throws SQLException {
+        return new SymptomRecord(rs.getLong("id"), rs.getLong("patient_id"),
+                rs.getDate("symptom_date").toLocalDate(), rs.getString("symptom"));
     }
 }
