@@ -124,10 +124,14 @@ class BiomarkerEvolutionChart extends StatelessWidget {
     final classification = ResultClassification.fromApi(
       measurement?.classification,
     );
+    final explanation = classification.explanation(
+      measurement?.classificationReason,
+    );
     final description =
         '${_shortDate(point.date, fullYear: true)}: '
         '${measurement?.value ?? _axisNumber(point.value)} '
-        '${series.unit}. ${classification.label}.';
+        '${series.unit}. ${classification.label}.'
+        '${explanation == null ? '' : ' $explanation'}';
     return Semantics(
       key: ValueKey('chart-point-${series.key}-${point.resultId}'),
       container: true,

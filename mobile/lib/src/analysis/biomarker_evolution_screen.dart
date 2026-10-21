@@ -7,6 +7,7 @@ import 'biomarker_evolution_chart.dart';
 import 'blood_analysis_detail_screen.dart';
 import 'blood_analysis_document_screen.dart';
 import 'result_classification_badge.dart';
+import 'result_classification_explanation.dart';
 
 class BiomarkerEvolutionScreen extends StatefulWidget {
   const BiomarkerEvolutionScreen({super.key, required this.apiClient});
@@ -557,11 +558,27 @@ class _BiomarkerMeasurementsScreenState
                         ),
                       ),
                       DataCell(
-                        ResultClassificationBadge(
-                          key: ValueKey(
-                            'evolution-classification-${measurement.resultId}',
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: SizedBox(
+                            width: 220,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                ResultClassificationBadge(
+                                  key: ValueKey(
+                                    'evolution-classification-${measurement.resultId}',
+                                  ),
+                                  classification: measurement.classification,
+                                ),
+                                ResultClassificationExplanation(
+                                  classification: measurement.classification,
+                                  reason: measurement.classificationReason,
+                                ),
+                              ],
+                            ),
                           ),
-                          classification: measurement.classification,
                         ),
                       ),
                     ],
@@ -609,6 +626,10 @@ class _MeasurementDetail extends StatelessWidget {
             key: const Key('measurement-classification'),
             classification: measurement.classification,
           ),
+        ),
+        ResultClassificationExplanation(
+          classification: measurement.classification,
+          reason: measurement.classificationReason,
         ),
         const SizedBox(height: 12),
         Text(_date(measurement.date)),

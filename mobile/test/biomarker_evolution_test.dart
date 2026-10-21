@@ -37,6 +37,186 @@ Future<void> _show(
 }
 
 void main() {
+  for (final scenario in [
+    (
+      reason: 'AMBIGUOUS_REFERENCE_RANGE',
+      value: '120',
+      type: 'NUMERIC',
+      message: 'El rango informado es ambiguo o depende de condiciones. No se seleccionó un intervalo para comparar.',
+    ),
+    (
+      reason: 'MISSING_REFERENCE_RANGE',
+      value: '120',
+      type: 'NUMERIC',
+      message: 'El estudio no informa un rango de referencia para comparar este resultado.',
+    ),
+    (
+      reason: 'NON_NUMERIC_VALUE',
+      value: 'Negativo',
+      type: 'QUALITATIVE',
+      message:
+          'El resultado no es numérico y no se compara con límites numéricos.',
+    ),
+    (
+      reason: 'BOUNDED_VALUE',
+      value: '< 5',
+      type: 'NUMERIC_BOUND',
+      message:
+          'El resultado expresa un límite, no un valor exacto para comparar.',
+    ),
+    (
+      reason: 'UNPARSABLE_VALUE',
+      value: '12?',
+      type: 'NUMERIC',
+      message: 'No se pudo interpretar el valor del resultado para compararlo.',
+    ),
+    (
+      reason: 'UNPARSABLE_REFERENCE_RANGE',
+      value: '120',
+      type: 'NUMERIC',
+      message: 'No se pudieron interpretar los límites del rango de referencia para comparar este resultado.',
+    ),
+    (
+      reason: 'FUTURE_REASON',
+      value: '120',
+      type: 'NUMERIC',
+      message:
+          'No se pudo clasificar este resultado con la información disponible.',
+    ),
+    (
+      reason: '',
+      value: '120',
+      type: 'NUMERIC',
+      message:
+          'No se pudo clasificar este resultado con la información disponible.',
+    ),
+  ]) {
+    testWidgets(
+      'explains unclassified ${scenario.reason.isEmpty ? 'missing reason' : scenario.reason} across evolution and analysis',
+      (tester) async {
+        final backend = _Backend();
+        const ambiguousRange = 'Condición A: 70 a 100\nCondición B: 100 a 140';
+        final numericValue = num.tryParse(scenario.value);
+        final measurement =
+            _measurement(
+                501,
+                '2026-08-01',
+                numericValue,
+                value: scenario.value,
+                exclusion: numericValue == null
+                    ? switch (scenario.reason) {
+                        'NON_NUMERIC_VALUE' => 'NON_NUMERIC_VALUE',
+                        'BOUNDED_VALUE' => 'BOUNDED_VALUE',
+                        _ => 'INVALID_NUMERIC_VALUE',
+                      }
+                    : null,
+              )
+              ..['valueType'] = scenario.type
+              ..['classificationReason'] = scenario.reason;
+        if (scenario.reason == 'MISSING_REFERENCE_RANGE') {
+          measurement['referenceRange'] = null;
+        } else if (scenario.reason == 'AMBIGUOUS_REFERENCE_RANGE') {
+          measurement['referenceRange'] = {
+            'minimum': '70',
+            'maximum': '100',
+            'originalText': ambiguousRange,
+          };
+        } else if (scenario.reason == 'UNPARSABLE_REFERENCE_RANGE') {
+          measurement['referenceRange'] = {
+            'minimum': '?',
+            'maximum': null,
+            'originalText': 'Intervalo no interpretable',
+          };
+        }
+        backend.evolutions['glucose'] = _evolution(
+          'glucose',
+          'Glucosa plasmática',
+          [measurement],
+        );
+        backend.analyses = [
+          _analysis(
+            results: [
+              _result(501, 'Glucosa', 'glucose')
+                ..['value'] = scenario.value
+                ..['valueType'] = scenario.type
+                ..['referenceRange'] = measurement['referenceRange']
+                ..['classificationReason'] = scenario.reason.isEmpty
+                    ? null
+                    : scenario.reason,
+            ],
+          ),
+        ];
+        await _show(tester, backend.client, width: 320);
+        final point = find.byKey(
+          const ValueKey('chart-point-glucose|mg/dL-501'),
+        );
+        if (numericValue != null) {
+          expect(
+            tester.widget<Semantics>(point).properties.label,
+            contains(scenario.message),
+          );
+        } else {
+          expect(point, findsNothing);
+        }
+        final openTable = find.byKey(
+          const ValueKey('open-measurements-glucose'),
+        );
+        await tester.scrollUntilVisible(
+          openTable,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(openTable);
+        await tester.pumpAndSettle();
+        await tester.tap(openTable);
+        await tester.pumpAndSettle();
+        final tableReason = find.descendant(
+          of: find.byType(DataTable),
+          matching: find.text(scenario.message),
+        );
+        await tester.ensureVisible(tableReason);
+        await tester.pumpAndSettle();
+        await tester.tap(tableReason);
+        await tester.pumpAndSettle();
+        final sheet = find.byType(BottomSheet);
+        final sheetReason = find.descendant(
+          of: sheet,
+          matching: find.text(scenario.message),
+        );
+        expect(sheetReason, findsOneWidget);
+        expect(tester.widget<Text>(sheetReason).maxLines, isNull);
+        expect(
+          find.descendant(of: sheet, matching: find.text('Sin clasificar')),
+          findsOneWidget,
+        );
+        if (scenario.reason == 'AMBIGUOUS_REFERENCE_RANGE') {
+          expect(
+            find.descendant(
+              of: sheet,
+              matching: find.text('Rango de referencia: $ambiguousRange'),
+            ),
+            findsOneWidget,
+          );
+        }
+        final openAnalysis = find.byKey(const Key('evolution-open-analysis'));
+        await tester.ensureVisible(openAnalysis);
+        await tester.tap(openAnalysis);
+        await tester.pumpAndSettle();
+        final result = find.byKey(const Key('analysis-result-501'));
+        await tester.scrollUntilVisible(result, 200);
+        expect(
+          find.descendant(of: result, matching: find.text(scenario.message)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: result, matching: find.text('Sin clasificar')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'chart joins classifications by result ID and exposes its legend and point descriptions',
     (tester) async {
@@ -74,9 +254,9 @@ void main() {
         501: '04/10/2026: 120 mg/dL. Alto.',
         502: '01/10/2026: 60 mg/dL. Bajo.',
         503: '03/10/2026: 92 mg/dL. Dentro del rango.',
-        504: '02/10/2026: 120 mg/dL. Sin clasificar.',
-        505: '05/10/2026: 120 mg/dL. Sin clasificar.',
-        507: '06/10/2026: 88 mg/dL. Sin clasificar.',
+        504: '02/10/2026: 120 mg/dL. Sin clasificar. El rango informado es ambiguo o depende de condiciones. No se seleccionó un intervalo para comparar.',
+        505: '05/10/2026: 120 mg/dL. Sin clasificar. El estudio no informa un rango de referencia para comparar este resultado.',
+        507: '06/10/2026: 88 mg/dL. Sin clasificar. No se pudo clasificar este resultado con la información disponible.',
       };
       for (final entry in descriptions.entries) {
         final point = find.byKey(
@@ -145,7 +325,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester.getSemantics(point).label,
-        '01/08/2026: 120 mg/dL. Sin clasificar.',
+        '01/08/2026: 120 mg/dL. Sin clasificar. El rango informado es ambiguo o depende de condiciones. No se seleccionó un intervalo para comparar.',
       );
       expect(find.text('Hay una sola medición en esta unidad'), findsOneWidget);
       semantics.dispose();

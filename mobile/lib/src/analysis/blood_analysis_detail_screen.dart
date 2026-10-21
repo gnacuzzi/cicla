@@ -7,6 +7,7 @@ import 'blood_analysis_document_screen.dart';
 import 'blood_analysis_review_screen.dart';
 import 'file_size_label.dart';
 import 'result_classification_badge.dart';
+import 'result_classification_explanation.dart';
 
 class BloodAnalysisDetailScreen extends StatefulWidget {
   const BloodAnalysisDetailScreen({
@@ -403,6 +404,10 @@ class _ResultCard extends StatelessWidget {
               ),
               ResultClassificationBadge(classification: result.classification),
             ],
+          ),
+          ResultClassificationExplanation(
+            classification: result.classification,
+            reason: result.classificationReason,
           ),
           if (range != null) ...[
             const SizedBox(height: 10),
