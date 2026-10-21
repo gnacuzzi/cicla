@@ -6,6 +6,7 @@ import '../theme/cicla_theme.dart';
 import 'biomarker_evolution_chart.dart';
 import 'blood_analysis_detail_screen.dart';
 import 'blood_analysis_document_screen.dart';
+import 'result_classification_badge.dart';
 
 class BiomarkerEvolutionScreen extends StatefulWidget {
   const BiomarkerEvolutionScreen({super.key, required this.apiClient});
@@ -516,6 +517,7 @@ class _BiomarkerMeasurementsScreenState
                 DataColumn(label: Text('Valor')),
                 DataColumn(label: Text('Unidad')),
                 DataColumn(label: Text('Rango de referencia')),
+                DataColumn(label: Text('Clasificación')),
                 DataColumn(label: Text('Resultado')),
                 DataColumn(label: Text('Gráfico')),
               ],
@@ -553,6 +555,14 @@ class _BiomarkerMeasurementsScreenState
                               style: const TextStyle(height: 1.4),
                             ),
                           ),
+                        ),
+                      ),
+                      DataCell(
+                        ResultClassificationBadge(
+                          key: ValueKey(
+                            'evolution-classification-${measurement.resultId}',
+                          ),
+                          classification: measurement.classification,
                         ),
                       ),
                       DataCell(
@@ -613,6 +623,14 @@ class _MeasurementDetail extends StatelessWidget {
         Text(
           _value(measurement.value, measurement.unit),
           style: editorialStyle.copyWith(fontSize: 30),
+        ),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ResultClassificationBadge(
+            key: const Key('measurement-classification'),
+            classification: measurement.classification,
+          ),
         ),
         const SizedBox(height: 12),
         Text(_date(measurement.date)),

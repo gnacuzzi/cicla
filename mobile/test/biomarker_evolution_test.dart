@@ -5,6 +5,7 @@ import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
 import 'package:cicla_mobile/src/analysis/biomarker_evolution_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_detail_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
+import 'package:cicla_mobile/src/analysis/result_classification_badge.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/calendar/cycle_calendar_screen.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
@@ -36,6 +37,116 @@ Future<void> _show(
 }
 
 void main() {
+  for (final scenario in [
+    (
+      classification: 'ABOVE_RANGE',
+      value: 120,
+      label: 'Alto',
+      color: CiclaColors.error,
+    ),
+    (
+      classification: 'BELOW_RANGE',
+      value: 60,
+      label: 'Bajo',
+      color: CiclaColors.primary,
+    ),
+    (
+      classification: 'WITHIN_RANGE',
+      value: 92,
+      label: 'Dentro del rango',
+      color: CiclaColors.success,
+    ),
+    (
+      classification: 'UNCLASSIFIED',
+      value: 120,
+      label: 'Sin clasificar',
+      color: CiclaColors.muted,
+    ),
+    (
+      classification: 'FUTURE_STATUS',
+      value: 120,
+      label: 'Sin clasificar',
+      color: CiclaColors.muted,
+    ),
+  ]) {
+    testWidgets(
+      'keeps ${scenario.classification} consistent across table, measurement and analysis',
+      (tester) async {
+        final backend = _Backend();
+        final measurement = _measurement(501, '2026-08-01', scenario.value)
+          ..['classification'] = scenario.classification
+          ..['classificationReason'] = switch (scenario.classification) {
+            'ABOVE_RANGE' => 'VALUE_ABOVE_MAXIMUM',
+            'BELOW_RANGE' => 'VALUE_BELOW_MINIMUM',
+            'WITHIN_RANGE' => 'VALUE_WITHIN_RANGE',
+            _ => 'AMBIGUOUS_REFERENCE_RANGE',
+          };
+        if (scenario.classification == 'UNCLASSIFIED') {
+          // Even with parsed bounds and a value above them, the backend's
+          // ambiguous decision must be preserved rather than recalculated.
+          measurement['referenceRange'] = {
+            'minimum': '70',
+            'maximum': '100',
+            'originalText': 'Condición A: 70 a 100\nCondición B: 100 a 140',
+          };
+        }
+        backend.evolutions['glucose'] = _evolution(
+          'glucose',
+          'Glucosa plasmática',
+          [measurement],
+        );
+        backend.analyses = [
+          _analysis(
+            results: [
+              _result(501, 'Glucosa', 'glucose')
+                ..['value'] = measurement['value']
+                ..['referenceRange'] = measurement['referenceRange']
+                ..['classification'] = measurement['classification']
+                ..['classificationReason'] =
+                    measurement['classificationReason'],
+            ],
+          ),
+        ];
+        await _show(tester, backend.client, width: 320);
+        final chart = find.byKey(const ValueKey('open-chart-glucose|mg/dL'));
+        await tester.ensureVisible(chart);
+        await tester.pumpAndSettle();
+        await tester.tap(chart);
+        await tester.pumpAndSettle();
+
+        void checkBadge(Finder badge) {
+          final label = find.descendant(of: badge, matching: find.byType(Text));
+          expect(tester.widget<Text>(label).data, scenario.label);
+          expect(tester.widget<Text>(label).style?.color, scenario.color);
+        }
+
+        expect(find.text('Clasificación'), findsOneWidget);
+        final tableBadge = find.byKey(
+          const ValueKey('evolution-classification-501'),
+        );
+        checkBadge(tableBadge);
+        // The new classification cell also opens the selected measurement.
+        await tester.ensureVisible(tableBadge);
+        await tester.pumpAndSettle();
+        await tester.tap(tableBadge);
+        await tester.pumpAndSettle();
+        checkBadge(find.byKey(const Key('measurement-classification')));
+        expect(find.text('${scenario.value} mg/dL'), findsOneWidget);
+        final openAnalysis = find.byKey(const Key('evolution-open-analysis'));
+        await tester.ensureVisible(openAnalysis);
+        await tester.tap(openAnalysis);
+        await tester.pumpAndSettle();
+        final analysisBadge = find.descendant(
+          of: find.byKey(const Key('analysis-result-501')),
+          matching: find.byType(ResultClassificationBadge),
+        );
+        await tester.scrollUntilVisible(analysisBadge, 200);
+        checkBadge(analysisBadge);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'overview lists all stored biomarkers with their own graphs and no single selector',
     (tester) async {
