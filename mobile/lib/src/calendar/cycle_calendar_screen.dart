@@ -162,6 +162,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
       _dayOpen = true;
       _month = DateTime(day.year, day.month);
     });
+    bool deleted = false;
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -173,6 +174,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
         previousPeriod: offerExtension && !_periodsByDay.containsKey(day)
             ? _previousPeriod(day)
             : null,
+        onDeleted: () => deleted = true,
         onUpdated: (updated) => setState(() {
           _periods[updated.id] = updated;
           final periods = _periods.values.toList();
@@ -192,6 +194,8 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     );
     if (!mounted) return;
     setState(() => _dayOpen = false);
+    if (deleted) await _loadPeriods();
+    if (!mounted) return;
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

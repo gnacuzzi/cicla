@@ -561,6 +561,66 @@ class CiclaApiClient {
     );
   }
 
+  Future<PeriodRegistration> updatePeriodDates(
+    int id, {
+    required DateTime startDate,
+    required DateTime endDate,
+  }) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.patch(
+        config.periodsUri.replace(path: '${config.periodsUri.path}/$id'),
+        headers: headers,
+        body: jsonEncode({
+          'startDate': _formatDate(startDate),
+          'endDate': _formatDate(endDate),
+        }),
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Period update failed with status ${response.statusCode}',
+      );
+    }
+    return PeriodRegistration.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<PeriodRegistration> updatePeriodStart(
+    int id,
+    DateTime startDate,
+  ) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.patch(
+        config.periodsUri.replace(path: '${config.periodsUri.path}/$id'),
+        headers: headers,
+        body: jsonEncode({'startDate': _formatDate(startDate)}),
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Period update failed with status ${response.statusCode}',
+      );
+    }
+    return PeriodRegistration.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<void> deletePeriod(int id) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.delete(
+        config.periodsUri.replace(path: '${config.periodsUri.path}/$id'),
+        headers: headers,
+      ),
+    );
+    if (response.statusCode != 204) {
+      throw CiclaApiException(
+        'Period deletion failed with status ${response.statusCode}',
+      );
+    }
+  }
+
   Future<PeriodRegistration> updatePeriodEnd(int id, DateTime endDate) async {
     final response = await _personalRequest(
       (headers) => _httpClient.patch(

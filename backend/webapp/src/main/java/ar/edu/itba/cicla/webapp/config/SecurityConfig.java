@@ -7,6 +7,7 @@ import ar.edu.itba.cicla.webapp.auth.RegistrationRateLimitFilter;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import ar.edu.itba.cicla.webapp.auth.RegistrationController;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -38,6 +39,8 @@ public class SecurityConfig {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .requestCache(cache -> cache.disable())
             .authorizeHttpRequests(auth -> auth
+                // Preserve the original HTTP error instead of turning /error dispatches into a false 401.
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/health", "/verify-email", "/reset-password", "/api/auth/reset-password").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register", "/api/auth/resend-verification",
                     "/verify-email", "/verify-email/resend", "/api/auth/forgot-password", "/api/auth/reset-password",

@@ -26,7 +26,7 @@ public class PeriodJdbcDao implements PeriodDao {
 
     @Override
     public Optional<MenstrualPeriod> findById(long patientId, long id) {
-        return jdbc.query("SELECT id, patient_id, start_date, duration_days FROM menstrual_periods WHERE patient_id = ? AND id = ?",
+        return jdbc.query("SELECT id, patient_id, start_date, duration_days FROM menstrual_periods WHERE patient_id = ? AND id = ? FOR UPDATE",
                 this::map, patientId, id).stream().findFirst();
     }
 
@@ -50,6 +50,30 @@ public class PeriodJdbcDao implements PeriodDao {
     public Optional<MenstrualPeriod> updateDuration(long patientId, long id, int durationDays) {
         return jdbc.query("UPDATE menstrual_periods SET duration_days = ? WHERE patient_id = ? AND id = ? RETURNING id, patient_id, start_date, duration_days",
                 this::map, durationDays, patientId, id).stream().findFirst();
+    }
+
+    @Override
+    public Optional<MenstrualPeriod> updateDates(long patientId, long id, LocalDate startDate, int durationDays) {
+        return jdbc.query("UPDATE menstrual_periods SET start_date = ?, duration_days = ? WHERE patient_id = ? AND id = ? RETURNING id, patient_id, start_date, duration_days",
+                this::map, Date.valueOf(startDate), durationDays, patientId, id).stream().findFirst();
+    }
+
+    @Override
+    public boolean delete(long patientId, long id) {
+        return jdbc.update("DELETE FROM menstrual_periods WHERE patient_id = ? AND id = ?", patientId, id) > 0;
+    }
+
+    @Override
+    public void deleteUncoveredSymptoms(long patientId, LocalDate startDate, LocalDate endDate) {
+        jdbc.update("""
+                DELETE FROM symptoms s
+                WHERE s.patient_id = ? AND s.symptom_date BETWEEN ? AND ?
+                  AND NOT EXISTS (
+                    SELECT 1 FROM menstrual_periods p
+                    WHERE p.patient_id = s.patient_id
+                      AND s.symptom_date BETWEEN p.start_date AND p.start_date + p.duration_days - 1
+                  )
+                """, patientId, Date.valueOf(startDate), Date.valueOf(endDate));
     }
 
     private MenstrualPeriod map(ResultSet rs, int row) throws SQLException {

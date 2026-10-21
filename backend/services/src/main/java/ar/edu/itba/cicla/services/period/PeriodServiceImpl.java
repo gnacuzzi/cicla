@@ -25,7 +25,32 @@ public class PeriodServiceImpl implements PeriodService {
     @Transactional
     public Optional<MenstrualPeriod> updateEnd(long patientId, long id, LocalDate endDate) {
         if (endDate == null) throw new IllegalArgumentException("endDate is required");
-        return dao.findById(patientId, id).flatMap(period ->
-                dao.updateDuration(patientId, id, period.endingOn(endDate).durationDays()));
+        return update(patientId, id, null, endDate);
+    }
+
+    @Override
+    @Transactional
+    public Optional<MenstrualPeriod> update(long patientId, long id, LocalDate startDate, LocalDate endDate) {
+        if (startDate == null && endDate == null) throw new IllegalArgumentException("A date is required");
+        return dao.findById(patientId, id).flatMap(period -> {
+            var start = startDate == null ? period.startDate() : startDate;
+            var end = endDate == null ? period.endDate() : endDate;
+            var corrected = new MenstrualPeriod(id, patientId, start, 1).endingOn(end);
+            var updated = startDate == null
+                    ? dao.updateDuration(patientId, id, corrected.durationDays())
+                    : dao.updateDates(patientId, id, start, corrected.durationDays());
+            if (updated.isPresent()) dao.deleteUncoveredSymptoms(patientId, period.startDate(), period.endDate());
+            return updated;
+        });
+    }
+
+    @Override
+    @Transactional
+    public boolean delete(long patientId, long id) {
+        return dao.findById(patientId, id).map(period -> {
+            if (!dao.delete(patientId, id)) return false;
+            dao.deleteUncoveredSymptoms(patientId, period.startDate(), period.endDate());
+            return true;
+        }).orElse(false);
     }
 }

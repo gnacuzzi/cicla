@@ -196,7 +196,21 @@ curl -X PATCH http://localhost:8080/api/periods/7 \
 Returns `200` with the updated period. The duration includes both dates; ending
 on the start date gives one day. Missing dates or an end before the start return
 `400`; periods not belonging to the authenticated patient return `404`. The update persists
-the duration without creating a new period or changing symptom records.
+the duration without creating a new period.
+
+HU03.4 also accepts `{"startDate":"2026-10-08"}` or both `startDate` and
+`endDate` in the same PATCH request. Omitted dates retain their saved value.
+A start correction keeps the end date and recalculates the inclusive duration.
+Empty requests and reversed ranges return `400`. Single-day periods are valid.
+
+HU03.5 deletes a period with `DELETE /api/periods/{id}` (Bearer session required),
+returning `204`, or `404` for a missing period or one owned by another patient.
+
+Corrections remove symptoms only on dates removed from the old range; deletion
+considers the whole old range. Symptoms on dates still covered by another period
+are always preserved, as are all other patients' symptoms. Period changes and
+symptom cleanup run in one transaction. The mobile app confirms deletion and
+warns before saving corrections that remove days; cancellation changes nothing.
 
 ## Database migrations
 

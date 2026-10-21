@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../calendar/period_start_sheet.dart';
-import '../calendar/period_end_editor.dart';
+import '../calendar/period_editor.dart';
+import '../calendar/period_delete_dialog.dart';
 import '../theme/cicla_theme.dart';
 
 class PeriodDetailScreen extends StatefulWidget {
@@ -53,6 +54,7 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
   }
 
   Future<void> _openDay(DateTime date) async {
+    bool deleted = false;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -60,11 +62,29 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
       builder: (_) => PeriodStartSheet(
         date: date,
         registration: _period,
-        onUpdated: (period) => setState(() => _period = period),
+        onUpdated: (period) {
+          setState(() => _period = period);
+        },
+        onDeleted: () => deleted = true,
         apiClient: widget.apiClient,
         onSave: () async {},
       ),
     );
+    if (!mounted) return;
+    if (deleted) {
+      Navigator.of(context).pop();
+    } else {
+      await _load();
+    }
+  }
+
+  Future<void> _delete() async {
+    final deleted = await deletePeriodWithConfirmation(
+      context,
+      _period,
+      widget.apiClient,
+    );
+    if (mounted && deleted) Navigator.of(context).pop();
   }
 
   @override
@@ -99,15 +119,16 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
                       ),
                     ),
                     IconButton.outlined(
-                      tooltip: 'Modificar finalización',
+                      tooltip: 'Editar período',
                       onPressed: () async {
-                        final updated = await editPeriodEnd(
+                        final updated = await editPeriod(
                           context,
                           _period,
                           widget.apiClient,
                         );
                         if (mounted && updated != null) {
                           setState(() => _period = updated);
+                          await _load();
                         }
                       },
                       icon: const Icon(Icons.edit_outlined, size: 18),
@@ -120,6 +141,14 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
                   style: const TextStyle(color: CiclaColors.muted, height: 1.6),
                 ),
                 const SizedBox(height: 28),
+                Center(
+                  child: TextButton.icon(
+                    onPressed: _delete,
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Eliminar período'),
+                  ),
+                ),
+                const SizedBox(height: 24),
                 Text('Día a día', style: editorialStyle.copyWith(fontSize: 25)),
                 const SizedBox(height: 16),
                 if (_loading)

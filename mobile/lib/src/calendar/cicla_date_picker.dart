@@ -9,21 +9,31 @@ class CiclaDatePicker extends StatefulWidget {
     required this.initialDate,
     required this.firstDate,
     this.lastDate,
+    this.periodStart,
+    this.periodEnd,
+    this.selectingPeriodStart = false,
     this.title = 'ÚLTIMO DÍA',
     this.showDuration = true,
     this.allowYearSelection = false,
     this.onConfirm,
     this.selectableDay,
+    this.beforeConfirm,
+    this.errorMessage = 'No pudimos guardar la finalización. Intentá de nuevo.',
   });
 
   final DateTime initialDate;
   final DateTime firstDate;
   final DateTime? lastDate;
+  final DateTime? periodStart;
+  final DateTime? periodEnd;
+  final bool selectingPeriodStart;
   final String title;
   final bool showDuration;
   final bool allowYearSelection;
   final Future<void> Function(DateTime)? onConfirm;
   final bool Function(DateTime)? selectableDay;
+  final Future<bool> Function(DateTime)? beforeConfirm;
+  final String errorMessage;
 
   @override
   State<CiclaDatePicker> createState() => _CiclaDatePickerState();
@@ -106,6 +116,12 @@ class _CiclaDatePickerState extends State<CiclaDatePicker> {
       _failed = false;
     });
     try {
+      if (widget.beforeConfirm != null &&
+          !await widget.beforeConfirm!(_selected)) {
+        if (mounted) setState(() => _saving = false);
+        return;
+      }
+      if (!mounted) return;
       await widget.onConfirm?.call(_selected);
       if (mounted) Navigator.of(context).pop(_selected);
     } catch (_) {
@@ -273,10 +289,23 @@ class _CiclaDatePickerState extends State<CiclaDatePicker> {
                             return const SizedBox.shrink();
                           }
                           final date = DateTime(_month.year, _month.month, day);
+                          final hasPeriod =
+                              widget.periodStart != null &&
+                              widget.periodEnd != null;
+                          final rangeStart = hasPeriod
+                              ? (widget.selectingPeriodStart
+                                    ? _selected
+                                    : widget.periodStart!)
+                              : widget.firstDate;
+                          final rangeEnd = hasPeriod
+                              ? (widget.selectingPeriodStart
+                                    ? widget.periodEnd!
+                                    : _selected)
+                              : _selected;
                           final inPeriod =
-                              widget.showDuration &&
-                              !date.isBefore(widget.firstDate) &&
-                              !date.isAfter(_selected);
+                              (hasPeriod || widget.showDuration) &&
+                              !date.isBefore(rangeStart) &&
+                              !date.isAfter(rangeEnd);
                           final enabled = !_saving && _isSelectable(date);
                           final selected = DateUtils.isSameDay(date, _selected);
                           return Semantics(
@@ -290,7 +319,9 @@ class _CiclaDatePickerState extends State<CiclaDatePicker> {
                                 color: selected
                                     ? CiclaColors.primary
                                     : inPeriod
-                                    ? CiclaColors.blush
+                                    ? (hasPeriod
+                                          ? CiclaColors.softRose
+                                          : CiclaColors.blush)
                                     : CiclaColors.background,
                                 shape: CircleBorder(
                                   side: DateUtils.isSameDay(date, today)
@@ -342,9 +373,12 @@ class _CiclaDatePickerState extends State<CiclaDatePicker> {
                 ],
                 if (_failed) ...[
                   const SizedBox(height: 12),
-                  const Text(
-                    'No pudimos guardar la finalización. Intentá de nuevo.',
-                    style: TextStyle(color: CiclaColors.error, fontSize: 13),
+                  Text(
+                    widget.errorMessage,
+                    style: const TextStyle(
+                      color: CiclaColors.error,
+                      fontSize: 13,
+                    ),
                   ),
                 ],
                 const SizedBox(height: 20),
