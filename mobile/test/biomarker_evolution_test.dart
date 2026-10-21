@@ -187,6 +187,103 @@ void main() {
   );
 
   testWidgets(
+    'preserves each study range through both measurement details and reloads',
+    (tester) async {
+      final backend = _Backend();
+      backend.analyses = [
+        _analysis(),
+        _analysis(id: 58, results: [_result(502, 'Glucosa', 'glucose')]),
+      ];
+      await _show(tester, backend.client);
+      final chart = find.byKey(const ValueKey('open-chart-glucose|mg/dL'));
+      await tester.ensureVisible(chart);
+      await tester.pumpAndSettle();
+      await tester.tap(chart);
+      await tester.pumpAndSettle();
+
+      Future<void> checkRanges(String octoberRange) async {
+        for (final study in [
+          (
+            id: 501,
+            range: '70 - 100',
+            value: '92 mg/dL',
+            file: 'agosto.pdf',
+            date: '1 de agosto de 2026',
+          ),
+          (
+            id: 502,
+            range: octoberRange,
+            value: '105 mg/dL',
+            file: 'octubre.pdf',
+            date: '1 de octubre de 2026',
+          ),
+        ]) {
+          expect(
+            tester
+                .widget<Text>(
+                  find.byKey(ValueKey('evolution-range-${study.id}')),
+                )
+                .data,
+            study.range,
+          );
+          final row = find.byKey(Key('evolution-measurement-${study.id}'));
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          expect(find.text(study.value), findsOneWidget);
+          expect(find.text(study.date), findsOneWidget);
+          expect(find.text(study.file), findsOneWidget);
+          expect(
+            find.text('Rango de referencia: ${study.range}'),
+            findsOneWidget,
+          );
+          expect(
+            find.text(
+              'Rango de referencia: ${study.id == 501 ? octoberRange : '70 - 100'}',
+            ),
+            findsNothing,
+          );
+          // Dismiss only the measurement sheet, keeping the table open.
+          Navigator.of(tester.element(find.text('Detalle de la medición')))
+              .pop();
+          await tester.pumpAndSettle();
+        }
+      }
+
+      await checkRanges('70 - 110');
+      await tester.tap(find.byTooltip('Actualizar mediciones'));
+      await tester.pumpAndSettle();
+      await checkRanges('70 - 110');
+
+      // Only October changes on the server; August must retain its own range.
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        [
+          _measurement(502, '2026-10-01', 105)
+            ..['referenceRange'] = {
+              'minimum': '75',
+              'maximum': '115',
+              'originalText': '75 - 115',
+            },
+          _measurement(501, '2026-08-01', 92),
+        ],
+      );
+      await tester.tap(find.byTooltip('Actualizar mediciones'));
+      await tester.pumpAndSettle();
+      await checkRanges('75 - 115');
+      expect(
+        backend.requests
+            .where((path) => path == '/api/biomarkers/glucose/evolution')
+            .length,
+        3,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'keeps the complete multiline laboratory range readable in a narrow table and its measurement detail',
     (tester) async {
       const original =
