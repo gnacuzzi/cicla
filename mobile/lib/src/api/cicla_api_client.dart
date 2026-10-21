@@ -278,6 +278,7 @@ class CiclaApiClient {
         }),
       ),
     );
+    if (response.statusCode == 409) throw const DuplicateSymptomException();
     if (response.statusCode != 201) {
       throw CiclaApiException(
         'Symptom registration failed with status ${response.statusCode}',
@@ -296,6 +297,7 @@ class CiclaApiClient {
         body: jsonEncode({'symptom': symptom.trim()}),
       ),
     );
+    if (response.statusCode == 409) throw const DuplicateSymptomException();
     if (response.statusCode != 200) {
       throw CiclaApiException(
         'Symptom update failed with status ${response.statusCode}',
@@ -318,6 +320,20 @@ class CiclaApiClient {
         'Symptom deletion failed with status ${response.statusCode}',
       );
     }
+  }
+
+  Future<List<CompletedCycle>> getRecentCompletedCycles() async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(config.recentCyclesUri, headers: headers),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Recent cycles failed with status ${response.statusCode}',
+      );
+    }
+    return (jsonDecode(response.body) as List<dynamic>)
+        .map((item) => CompletedCycle.fromJson(item as Map<String, dynamic>))
+        .toList();
   }
 
   Future<List<PeriodRegistration>> getPeriods() async {
@@ -697,6 +713,20 @@ class BackendHealth {
       database: json['database'] as String? ?? 'UNKNOWN',
     );
   }
+}
+
+class CompletedCycle {
+  const CompletedCycle({required this.startDate, required this.endDate});
+
+  final String startDate;
+  final String endDate;
+  DateTime get start => DateTime.parse(startDate);
+  DateTime get end => DateTime.parse(endDate);
+
+  factory CompletedCycle.fromJson(Map<String, dynamic> json) => CompletedCycle(
+    startDate: json['startDate'] as String,
+    endDate: json['endDate'] as String,
+  );
 }
 
 class PeriodRegistration {
@@ -1121,6 +1151,10 @@ class AnalysisUploadException extends CiclaApiException {
 
   /// `true` si conviene reintentar con el mismo archivo; `false` si hay que elegir otro.
   final bool retryable;
+}
+
+class DuplicateSymptomException extends CiclaApiException {
+  const DuplicateSymptomException() : super('Duplicate symptom for the same day');
 }
 
 class CiclaApiException implements Exception {

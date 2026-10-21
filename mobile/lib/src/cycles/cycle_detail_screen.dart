@@ -1,0 +1,204 @@
+import 'package:flutter/material.dart';
+
+import '../api/cicla_api_client.dart';
+import '../calendar/calendar_dates.dart';
+import '../theme/cicla_theme.dart';
+import 'cycle_review_calendar.dart';
+
+class CycleDetailScreen extends StatefulWidget {
+  const CycleDetailScreen({
+    super.key,
+    required this.start,
+    required this.end,
+    this.isCurrent = false,
+    required this.apiClient,
+  });
+
+  final DateTime start;
+  final DateTime end;
+  final bool isCurrent;
+  final CiclaApiClient apiClient;
+
+  @override
+  State<CycleDetailScreen> createState() => _CycleDetailScreenState();
+}
+
+class _CycleDetailScreenState extends State<CycleDetailScreen> {
+  Map<String, List<SymptomRegistration>> _symptomsByDate = {};
+  Set<String> _periodDays = {};
+  late DateTime _selected;
+  bool _loading = true;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.isCurrent ? widget.end : widget.start;
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      late List<SymptomRegistration> symptoms;
+      late List<PeriodRegistration> periods;
+      await Future.wait([
+        widget.apiClient.getSymptoms().then((value) => symptoms = value),
+        widget.apiClient.getPeriods().then((value) => periods = value),
+      ]);
+      final byDate = <String, List<SymptomRegistration>>{};
+      for (final symptom in symptoms) {
+        if (symptom.date.compareTo(dateKey(widget.start)) >= 0 &&
+            symptom.date.compareTo(dateKey(widget.end)) <= 0) {
+          (byDate[symptom.date] ??= []).add(symptom);
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _symptomsByDate = byDate;
+          _periodDays = {
+            for (final period in periods)
+              for (final date in period.menstruationDates)
+                if (!date.isBefore(widget.start) && !date.isAfter(widget.end))
+                  dateKey(date),
+          };
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final start = widget.start;
+    final end = widget.end;
+    final startLabel =
+        '${start.day} ${monthNames[start.month - 1].substring(0, 3)}${start.year == end.year ? '' : ' ${start.year}'}';
+    final rangeLabel =
+        '$startLabel – ${end.day} ${monthNames[end.month - 1].substring(0, 3)} ${end.year}';
+    final days =
+        DateTime.utc(
+          end.year,
+          end.month,
+          end.day,
+        ).difference(DateTime.utc(start.year, start.month, start.day)).inDays +
+        1;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.isCurrent ? 'Ciclo actual' : 'Ciclo',
+          style: editorialStyle.copyWith(fontSize: 24),
+        ),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+              children: [
+                Text(
+                  widget.isCurrent
+                      ? 'Desde el ${dateLabel(start)}'
+                      : rangeLabel,
+                  style: editorialStyle.copyWith(fontSize: 22, height: 1.35),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  widget.isCurrent
+                      ? 'En curso · Día $days'
+                      : '$days ${days == 1 ? 'día' : 'días'}',
+                  style: const TextStyle(color: CiclaColors.muted),
+                ),
+                const SizedBox(height: 24),
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_failed) ...[
+                  const Text('No pudimos cargar los registros de este ciclo.'),
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    onPressed: _load,
+                    child: const Text('Reintentar'),
+                  ),
+                ] else ...[
+                  CycleReviewCalendar(
+                    start: start,
+                    end: end,
+                    selected: _selected,
+                    periodDays: _periodDays,
+                    symptomDates: _symptomsByDate.keys.toSet(),
+                    onSelected: (date) => setState(() => _selected = date),
+                  ),
+                  const SizedBox(height: 24),
+                  Container(
+                    key: const Key('cycle-selected-day'),
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: CiclaColors.surface,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: CiclaColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Síntomas del día',
+                          style: TextStyle(
+                            color: CiclaColors.muted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          dateLabel(_selected),
+                          style: editorialStyle.copyWith(fontSize: 22),
+                        ),
+                        const SizedBox(height: 12),
+                        if ((_symptomsByDate[dateKey(_selected)] ?? []).isEmpty)
+                          const Text(
+                            'No registraste síntomas este día.',
+                            style: TextStyle(
+                              color: CiclaColors.muted,
+                              height: 1.6,
+                            ),
+                          ),
+                        for (final symptom
+                            in _symptomsByDate[dateKey(_selected)] ??
+                                <SymptomRegistration>[])
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(
+                                  Icons.spa_outlined,
+                                  color: CiclaColors.success,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(child: Text(symptom.symptom)),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

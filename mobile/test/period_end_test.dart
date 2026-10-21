@@ -19,6 +19,9 @@ class _Api extends CiclaApiClient {
   int writes = 0;
   bool fail = false;
   @override
+  Future<List<CompletedCycle>> getRecentCompletedCycles() async => [];
+
+  @override
   Future<List<PeriodRegistration>> getPeriods() async => [period];
   @override
   Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async => [];
@@ -145,7 +148,10 @@ void main() {
       );
       await tap(tester, find.byKey(const Key('day-2026-10-09')));
       await tap(tester, find.byTooltip('Editar período'));
-      expect(find.text('Inicio'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(Dialog), matching: find.text('Inicio')),
+        findsOneWidget,
+      );
       expect(find.text('Finalización'), findsOneWidget);
       expect(find.text('12 de octubre de 2026'), findsOneWidget);
       expect(

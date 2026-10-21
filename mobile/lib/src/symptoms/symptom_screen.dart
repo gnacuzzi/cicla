@@ -8,6 +8,7 @@ import 'symptom_options.dart';
 import 'symptom_fields.dart';
 import 'symptom_editor.dart';
 import 'symptom_actions.dart';
+import 'symptom_validation.dart';
 
 class SymptomScreen extends StatefulWidget {
   const SymptomScreen({super.key, required this.apiClient, required this.date});
@@ -31,7 +32,7 @@ class _SymptomScreenState extends State<SymptomScreen> {
   bool _saving = false;
   bool _mutating = false;
   bool get _busy => _saving || _mutating;
-  bool _saveFailed = false;
+  String? _saveError;
   int _loadVersion = 0;
 
   @override
@@ -90,7 +91,7 @@ class _SymptomScreenState extends State<SymptomScreen> {
     setState(() {
       _date = date;
       _symptoms = [];
-      _saveFailed = false;
+      _saveError = null;
     });
     await _load();
   }
@@ -100,7 +101,7 @@ class _SymptomScreenState extends State<SymptomScreen> {
     FocusScope.of(context).unfocus();
     setState(() {
       _saving = true;
-      _saveFailed = false;
+      _saveError = null;
     });
     try {
       final symptom = _selectedSymptom == 'Otro'
@@ -128,8 +129,10 @@ class _SymptomScreenState extends State<SymptomScreen> {
           ),
         ),
       );
+    } on DuplicateSymptomException {
+      if (mounted) setState(() => _saveError = duplicateSymptomMessage);
     } catch (_) {
-      if (mounted) setState(() => _saveFailed = true);
+      if (mounted) setState(() => _saveError = 'No pudimos guardar el síntoma. Intentá de nuevo.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -234,17 +237,18 @@ class _SymptomScreenState extends State<SymptomScreen> {
                     options: orderedSymptomOptions(_history),
                     selected: _selectedSymptom,
                     controller: _symptom,
+                    validateSymptom: (text) => validateUniqueSymptom(text, _history, dateKey(_date)),
                     enabled: !_busy,
                     onChanged: (value) => setState(() {
                       _selectedSymptom = value;
-                      _saveFailed = false;
+                      _saveError = null;
                     }),
                   ),
                 ),
-                if (_saveFailed) ...[
+                if (_saveError != null) ...[
                   const SizedBox(height: 8),
-                  const Text(
-                    'No pudimos guardar el síntoma. Intentá de nuevo.',
+                  Text(
+                    _saveError!,
                     style: TextStyle(color: CiclaColors.error),
                   ),
                 ],

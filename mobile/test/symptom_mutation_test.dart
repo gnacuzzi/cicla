@@ -43,6 +43,9 @@ class _Api extends CiclaApiClient {
   Completer<void>? pending;
 
   @override
+  Future<List<CompletedCycle>> getRecentCompletedCycles() async => [];
+
+  @override
   Future<List<PeriodRegistration>> getPeriods() async => [period];
   @override
   Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async {

@@ -12,6 +12,7 @@ class SymptomFields extends StatelessWidget {
     this.initialSelection,
     this.enabled = true,
     this.keyPrefix = 'symptom',
+    this.validateSymptom,
   });
 
   final List<String> options;
@@ -21,6 +22,7 @@ class SymptomFields extends StatelessWidget {
   final ValueChanged<String?> onChanged;
   final bool enabled;
   final String keyPrefix;
+  final String? Function(String)? validateSymptom;
 
   @override
   Widget build(BuildContext context) {
@@ -48,8 +50,9 @@ class SymptomFields extends StatelessWidget {
               DropdownMenuItem(value: symptom, child: Text(symptom)),
           ],
           onChanged: enabled ? onChanged : null,
-          validator: (value) =>
-              value == null ? 'Elegí el síntoma que querés registrar.' : null,
+          validator: (value) => value == null
+              ? 'Elegí el síntoma que querés registrar.'
+              : value == 'Otro' ? null : validateSymptom?.call(value),
         ),
         if (selected == 'Otro') ...[
           const SizedBox(height: 16),
@@ -69,7 +72,7 @@ class SymptomFields extends StatelessWidget {
               if (text.length > 100) {
                 return 'El síntoma debe tener hasta 100 caracteres.';
               }
-              return null;
+              return validateSymptom?.call(text);
             },
           ),
         ],

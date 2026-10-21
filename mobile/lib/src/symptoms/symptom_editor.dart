@@ -6,6 +6,7 @@ import '../theme/cicla_action_dialog.dart';
 import '../theme/cicla_theme.dart';
 import 'symptom_fields.dart';
 import 'symptom_options.dart';
+import 'symptom_validation.dart';
 
 Future<SymptomRegistration?> editSymptom(
   BuildContext context,
@@ -75,7 +76,7 @@ class _SymptomEditorState extends State<_SymptomEditor> {
   late final String _initialSelection;
   late String? _selected;
   bool _saving = false;
-  bool _failed = false;
+  String? _failureMessage;
 
   @override
   void initState() {
@@ -100,7 +101,7 @@ class _SymptomEditorState extends State<_SymptomEditor> {
     FocusScope.of(context).unfocus();
     setState(() {
       _saving = true;
-      _failed = false;
+      _failureMessage = null;
     });
     try {
       final updated = await widget.apiClient.updateSymptom(
@@ -108,11 +109,16 @@ class _SymptomEditorState extends State<_SymptomEditor> {
         _selected == 'Otro' ? _text.text.trim() : _selected!,
       );
       if (mounted) Navigator.pop(context, updated);
+    } on DuplicateSymptomException {
+      if (mounted) setState(() {
+        _saving = false;
+        _failureMessage = duplicateSymptomMessage;
+      });
     } catch (_) {
       if (mounted) {
         setState(() {
           _saving = false;
-          _failed = true;
+          _failureMessage = 'No pudimos guardar el síntoma. Intentá de nuevo.';
         });
       }
     }
@@ -136,18 +142,21 @@ class _SymptomEditorState extends State<_SymptomEditor> {
               selected: _selected,
               initialSelection: _initialSelection,
               controller: _text,
+              validateSymptom: (text) => validateUniqueSymptom(text,
+                  widget.history.where((record) => record.patientId == widget.symptom.patientId),
+                  widget.symptom.date, excludedId: widget.symptom.id),
               enabled: !_saving,
               keyPrefix: 'edit-symptom',
               onChanged: (value) => setState(() {
                 _selected = value;
-                _failed = false;
+                _failureMessage = null;
               }),
             ),
-            if (_failed)
-              const Padding(
+            if (_failureMessage != null)
+              Padding(
                 padding: EdgeInsets.only(top: 12),
                 child: Text(
-                  'No pudimos guardar el síntoma. Intentá de nuevo.',
+                  _failureMessage!,
                   style: TextStyle(color: CiclaColors.error),
                 ),
               ),

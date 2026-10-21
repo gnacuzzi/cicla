@@ -597,6 +597,9 @@ class _Backend {
     expect(request.headers['Authorization'], 'Bearer test-token');
     requests.add(request.url.path);
     if (request.url.path == '/api/periods') return http.Response('[]', 200);
+    if (request.url.path == '/api/cycles/recent') {
+      return http.Response('[]', 200);
+    }
     if (request.url.path == '/api/analyses') {
       return http.Response(jsonEncode(analyses), failSources ? 500 : 200);
     }

@@ -212,6 +212,39 @@ are always preserved, as are all other patients' symptoms. Period changes and
 symptom cleanup run in one transaction. The mobile app confirms deletion and
 warns before saving corrections that remove days; cancellation changes nothing.
 
+## Recent completed cycles (HU05.1 / SCRUM-29)
+
+`GET /api/cycles/recent` returns up to three completed menstrual cycles, newest
+first, using the authenticated patient's period history. A cycle starts on a
+menstruation start date and ends on the day before the next distinct start date.
+The current cycle is excluded. Menstruation duration does not determine cycle end.
+
+```bash
+curl -H "Authorization: Bearer $CICLA_ACCESS_TOKEN" http://localhost:8080/api/cycles/recent
+```
+
+Example `200` response:
+
+```json
+[
+  {"startDate":"2026-09-01","endDate":"2026-09-30"},
+  {"startDate":"2026-08-01","endDate":"2026-08-31"},
+  {"startDate":"2026-07-01","endDate":"2026-07-31"}
+]
+```
+
+Three completed cycles require four distinct menstruation start dates. With less
+history the endpoint returns the available cycles; with zero or one distinct start
+it returns `[]`. Starts after today in Buenos Aires are excluded. Duplicate starts
+do not create extra cycles. A start today closes the previous cycle yesterday.
+
+Patient identity comes only from the Bearer session; `patientId` and `limit` query
+parameters do not alter this fixed scope. Missing or invalid sessions return `401`.
+The endpoint is read-only, preserves the session and derives dates on every request,
+so corrections and deletions of periods are reflected without a migration or a
+separate cycle table. Controller, service interface, implementation and model are
+grouped under the `cycle` feature, reusing `PeriodDao` for patient-scoped reads.
+
 ## Database migrations
 
 Database schema changes are managed with Flyway and run automatically when the backend starts.

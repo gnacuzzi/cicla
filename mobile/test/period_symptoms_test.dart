@@ -370,6 +370,9 @@ class _Api extends CiclaApiClient {
   int symptomWrites = 0;
 
   @override
+  Future<List<CompletedCycle>> getRecentCompletedCycles() async => [];
+
+  @override
   Future<List<PeriodRegistration>> getPeriods() async => [period];
   @override
   Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async {

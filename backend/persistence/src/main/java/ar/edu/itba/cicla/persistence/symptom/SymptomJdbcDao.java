@@ -23,6 +23,17 @@ public class SymptomJdbcDao implements SymptomDao {
     }
 
     @Override
+    public void lockPatient(long patientId) {
+        jdbcTemplate.queryForObject("SELECT id FROM patients WHERE id = ? FOR UPDATE", Long.class, patientId);
+    }
+
+    @Override
+    public Optional<SymptomRecord> findById(long patientId, long id) {
+        return jdbcTemplate.query("SELECT id, patient_id, symptom_date, symptom FROM symptoms WHERE patient_id = ? AND id = ?",
+                this::map, patientId, id).stream().findFirst();
+    }
+
+    @Override
     public List<SymptomRecord> findByPatientId(long patientId, LocalDate date) {
         String query = "SELECT id, patient_id, symptom_date, symptom FROM symptoms WHERE patient_id = ?";
         Object[] args = date == null ? new Object[]{patientId} : new Object[]{patientId, Date.valueOf(date)};

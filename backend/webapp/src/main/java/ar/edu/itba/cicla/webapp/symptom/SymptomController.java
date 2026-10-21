@@ -1,9 +1,11 @@
 package ar.edu.itba.cicla.webapp.symptom;
 
 import ar.edu.itba.cicla.interfaces.symptom.SymptomService;
+import ar.edu.itba.cicla.model.symptom.DuplicateSymptomException;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -56,5 +58,10 @@ public class SymptomController {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Void> handleBadRequest() {
         return ResponseEntity.badRequest().build();
+    }
+
+    @ExceptionHandler(DuplicateSymptomException.class)
+    public ResponseEntity<Map<String, String>> handleDuplicate() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("code", "DUPLICATE_SYMPTOM"));
     }
 }

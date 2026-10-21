@@ -75,7 +75,10 @@ class SymptomMutationIntegrationTest {
         long patient = account(email);
         String token = token(email);
         var target = symptoms.create(patient, DATE, "Dolor");
-        var duplicate = symptoms.create(patient, DATE, "Dolor");
+        // Existing duplicate data remains reviewable and deletable.
+        var duplicateId = jdbc.queryForObject("INSERT INTO symptoms (patient_id, symptom_date, symptom) VALUES (?, ?, ?) RETURNING id",
+                Long.class, patient, DATE, "Dolor");
+        var duplicate = new ar.edu.itba.cicla.model.symptom.SymptomRecord(duplicateId, patient, DATE, "Dolor");
         var otherDate = symptoms.create(patient, DATE.plusDays(1), "Cansancio");
         var period = periods.create(patient, DATE);
         var createdAt = jdbc.queryForObject("SELECT created_at FROM symptoms WHERE id = ?", java.sql.Timestamp.class, target.id());
@@ -145,5 +148,59 @@ class SymptomMutationIntegrationTest {
             assertEquals(401, request("DELETE", "/api/symptoms/" + target.id(), token, null).statusCode());
         }
         assertEquals(java.util.List.of(target), symptoms.list(patient, null));
+    }
+    @Test
+    void duplicatesReturn409WithoutChangingDataOrExpiringTheSession() throws Exception {
+        String email = "symptom-unique@example.com";
+        long patient = account(email);
+        String token = token(email);
+        symptoms.create(patient, DATE, "Dolor de cabeza");
+        var other = symptoms.create(patient, DATE, "Cansancio");
+        var response = request("POST", "/api/symptoms", token,
+                json.writeValueAsString(Map.of("date", DATE.toString(), "symptom", "  DOLOR   de cabeza  ")));
+        assertEquals(409, response.statusCode());
+        assertEquals("DUPLICATE_SYMPTOM", json.readTree(response.body()).get("code").asText());
+        var edited = request("PATCH", "/api/symptoms/" + other.id(), token,
+                json.writeValueAsString(Map.of("symptom", "dolor de cabeza")));
+        assertEquals(409, edited.statusCode());
+        assertEquals(2, symptoms.list(patient, DATE).size());
+        assertTrue(symptoms.list(patient, DATE).contains(other));
+        assertEquals(200, request("PATCH", "/api/symptoms/" + other.id(), token,
+                "{\"symptom\":\"Cansancio\"}").statusCode());
+        assertNotNull(symptoms.create(patient, DATE.plusDays(1), "Dolor de cabeza"));
+        long otherPatient = account("symptom-unique-other@example.com");
+        assertNotNull(symptoms.create(otherPatient, DATE, "Dolor de cabeza"));
+        assertEquals(200, request("GET", "/api/auth/me", token, null).statusCode());
+    }
+
+    @Test
+    void concurrentCreatesAndEditsCannotIntroduceDuplicates() throws Exception {
+        long patient = account("symptom-racing@example.com");
+        assertOneWrite(
+                () -> symptoms.create(patient, DATE, "Dolor"),
+                () -> symptoms.create(patient, DATE, " DOLOR "));
+        assertEquals(1, symptoms.list(patient, DATE).size());
+        var existing = symptoms.create(patient, DATE, "Cansancio");
+        assertOneWrite(
+                () -> symptoms.update(patient, existing.id(), "Náuseas"),
+                () -> symptoms.create(patient, DATE, "náuseas"));
+        assertEquals(1, symptoms.list(patient, DATE).stream()
+                .filter(record -> record.symptom().equalsIgnoreCase("Náuseas")).count());
+    }
+
+    private void assertOneWrite(java.util.concurrent.Callable<?> first,
+                                java.util.concurrent.Callable<?> second) throws Exception {
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var jobs = java.util.List.of(first, second).stream().map(action -> executor.submit(() -> {
+                start.await();
+                try { action.call(); return true; }
+                catch (ar.edu.itba.cicla.model.symptom.DuplicateSymptomException duplicate) { return false; }
+            })).toList();
+            start.countDown();
+            int saved = 0;
+            for (var job : jobs) if (job.get(10, java.util.concurrent.TimeUnit.SECONDS)) saved++;
+            assertEquals(1, saved);
+        }
     }
 }

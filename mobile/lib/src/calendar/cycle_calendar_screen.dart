@@ -6,8 +6,8 @@ import '../analysis/blood_analysis_history_screen.dart';
 import '../analysis/biomarker_evolution_screen.dart';
 import '../api/cicla_api_client.dart';
 import '../config/app_config.dart';
+import '../cycles/recent_cycles_section.dart';
 import '../history/period_history_screen.dart';
-import '../history/period_detail_screen.dart';
 import '../symptoms/symptom_screen.dart';
 import '../theme/cicla_theme.dart';
 import 'calendar_dates.dart';
@@ -42,6 +42,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
   final Map<DateTime, PeriodRegistration> _periodsByDay = {};
   bool _loading = true;
   bool _loadFailed = false;
+  int _cyclesRevision = 0;
   double _dragDistance = 0;
 
   @override
@@ -50,13 +51,14 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     _today = DateUtils.dateOnly(widget.today ?? DateTime.now());
     _selected = _today;
     _month = DateTime(_today.year, _today.month);
-    _loadPeriods();
+    _loadPeriods(refreshCycles: false);
   }
 
-  Future<void> _loadPeriods() async {
+  Future<void> _loadPeriods({bool refreshCycles = true}) async {
     setState(() {
       _loading = true;
       _loadFailed = false;
+      if (refreshCycles) _cyclesRevision++;
     });
     try {
       final periods = await widget.apiClient.getPeriods();
@@ -163,6 +165,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
       _month = DateTime(day.year, day.month);
     });
     bool deleted = false;
+    bool changed = false;
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -175,17 +178,21 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
             ? _previousPeriod(day)
             : null,
         onDeleted: () => deleted = true,
-        onUpdated: (updated) => setState(() {
-          _periods[updated.id] = updated;
-          final periods = _periods.values.toList();
-          _periodStarts.clear();
-          _periodsByDay.clear();
-          for (final period in periods) {
-            _addPeriod(period);
-          }
-        }),
+        onUpdated: (updated) {
+          changed = true;
+          setState(() {
+            _periods[updated.id] = updated;
+            final periods = _periods.values.toList();
+            _periodStarts.clear();
+            _periodsByDay.clear();
+            for (final period in periods) {
+              _addPeriod(period);
+            }
+          });
+        },
         onSave: () async {
           final registration = await widget.apiClient.createPeriod(day);
+          changed = true;
           if (mounted) {
             setState(() => _addPeriod(registration));
           }
@@ -194,7 +201,11 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     );
     if (!mounted) return;
     setState(() => _dayOpen = false);
-    if (deleted) await _loadPeriods();
+    if (deleted) {
+      await _loadPeriods();
+    } else if (changed) {
+      setState(() => _cyclesRevision++);
+    }
     if (!mounted) return;
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -215,11 +226,15 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final history = _periods.values.toList()
-      ..sort((a, b) {
-        final byDate = b.start.compareTo(a.start);
-        return byDate == 0 ? b.id.compareTo(a.id) : byDate;
-      });
+    DateTime? currentStart;
+    if (!_loading && !_loadFailed) {
+      for (final period in _periods.values) {
+        if (!period.start.isAfter(_today) &&
+            (currentStart == null || period.start.isAfter(currentStart))) {
+          currentStart = period.start;
+        }
+      }
+    }
     final monthName = monthNames[_month.month - 1];
     return Scaffold(
       body: SafeArea(
@@ -531,63 +546,13 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                     ),
                   ],
                 ),
-                if (history.isNotEmpty) ...[
-                  const SizedBox(height: 26),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Tus últimos períodos',
-                          style: editorialStyle.copyWith(fontSize: 23),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      TextButton(
-                        onPressed: _openHistory,
-                        child: const Text('Ver todos'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  for (final period in history.take(3))
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const CircleAvatar(
-                        backgroundColor: CiclaColors.softRose,
-                        child: Icon(
-                          Icons.water_drop_outlined,
-                          color: CiclaColors.menstruation,
-                          size: 19,
-                        ),
-                      ),
-                      title: Text(
-                        dateLabel(period.start),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '${period.durationDays} ${period.durationDays == 1 ? 'día' : 'días'} · hasta el ${dateLabel(period.end)}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: CiclaColors.muted,
-                        ),
-                      ),
-                      trailing: const Icon(Icons.north_east_rounded, size: 17),
-                      onTap: () async {
-                        await Navigator.of(context).push<void>(
-                          MaterialPageRoute(
-                            builder: (_) => PeriodDetailScreen(
-                              period: period,
-                              apiClient: widget.apiClient,
-                            ),
-                          ),
-                        );
-                        if (mounted) await _loadPeriods();
-                      },
-                    ),
-                ],
+                const SizedBox(height: 28),
+                RecentCyclesSection(
+                  apiClient: widget.apiClient,
+                  revision: _cyclesRevision,
+                  currentStart: currentStart,
+                  today: _today,
+                ),
               ],
             ),
           ),

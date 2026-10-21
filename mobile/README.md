@@ -95,6 +95,26 @@ swipe, then tap a day to confirm a period start. The assigned menstruation days 
 highlighted and loaded from `GET /api/periods` when the app opens. The outlined day is
 today. This screen does not display predicted cycle phases.
 
+## Recent completed cycles (HU05.1 / SCRUM-29)
+
+The calendar shows up to three cycles, newest first, including the current cycle
+and up to two completed cycles when a current cycle exists. The current cycle starts at the latest recorded period start on or
+before today and is shown as ongoing, without an end date or predicted duration.
+Its review covers registered days up to today and initially selects today.
+Completed cycles use the dates
+returned by authenticated `GET /api/cycles/recent`. A cycle runs from a period's
+start to the day before the following period starts; the current cycle is excluded.
+These dates are distinct from the recorded menstruation dates and durations.
+
+The section refreshes after registering, editing or deleting a period. Loading,
+empty history and recoverable errors have separate states, with an independent
+retry action. Flutter displays the server's ranges without recalculating them.
+Tap a cycle card to review its inclusive dates and duration in a monthly calendar.
+Menstruation days use a strong pink fill; a green dot indicates recorded symptoms,
+including on menstruation days. Select a day to read all its symptoms below the
+calendar. Navigation stays within the cycle's months and days outside its range
+cannot be selected. Loading records can be retried without losing the cycle dates.
+
 ## DEV04 verification
 
 Check the full local connection through the technical endpoint:

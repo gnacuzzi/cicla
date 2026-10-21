@@ -3,10 +3,12 @@ package ar.edu.itba.cicla.services.symptom;
 import ar.edu.itba.cicla.interfaces.symptom.SymptomDao;
 import ar.edu.itba.cicla.interfaces.symptom.SymptomService;
 import ar.edu.itba.cicla.model.symptom.SymptomRecord;
+import ar.edu.itba.cicla.model.symptom.DuplicateSymptomException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class SymptomServiceImpl implements SymptomService {
@@ -22,14 +24,24 @@ public class SymptomServiceImpl implements SymptomService {
     }
 
     @Override
+    @Transactional
     public SymptomRecord create(long patientId, LocalDate date, String symptom) {
         if (date == null) throw new IllegalArgumentException("A date is required");
-        return repository.create(patientId, date, normalizeSymptom(symptom));
+        var normalized = normalizeSymptom(symptom);
+        repository.lockPatient(patientId);
+        rejectDuplicate(patientId, date, normalized, null);
+        return repository.create(patientId, date, normalized);
     }
 
     @Override
+    @Transactional
     public Optional<SymptomRecord> update(long patientId, long id, String symptom) {
-        return repository.update(patientId, id, normalizeSymptom(symptom));
+        var normalized = normalizeSymptom(symptom);
+        repository.lockPatient(patientId);
+        var saved = repository.findById(patientId, id);
+        if (saved.isEmpty()) return Optional.empty();
+        rejectDuplicate(patientId, saved.get().date(), normalized, id);
+        return repository.update(patientId, id, normalized);
     }
 
     @Override
@@ -41,6 +53,13 @@ public class SymptomServiceImpl implements SymptomService {
         if (symptom == null || symptom.isBlank() || symptom.strip().length() > 100) {
             throw new IllegalArgumentException("A symptom of 1 to 100 characters is required");
         }
-        return symptom.strip();
+        return symptom.strip().replaceAll("(?U)\\s+", " ");
+    }
+
+    private void rejectDuplicate(long patientId, LocalDate date, String symptom, Long excludedId) {
+        boolean exists = repository.findByPatientId(patientId, date).stream()
+                .filter(record -> excludedId == null || record.id() != excludedId)
+                .anyMatch(record -> normalizeSymptom(record.symptom()).equalsIgnoreCase(symptom));
+        if (exists) throw new DuplicateSymptomException();
     }
 }

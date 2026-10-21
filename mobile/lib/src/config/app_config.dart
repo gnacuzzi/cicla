@@ -16,6 +16,8 @@ class AppConfig {
 
   Uri get periodsUri => Uri.parse('$apiBaseUrl/api/periods');
 
+  Uri get recentCyclesUri => Uri.parse('$apiBaseUrl/api/cycles/recent');
+
   Uri get symptomsUri => Uri.parse('$apiBaseUrl/api/symptoms');
 
   Uri get analysesUri => Uri.parse('$apiBaseUrl/api/analyses');
