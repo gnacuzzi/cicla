@@ -331,6 +331,7 @@ class _BiomarkerCardState extends State<_BiomarkerCard>
                 BiomarkerEvolutionChart(
                   key: ValueKey('evolution-chart-${widget.code}-${series.key}'),
                   series: series,
+                  measurements: evolution.measurements,
                   onOpen: () => widget.onOpen(evolution),
                 ),
                 const SizedBox(height: 12),
@@ -518,8 +519,6 @@ class _BiomarkerMeasurementsScreenState
                 DataColumn(label: Text('Unidad')),
                 DataColumn(label: Text('Rango de referencia')),
                 DataColumn(label: Text('Clasificación')),
-                DataColumn(label: Text('Resultado')),
-                DataColumn(label: Text('Gráfico')),
               ],
               rows: [
                 for (final measurement in measurements)
@@ -563,27 +562,6 @@ class _BiomarkerMeasurementsScreenState
                             'evolution-classification-${measurement.resultId}',
                           ),
                           classification: measurement.classification,
-                        ),
-                      ),
-                      DataCell(
-                        SizedBox(
-                          width: 150,
-                          child: Text(
-                            _text(measurement.originalName, 'Sin nombre'),
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                      DataCell(
-                        SizedBox(
-                          width: 170,
-                          child: Text(
-                            measurement.plotEligibility == 'ELIGIBLE'
-                                ? 'Incluida'
-                                : _exclusion(measurement.exclusionReason),
-                            style: const TextStyle(fontSize: 12),
-                          ),
                         ),
                       ),
                     ],

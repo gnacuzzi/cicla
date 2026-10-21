@@ -37,6 +37,170 @@ Future<void> _show(
 }
 
 void main() {
+  testWidgets(
+    'chart joins classifications by result ID and exposes its legend and point descriptions',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final backend = _Backend();
+      final evolution = _evolution('glucose', 'Glucosa plasmática', [
+        _measurement(504, '2026-10-02', 120)
+          ..['classification'] = 'UNCLASSIFIED'
+          ..['classificationReason'] = 'AMBIGUOUS_REFERENCE_RANGE',
+        _measurement(502, '2026-10-01', 60)..['classification'] = 'BELOW_RANGE',
+        _measurement(505, '2026-10-05', 120)
+          ..['classification'] = 'FUTURE_STATUS',
+        _measurement(501, '2026-10-04', 120)
+          ..['classification'] = 'ABOVE_RANGE',
+        _measurement(503, '2026-10-03', 92)
+          ..['classification'] = 'WITHIN_RANGE',
+        _measurement(
+          506,
+          '2026-10-06',
+          null,
+          value: '< 5',
+          exclusion: 'BOUNDED_VALUE',
+        ),
+      ]);
+      // A series point without matching context must not acquire another result's status.
+      ((evolution['series'] as List).single['points'] as List).add({
+        'resultId': 507,
+        'analysisId': 47,
+        'analysisDate': '2026-10-06',
+        'numericValue': 88,
+      });
+      backend.evolutions['glucose'] = evolution;
+      await _show(tester, backend.client, width: 320);
+      const descriptions = {
+        501: '04/10/2026: 120 mg/dL. Alto.',
+        502: '01/10/2026: 60 mg/dL. Bajo.',
+        503: '03/10/2026: 92 mg/dL. Dentro del rango.',
+        504: '02/10/2026: 120 mg/dL. Sin clasificar.',
+        505: '05/10/2026: 120 mg/dL. Sin clasificar.',
+        507: '06/10/2026: 88 mg/dL. Sin clasificar.',
+      };
+      for (final entry in descriptions.entries) {
+        final point = find.byKey(
+          ValueKey('chart-point-glucose|mg/dL-${entry.key}'),
+        );
+        expect(tester.getSemantics(point).label, entry.value);
+        expect(
+          find.descendant(of: point, matching: find.byTooltip(entry.value)),
+          findsOneWidget,
+        );
+      }
+      expect(
+        find.byKey(const ValueKey('chart-point-glucose|mg/dL-506')),
+        findsNothing,
+      );
+      final legend = find.byKey(const ValueKey('chart-legend-glucose|mg/dL'));
+      for (final label in [
+        'Alto',
+        'Bajo',
+        'Dentro del rango',
+        'Sin clasificar',
+      ]) {
+        expect(
+          find.descendant(of: legend, matching: find.text(label)),
+          findsOneWidget,
+        );
+      }
+      // A tap on a symbol retains the existing chart-to-table navigation.
+      await tester.tap(
+        find.byKey(const ValueKey('chart-point-glucose|mg/dL-503')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(BiomarkerMeasurementsScreen), findsOneWidget);
+      expect(tester.widget<DataTable>(find.byType(DataTable)).rows.length, 6);
+      semantics.dispose();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'refresh updates chart classification for the same value and result',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final backend = _Backend();
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        [
+          _measurement(501, '2026-08-01', 120)
+            ..['classification'] = 'ABOVE_RANGE',
+        ],
+      );
+      await _show(tester, backend.client);
+      final point = find.byKey(const ValueKey('chart-point-glucose|mg/dL-501'));
+      expect(tester.getSemantics(point).label, '01/08/2026: 120 mg/dL. Alto.');
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        [
+          _measurement(501, '2026-08-01', 120)
+            ..['classification'] = 'UNCLASSIFIED'
+            ..['classificationReason'] = 'AMBIGUOUS_REFERENCE_RANGE',
+        ],
+      );
+      await tester.tap(find.byKey(const Key('refresh-evolution')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(point).label,
+        '01/08/2026: 120 mg/dL. Sin clasificar.',
+      );
+      expect(find.text('Hay una sola medición en esta unidad'), findsOneWidget);
+      semantics.dispose();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'single-point chart legend wraps at narrow widths with enlarged text',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final evolution = BiomarkerEvolution.fromJson(
+        _evolution('glucose', 'Glucosa', [
+          _measurement(501, '2026-08-01', 120)
+            ..['classification'] = 'ABOVE_RANGE',
+        ]),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildCiclaTheme(),
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.all(40),
+                  child: BiomarkerEvolutionChart(
+                    series: evolution.series.single,
+                    measurements: evolution.measurements,
+                    onOpen: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final label in [
+        'Alto',
+        'Bajo',
+        'Dentro del rango',
+        'Sin clasificar',
+      ]) {
+        expect(find.text(label), findsOneWidget);
+      }
+      final point = find.byKey(const ValueKey('chart-point-glucose|mg/dL-501'));
+      await tester.longPress(point);
+      await tester.pumpAndSettle();
+      expect(find.text('01/08/2026: 120 mg/dL. Alto.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final scenario in [
     (
       classification: 'ABOVE_RANGE',
@@ -629,8 +793,10 @@ void main() {
         'glucose',
         'Glucosa plasmática',
         [
-          _measurement(501, '2026-08-01', 92),
-          _measurement(502, '2026-10-01', 5.2, unit: 'mmol/L'),
+          _measurement(501, '2026-08-01', 92)
+            ..['classification'] = 'WITHIN_RANGE',
+          _measurement(502, '2026-10-01', 5.2, unit: 'mmol/L')
+            ..['classification'] = 'BELOW_RANGE',
           _measurement(
             503,
             '2026-09-01',
@@ -649,6 +815,28 @@ void main() {
       expect(charts.map((chart) => chart.series.unit), ['mg/dL', 'mmol/L']);
       expect(charts.first.series.points.map((point) => point.resultId), [501]);
       expect(charts.last.series.points.map((point) => point.resultId), [502]);
+      expect(
+        tester
+            .widget<Semantics>(
+              find.byKey(const ValueKey('chart-point-glucose|mg/dL-501')),
+            )
+            .properties
+            .label,
+        '01/08/2026: 92 mg/dL. Dentro del rango.',
+      );
+      expect(
+        tester
+            .widget<Semantics>(
+              find.byKey(const ValueKey('chart-point-glucose|mmol/L-502')),
+            )
+            .properties
+            .label,
+        '01/10/2026: 5.2 mmol/L. Bajo.',
+      );
+      expect(
+        find.byKey(const ValueKey('chart-point-glucose|mg/dL-503')),
+        findsNothing,
+      );
       expect(find.byType(ChoiceChip), findsNothing);
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('open-measurements-glucose')),
