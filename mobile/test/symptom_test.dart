@@ -39,6 +39,45 @@ Future<void> selectSymptom(WidgetTester tester, String symptom) async {
 }
 
 void main() {
+  testWidgets(
+    'same-day symptoms cannot be repeated through selection or custom text',
+    (tester) async {
+      final api = _SymptomApi()
+        ..records = [
+          const SymptomRegistration(
+            id: 12,
+            patientId: 1,
+            date: '2026-09-28',
+            symptom: 'Dolor de cabeza',
+          ),
+        ];
+      await showSymptoms(tester, api);
+      await selectSymptom(tester, 'Dolor de cabeza');
+      await tester.ensureVisible(find.text('Guardar síntoma'));
+      await tester.tap(find.text('Guardar síntoma'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Ya registraste este síntoma para ese día.'),
+        findsOneWidget,
+      );
+      expect(api.saves, 0);
+      await selectSymptom(tester, 'Otro');
+      await tester.enterText(
+        find.byKey(const Key('symptom-input')),
+        ' DOLOR   de cabeza ',
+      );
+      await tester.ensureVisible(find.text('Guardar síntoma'));
+      await tester.tap(find.text('Guardar síntoma'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Ya registraste este síntoma para ese día.'),
+        findsOneWidget,
+      );
+      expect(api.saves, 0);
+      expect(api.records.length, 1);
+    },
+  );
+
   test('ranks saved symptoms by frequency, combines spelling case and keeps Other last', () {
     final history = [
       const SymptomRegistration(
@@ -123,6 +162,11 @@ void main() {
       expect(choices().first, 'Cansancio');
       expect(find.byKey(const Key('symptom-10')), findsNothing);
       expect(find.byKey(const Key('symptom-12')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('symptom-date')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('picker-day-2026-09-29')));
+      await tester.tap(find.text('Aceptar'));
+      await tester.pumpAndSettle();
       await selectSymptom(tester, 'Dolor de cabeza');
       await tester.tap(find.text('Guardar síntoma'));
       await tester.pumpAndSettle();

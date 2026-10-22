@@ -262,8 +262,15 @@ docker compose exec postgres psql -U cicla -d cicla -c "select * from database_s
 ## Symptoms API (HU04.1, HU04.4, HU04.5)
 
 Symptoms require the same authenticated patient identity as periods. Each record stores a date
-and a symptom as free text (1–100 characters, trimmed). Several symptoms can be
-registered on the same date; a period is not required.
+and a symptom as free text (1–100 characters, trimmed, with repeated whitespace
+collapsed). Several different symptoms can be registered on the same date; a
+period is not required. The same patient cannot register the same symptom twice
+on one date, ignoring case and whitespace differences. POST and PATCH return
+`409` with `{"code":"DUPLICATE_SYMPTOM"}` on conflict, preserving the session.
+The same symptom is allowed on different dates and for different patients.
+Duplicate checks and writes share a transaction that locks the authenticated
+patient's row, preventing concurrent creates or edits from introducing duplicates.
+No migration or deletion of previously registered duplicate data is performed.
 
 ```bash
 curl -X POST http://localhost:8080/api/symptoms \

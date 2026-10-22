@@ -110,6 +110,71 @@ Future<void> _select(WidgetTester tester, String label) async {
 
 void main() {
   test(
+    'duplicate responses from create and edit preserve the session',
+    () async {
+      final api = CiclaApiClient(
+        config: config,
+        httpClient: MockClient((request) async {
+          expect(request.headers['Authorization'], 'Bearer same-token');
+          return request.method == 'GET'
+              ? http.Response('[]', 200)
+              : http.Response('{"code":"DUPLICATE_SYMPTOM"}', 409);
+        }),
+      )..setAccessToken('same-token');
+      var expirations = 0;
+      api.onSessionExpired = () => expirations++;
+      await expectLater(
+        api.createSymptom(DateTime(2026, 10, 8), 'Dolor'),
+        throwsA(isA<DuplicateSymptomException>()),
+      );
+      await expectLater(
+        api.updateSymptom(7, 'Dolor'),
+        throwsA(isA<DuplicateSymptomException>()),
+      );
+      expect(await api.getSymptoms(), isEmpty);
+      expect(expirations, 0);
+    },
+  );
+
+  testWidgets(
+    'editing blocks another same-day symptom but permits its own value',
+    (tester) async {
+      final api = _Api()
+        ..records = [
+          const SymptomRegistration(
+            id: 7,
+            patientId: 1,
+            date: '2026-10-08',
+            symptom: 'Cansancio',
+          ),
+          const SymptomRegistration(
+            id: 8,
+            patientId: 1,
+            date: '2026-10-08',
+            symptom: 'Dolor de cabeza',
+          ),
+        ];
+      await _show(
+        tester,
+        SymptomScreen(apiClient: api, date: DateTime(2026, 10, 8)),
+      );
+      await _tap(tester, find.byKey(const Key('edit-symptom-7')));
+      await _select(tester, 'Dolor de cabeza');
+      await _tap(tester, find.text('Guardar'));
+      expect(
+        find.text('Ya registraste este síntoma para ese día.'),
+        findsOneWidget,
+      );
+      expect(api.writes, 0);
+      await _select(tester, 'Cansancio');
+      await _tap(tester, find.text('Guardar'));
+      expect(api.writes, 1);
+      expect(find.text('Editar síntoma'), findsNothing);
+      expect(api.records.first.symptom, 'Cansancio');
+    },
+  );
+
+  test(
     'API sends only normalized text, deletes by ID and keeps the same session',
     () async {
       final methods = <String>[];

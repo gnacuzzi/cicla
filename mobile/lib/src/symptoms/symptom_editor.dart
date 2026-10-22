@@ -110,10 +110,12 @@ class _SymptomEditorState extends State<_SymptomEditor> {
       );
       if (mounted) Navigator.pop(context, updated);
     } on DuplicateSymptomException {
-      if (mounted) setState(() {
-        _saving = false;
-        _failureMessage = duplicateSymptomMessage;
-      });
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _failureMessage = duplicateSymptomMessage;
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -142,9 +144,14 @@ class _SymptomEditorState extends State<_SymptomEditor> {
               selected: _selected,
               initialSelection: _initialSelection,
               controller: _text,
-              validateSymptom: (text) => validateUniqueSymptom(text,
-                  widget.history.where((record) => record.patientId == widget.symptom.patientId),
-                  widget.symptom.date, excludedId: widget.symptom.id),
+              validateSymptom: (text) => validateUniqueSymptom(
+                text,
+                widget.history.where(
+                  (record) => record.patientId == widget.symptom.patientId,
+                ),
+                widget.symptom.date,
+                excludedId: widget.symptom.id,
+              ),
               enabled: !_saving,
               keyPrefix: 'edit-symptom',
               onChanged: (value) => setState(() {

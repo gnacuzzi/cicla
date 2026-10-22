@@ -132,7 +132,11 @@ class _SymptomScreenState extends State<SymptomScreen> {
     } on DuplicateSymptomException {
       if (mounted) setState(() => _saveError = duplicateSymptomMessage);
     } catch (_) {
-      if (mounted) setState(() => _saveError = 'No pudimos guardar el síntoma. Intentá de nuevo.');
+      if (mounted) {
+        setState(
+          () => _saveError = 'No pudimos guardar el síntoma. Intentá de nuevo.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -237,7 +241,8 @@ class _SymptomScreenState extends State<SymptomScreen> {
                     options: orderedSymptomOptions(_history),
                     selected: _selectedSymptom,
                     controller: _symptom,
-                    validateSymptom: (text) => validateUniqueSymptom(text, _history, dateKey(_date)),
+                    validateSymptom: (text) =>
+                        validateUniqueSymptom(text, _history, dateKey(_date)),
                     enabled: !_busy,
                     onChanged: (value) => setState(() {
                       _selectedSymptom = value;
@@ -247,10 +252,7 @@ class _SymptomScreenState extends State<SymptomScreen> {
                 ),
                 if (_saveError != null) ...[
                   const SizedBox(height: 8),
-                  Text(
-                    _saveError!,
-                    style: TextStyle(color: CiclaColors.error),
-                  ),
+                  Text(_saveError!, style: TextStyle(color: CiclaColors.error)),
                 ],
                 const SizedBox(height: 12),
                 FilledButton.icon(

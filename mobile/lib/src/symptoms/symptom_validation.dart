@@ -12,10 +12,12 @@ String? validateUniqueSymptom(
   int? excludedId,
 }) {
   final key = _symptomKey(text);
-  return history.any((record) =>
-          record.id != excludedId &&
-          record.date == date &&
-          _symptomKey(record.symptom) == key)
+  return history.any(
+        (record) =>
+            record.id != excludedId &&
+            record.date == date &&
+            _symptomKey(record.symptom) == key,
+      )
       ? duplicateSymptomMessage
       : null;
 }

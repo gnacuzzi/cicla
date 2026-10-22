@@ -177,6 +177,12 @@ Choose **Otro** to enter a symptom not in the list (up to 100 characters). The s
 failed load or save. A failed save preserves the entered text. Successful saves
 use the palette's baby pink confirmation.
 
+Registration and editing reject the same symptom on the same date, ignoring
+case and whitespace differences, with `Ya registraste este síntoma para ese día.`
+Editing excludes the current record from that check. Backend conflicts (`409`)
+show the same message, preserve input and keep the session active. Recording
+the same symptom on another date remains allowed.
+
 ## Predefined symptoms (HU04.2)
 
 The symptom selector offers headache, abdominal pain, back pain, fatigue,

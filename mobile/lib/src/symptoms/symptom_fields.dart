@@ -52,7 +52,9 @@ class SymptomFields extends StatelessWidget {
           onChanged: enabled ? onChanged : null,
           validator: (value) => value == null
               ? 'Elegí el síntoma que querés registrar.'
-              : value == 'Otro' ? null : validateSymptom?.call(value),
+              : value == 'Otro'
+              ? null
+              : validateSymptom?.call(value),
         ),
         if (selected == 'Otro') ...[
           const SizedBox(height: 16),

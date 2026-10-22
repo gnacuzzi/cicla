@@ -1154,7 +1154,8 @@ class AnalysisUploadException extends CiclaApiException {
 }
 
 class DuplicateSymptomException extends CiclaApiException {
-  const DuplicateSymptomException() : super('Duplicate symptom for the same day');
+  const DuplicateSymptomException()
+    : super('Duplicate symptom for the same day');
 }
 
 class CiclaApiException implements Exception {
