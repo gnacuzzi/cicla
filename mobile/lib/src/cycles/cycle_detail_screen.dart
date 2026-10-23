@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
+import '../theme/cicla_feedback_panel.dart';
 import 'cycle_review_calendar.dart';
 import 'cycle_symptom_frequency_card.dart';
 
@@ -130,11 +131,12 @@ class _CycleDetailScreenState extends State<CycleDetailScreen> {
                     child: Center(child: CircularProgressIndicator()),
                   )
                 else if (_failed) ...[
-                  const Text('No pudimos cargar los registros de este ciclo.'),
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    onPressed: _load,
-                    child: const Text('Reintentar'),
+                  CiclaFeedbackPanel(
+                    icon: Icons.cloud_off_outlined,
+                    title: 'No pudimos cargar los registros de este ciclo.',
+                    description: 'Revisá tu conexión e intentá de nuevo.',
+                    actionLabel: 'Reintentar',
+                    onAction: _load,
                   ),
                 ] else ...[
                   CycleReviewCalendar(

@@ -280,6 +280,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               key: ValueKey(_created),
               shrinkWrap: _created,
               padding: const EdgeInsets.all(24),

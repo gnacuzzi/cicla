@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/cicla_date_picker.dart';
 import '../theme/cicla_theme.dart';
+import '../theme/cicla_page_body.dart';
 
 typedef SaveProfile = Future<PatientAccount> Function(
   String firstName,
@@ -118,6 +119,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     controller: controller,
     enabled: !_saving,
     textCapitalization: TextCapitalization.words,
+    textInputAction: TextInputAction.done,
+    onFieldSubmitted: (_) => _save(),
     decoration: InputDecoration(labelText: label),
     onChanged: (_) {
       _serverErrors.remove(field);
@@ -148,10 +151,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           icon: const Icon(Icons.arrow_back_ios_new_rounded),
         ),
       ),
-      body: SafeArea(
+      body: CiclaPageBody(
         child: Form(
           key: _form,
           child: ListView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.all(28),
             children: [
               if (widget.field == ProfileEditField.firstName)
@@ -203,13 +207,24 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 ),
                 const SizedBox(height: 16),
               ],
-              FilledButton(
-                onPressed: _saving ? null : _save,
-                child: Text(_saving ? 'Guardando…' : 'Guardar cambios'),
-              ),
-              TextButton(
-                onPressed: _saving ? null : () => Navigator.of(context).pop(),
-                child: const Text('Cancelar'),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _saving
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                      child: const Text('Cancelar'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: _saving ? null : _save,
+                      child: Text(_saving ? 'Guardando…' : 'Guardar cambios'),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

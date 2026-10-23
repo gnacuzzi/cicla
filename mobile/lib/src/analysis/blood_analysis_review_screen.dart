@@ -288,6 +288,8 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
             child: Form(
               key: _formKey,
               child: ListView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.fromLTRB(24, 12, 24, 36),
                 children: [
                   _ReviewSummary(analysis: _analysis),

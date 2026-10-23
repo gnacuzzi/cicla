@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
+import '../theme/cicla_feedback_panel.dart';
 import 'biomarker_evolution_chart.dart';
 import 'blood_analysis_detail_screen.dart';
 import 'blood_analysis_document_screen.dart';
@@ -677,15 +678,12 @@ class _Retry extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => _Panel(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(message),
-        const SizedBox(height: 12),
-        OutlinedButton(onPressed: onRetry, child: const Text('Reintentar')),
-      ],
-    ),
+  Widget build(BuildContext context) => CiclaFeedbackPanel(
+    icon: Icons.cloud_off_outlined,
+    title: message,
+    description: 'Revisá tu conexión e intentá de nuevo.',
+    actionLabel: 'Reintentar',
+    onAction: onRetry,
   );
 }
 
