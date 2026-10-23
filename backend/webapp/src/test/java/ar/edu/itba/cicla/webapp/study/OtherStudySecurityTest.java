@@ -1,0 +1,51 @@
+package ar.edu.itba.cicla.webapp.study;
+
+import ar.edu.itba.cicla.interfaces.auth.LoginService;
+import ar.edu.itba.cicla.interfaces.study.OtherStudyService;
+import ar.edu.itba.cicla.webapp.auth.LoginRateLimitFilter;
+import ar.edu.itba.cicla.webapp.auth.RegistrationRateLimitFilter;
+import ar.edu.itba.cicla.webapp.auth.PasswordResetRateLimitFilter;
+import ar.edu.itba.cicla.webapp.config.SecurityConfig;
+import java.time.Clock;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.mock.web.MockMultipartFile;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@WebMvcTest(OtherStudyController.class)
+@Import({SecurityConfig.class, LoginRateLimitFilter.class, RegistrationRateLimitFilter.class, PasswordResetRateLimitFilter.class})
+class OtherStudySecurityTest {
+    @Autowired private MockMvc mvc;
+    @MockitoBean private OtherStudyService service;
+    @MockitoBean private LoginService login;
+    @MockitoBean private Clock clock;
+
+    @Test
+    void rejectsAnonymousUploadBeforeInvokingService() throws Exception {
+        mvc.perform(multipart("/api/other-studies")
+                .file(new MockMultipartFile("document", "estudio.pdf", "application/pdf", new byte[]{1}))
+                .header("Idempotency-Key", UUID.randomUUID().toString()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("SESSION_EXPIRED"))
+                .andExpect(header().string("Cache-Control", "no-store"));
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void rejectsExpiredSessionBeforeInvokingService() throws Exception {
+        mvc.perform(multipart("/api/other-studies")
+                .file(new MockMultipartFile("document", "estudio.pdf", "application/pdf", new byte[]{1}))
+                .header("Authorization", "Bearer expired")
+                .header("Idempotency-Key", UUID.randomUUID().toString()))
+                .andExpect(status().isUnauthorized());
+        verify(login).authenticate("expired");
+        verifyNoInteractions(service);
+    }
+}

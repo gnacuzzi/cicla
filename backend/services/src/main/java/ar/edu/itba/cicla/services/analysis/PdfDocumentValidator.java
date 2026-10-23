@@ -11,15 +11,15 @@ import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 
-/** Valida que un documento sea un PDF admitido según la sección 5 del contrato. */
-final class PdfDocumentValidator {
+/** Validación compartida de PDFs para análisis de sangre y otros estudios. */
+public final class PdfDocumentValidator {
     static final int MAX_SIZE_BYTES = 10 * 1024 * 1024;
     private static final String PDF_CONTENT_TYPE = "application/pdf";
     private static final byte[] PDF_SIGNATURE = "%PDF-".getBytes(StandardCharsets.US_ASCII);
 
     private PdfDocumentValidator() {}
 
-    static void validate(NewAnalysisDocument document) {
+    public static void validate(NewAnalysisDocument document) {
         if (!document.fileName().toLowerCase(Locale.ROOT).endsWith(".pdf")
                 || !PDF_CONTENT_TYPE.equalsIgnoreCase(document.contentType())) {
             throw rejection(DocumentRejectionReason.UNSUPPORTED_DOCUMENT_TYPE, "El archivo debe ser un PDF.");

@@ -60,24 +60,48 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('saved other studies appear immediately without confirmation', (
+    tester,
+  ) async {
+    final api = _AnalysisHistoryApi()
+      ..otherStudies = [
+        OtherStudy(
+          id: 12,
+          name: 'Ecografía.pdf',
+          document: const BloodAnalysisDocument(
+            id: 99,
+            fileName: 'Ecografía.pdf',
+            contentType: 'application/pdf',
+            sizeBytes: 2048,
+          ),
+          createdAt: DateTime.utc(2026, 10, 23),
+        ),
+      ];
+    await showAnalysisHistory(tester, api);
+    expect(find.byKey(const Key('other-study-12')), findsOneWidget);
+    expect(find.text('Ecografía.pdf'), findsOneWidget);
+    expect(find.text('Otros estudios'), findsOneWidget);
+    expect(find.text('Todavía no tenés estudios guardados.'), findsNothing);
+  });
+
   testWidgets('empty history explains when analyses will appear', (
     tester,
   ) async {
     await showAnalysisHistory(tester, _AnalysisHistoryApi());
 
-    expect(find.text('Todavía no tenés estudios confirmados.'), findsOneWidget);
+    expect(find.text('Todavía no tenés estudios guardados.'), findsOneWidget);
     expect(find.text('Confirmado'), findsNothing);
   });
 
   testWidgets('failed load can retry and pull to refresh', (tester) async {
     final api = _AnalysisHistoryApi()..fail = true;
     await showAnalysisHistory(tester, api);
-    expect(find.text('No pudimos cargar tus análisis.'), findsOneWidget);
+    expect(find.text('No pudimos cargar tus estudios.'), findsOneWidget);
 
     api.fail = false;
     await tester.tap(find.text('Reintentar'));
     await tester.pumpAndSettle();
-    expect(find.text('Todavía no tenés estudios confirmados.'), findsOneWidget);
+    expect(find.text('Todavía no tenés estudios guardados.'), findsOneWidget);
 
     api.analyses = [analysis(1, '2026-10-10', 'laboratorio.pdf', 3148, 5)];
     await tester.drag(find.byType(ListView), const Offset(0, 400));
@@ -177,6 +201,18 @@ void main() {
     expect(find.byKey(const Key('review-result-501')), findsNothing);
   });
 
+  testWidgets('other study opens the document-only upload flow', (
+    tester,
+  ) async {
+    await showAnalysisHistory(tester, _AnalysisHistoryApi());
+    await tester.tap(find.byTooltip('Cargar estudio'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Otro estudio'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cargar otro estudio'), findsOneWidget);
+    expect(find.textContaining('sin extraer ni interpretar'), findsOneWidget);
+  });
+
   testWidgets('reloads history after returning from upload with back arrow', (
     tester,
   ) async {
@@ -185,6 +221,8 @@ void main() {
     expect(api.calls, 1);
 
     await tester.tap(find.byTooltip('Cargar estudio'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Análisis de sangre'));
     await tester.pumpAndSettle();
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -260,6 +298,11 @@ class _AnalysisHistoryApi extends CiclaApiClient {
   int calls = 0;
   final List<int> requestedAnalysisIds = [];
   final List<int> deletedAnalysisIds = [];
+
+  List<OtherStudy> otherStudies = [];
+
+  @override
+  Future<List<OtherStudy>> getOtherStudies() async => otherStudies;
 
   @override
   Future<List<BloodAnalysis>> getBloodAnalyses() async {

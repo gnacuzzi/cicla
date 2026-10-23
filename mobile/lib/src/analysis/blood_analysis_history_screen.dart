@@ -5,6 +5,7 @@ import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
 import '../theme/cicla_feedback_panel.dart';
 import 'blood_analysis_detail_screen.dart';
+import 'blood_analysis_document_screen.dart';
 import 'blood_analysis_review_screen.dart';
 import 'blood_analysis_upload_screen.dart';
 import 'file_size_label.dart';
@@ -24,6 +25,7 @@ class _BloodAnalysisHistoryScreenState
     extends State<BloodAnalysisHistoryScreen> {
   List<BloodAnalysis> _analyses = [];
   List<BloodAnalysis> _pending = [];
+  List<OtherStudy> _otherStudies = [];
   bool _loading = true;
   bool _failed = false;
 
@@ -39,11 +41,13 @@ class _BloodAnalysisHistoryScreenState
       _failed = false;
     });
     try {
-      final loaded = await Future.wait([
+      final loaded = await Future.wait<Object>([
         widget.apiClient.getBloodAnalyses(),
         widget.apiClient.getPendingBloodAnalyses(),
+        widget.apiClient.getOtherStudies(),
       ]);
-      final analyses = List<BloodAnalysis>.of(loaded[0])
+      final otherStudies = loaded[2] as List<OtherStudy>;
+      final analyses = List<BloodAnalysis>.of(loaded[0] as List<BloodAnalysis>)
         ..sort((a, b) {
           final aDate = a.date;
           final bDate = b.date;
@@ -56,7 +60,8 @@ class _BloodAnalysisHistoryScreenState
       if (mounted) {
         setState(() {
           _analyses = analyses;
-          _pending = List<BloodAnalysis>.of(loaded[1]);
+          _otherStudies = otherStudies;
+          _pending = List<BloodAnalysis>.of(loaded[1] as List<BloodAnalysis>);
         });
       }
     } catch (_) {
@@ -95,9 +100,38 @@ class _BloodAnalysisHistoryScreenState
   }
 
   Future<void> _openUpload() async {
+    final isOtherStudy = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: false,
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        minimum: const EdgeInsets.only(top: 12, bottom: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.science_outlined),
+              title: const Text('Análisis de sangre'),
+              subtitle: const Text('Cargar el PDF y revisar los resultados'),
+              onTap: () => Navigator.of(sheetContext).pop(false),
+            ),
+            ListTile(
+              leading: const Icon(Icons.note_add_outlined),
+              title: const Text('Otro estudio'),
+              subtitle: const Text('Guardar el PDF original'),
+              onTap: () => Navigator.of(sheetContext).pop(true),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || isOtherStudy == null) return;
     await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => BloodAnalysisUploadScreen(apiClient: widget.apiClient),
+        builder: (_) => BloodAnalysisUploadScreen(
+          apiClient: widget.apiClient,
+          isOtherStudy: isOtherStudy,
+        ),
       ),
     );
     if (mounted) await _load();
@@ -148,7 +182,7 @@ class _BloodAnalysisHistoryScreenState
                 else if (_failed) ...[
                   CiclaFeedbackPanel(
                     icon: Icons.cloud_off_outlined,
-                    title: 'No pudimos cargar tus análisis.',
+                    title: 'No pudimos cargar tus estudios.',
                     description: 'Revisá tu conexión e intentá de nuevo.',
                     actionLabel: 'Reintentar',
                     onAction: _load,
@@ -176,11 +210,13 @@ class _BloodAnalysisHistoryScreenState
                     ),
                     const SizedBox(height: 12),
                   ],
-                  if (_analyses.isEmpty)
+                  if (_analyses.isEmpty &&
+                      _otherStudies.isEmpty &&
+                      _pending.isEmpty)
                     const CiclaFeedbackPanel(
                       icon: Icons.biotech_outlined,
-                      title: 'Todavía no tenés estudios confirmados.',
-                      description: 'Cuando revises y confirmes un análisis, lo vas a encontrar acá.',
+                      title: 'Todavía no tenés estudios guardados.',
+                      description: 'Cargá un estudio con el botón +. Tus análisis confirmados y otros PDFs van a aparecer acá.',
                     )
                   else
                     for (final analysis in _analyses) ...[
@@ -190,6 +226,45 @@ class _BloodAnalysisHistoryScreenState
                       ),
                       const SizedBox(height: 14),
                     ],
+                  if (_otherStudies.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Otros estudios',
+                      style: editorialStyle.copyWith(fontSize: 23),
+                    ),
+                    const SizedBox(height: 12),
+                    for (final study in _otherStudies) ...[
+                      Card(
+                        key: Key('other-study-${study.id}'),
+                        child: ListTile(
+                          leading: const Icon(
+                            Icons.picture_as_pdf_outlined,
+                            color: CiclaColors.primary,
+                          ),
+                          title: Text(
+                            study.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            'PDF · ${fileSizeLabel(study.document.sizeBytes)}',
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => BloodAnalysisDocumentScreen(
+                                apiClient: widget.apiClient,
+                                analysisId: study.id,
+                                fileName: study.document.fileName,
+                                isOtherStudy: true,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                  ],
                 ],
               ],
             ),

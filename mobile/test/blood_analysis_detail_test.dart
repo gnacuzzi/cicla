@@ -127,6 +127,27 @@ void main() {
     expect(api.documentCalls, 1);
   });
 
+  testWidgets('other study viewer requests its own document endpoint', (
+    tester,
+  ) async {
+    final api = _DetailApi();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BloodAnalysisDocumentScreen(
+          apiClient: api,
+          analysisId: 12,
+          fileName: 'ecografia.pdf',
+          isOtherStudy: true,
+          viewerBuilder: (bytes, name) => Text('$name · ${bytes.length} bytes'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('ecografia.pdf · 3 bytes'), findsOneWidget);
+    expect(api.otherDocumentCalls, 1);
+    expect(api.documentCalls, 0);
+  });
+
   testWidgets('failed document load can retry', (tester) async {
     final api = _DetailApi()..failDocument = true;
     await tester.pumpWidget(
@@ -164,6 +185,14 @@ class _DetailApi extends CiclaApiClient {
   bool failDeletion = false;
   int detailCalls = 0;
   int documentCalls = 0;
+  int otherDocumentCalls = 0;
+
+  @override
+  Future<Uint8List> getOtherStudyDocument(int studyId) async {
+    otherDocumentCalls++;
+    return Uint8List.fromList([1, 2, 3]);
+  }
+
   int confirmedUpdates = 0;
   List<BloodAnalysisResultUpdate> updatedResults = [];
   final List<int> deletedAnalysisIds = [];
