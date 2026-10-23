@@ -159,13 +159,8 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
-  InputDecoration _decoration(String label) => InputDecoration(
-    labelText: '$label *',
-    errorMaxLines: 3,
-    filled: true,
-    fillColor: CiclaColors.surface,
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-  );
+  InputDecoration _decoration(String label) =>
+      InputDecoration(labelText: '$label *');
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -174,6 +169,7 @@ class _LoginScreenState extends State<LoginScreen> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
           child: ListView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(28, 0, 28, 44),
             children: [

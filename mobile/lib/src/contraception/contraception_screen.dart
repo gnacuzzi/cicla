@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../theme/cicla_theme.dart';
+import '../theme/cicla_feedback_panel.dart';
+import '../theme/cicla_page_body.dart';
 import 'contraceptive_editor.dart';
 
 class ContraceptionScreen extends StatefulWidget {
@@ -80,33 +82,27 @@ class _ContraceptionScreenState extends State<ContraceptionScreen> {
         icon: const Icon(Icons.arrow_back_ios_new_rounded),
       ),
     ),
-    body: SafeArea(
+    body: CiclaPageBody(
       child: _loading
           ? const Center(child: CircularProgressIndicator())
           : _failed
           ? Center(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(28),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'No pudimos cargar tu información. Revisá tu conexión e intentá de nuevo.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: CiclaColors.muted, height: 1.6),
-                    ),
-                    const SizedBox(height: 16),
-                    OutlinedButton(
-                      onPressed: _load,
-                      child: const Text('Reintentar'),
-                    ),
-                  ],
+                child: CiclaFeedbackPanel(
+                  icon: Icons.cloud_off_outlined,
+                  title: 'No pudimos cargar tu información.',
+                  description: 'Revisá tu conexión e intentá de nuevo.',
+                  actionLabel: 'Reintentar',
+                  onAction: _load,
                 ),
               ),
             )
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(28),
                 children: [

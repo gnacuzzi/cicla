@@ -7,6 +7,7 @@ import '../symptoms/symptom_editor.dart';
 import '../calendar/period_editor.dart';
 import '../calendar/period_delete_dialog.dart';
 import '../theme/cicla_theme.dart';
+import '../theme/cicla_feedback_panel.dart';
 import 'period_day_summary.dart';
 
 class PeriodDetailScreen extends StatefulWidget {
@@ -166,11 +167,12 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
                     child: Center(child: CircularProgressIndicator()),
                   )
                 else if (_failed) ...[
-                  const Text('No pudimos cargar los síntomas de este período.'),
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    onPressed: _load,
-                    child: const Text('Reintentar'),
+                  CiclaFeedbackPanel(
+                    icon: Icons.cloud_off_outlined,
+                    title: 'No pudimos cargar los síntomas de este período.',
+                    description: 'Revisá tu conexión e intentá de nuevo.',
+                    actionLabel: 'Reintentar',
+                    onAction: _load,
                   ),
                 ] else
                   PeriodDaySummary(

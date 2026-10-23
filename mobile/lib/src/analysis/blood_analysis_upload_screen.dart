@@ -163,6 +163,7 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
               children: _uploaded == null ? _selection() : _success(),
             ),

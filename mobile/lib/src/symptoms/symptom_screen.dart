@@ -199,6 +199,7 @@ class _SymptomScreenState extends State<SymptomScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
               children: [
                 Text(

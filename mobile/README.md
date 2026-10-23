@@ -2,6 +2,17 @@
 
 Flutter application for Cicla.
 
+## Interface conventions
+
+The shared theme defines input borders, focus states, button hierarchy and
+feedback messages. Filled buttons identify primary actions; outlined buttons
+provide secondary actions, including cancel. App bar titles are
+centered consistently across platforms.
+
+Empty/error panels share `CiclaFeedbackPanel`, while personal-information screens and their editors
+use `CiclaPageBody` to preserve readable widths on larger displays. Forms dismiss
+the keyboard when scrolled, and validation messages may wrap across lines.
+
 ## Requirements
 
 - Flutter 3.47.7 (pinned in the repository's `.flutter-version`)

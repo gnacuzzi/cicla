@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../theme/cicla_theme.dart';
+import '../theme/cicla_page_body.dart';
 
 class ContraceptiveEditor extends StatefulWidget {
   const ContraceptiveEditor({super.key, required this.apiClient, this.current});
@@ -119,12 +120,14 @@ class _ContraceptiveEditorState extends State<ContraceptiveEditor> {
           icon: const Icon(Icons.arrow_back_ios_new_rounded),
         ),
       ),
-      body: SafeArea(
+      body: CiclaPageBody(
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : Form(
                 key: _form,
                 child: ListView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.all(28),
                   children: [
                     Text(
@@ -181,6 +184,8 @@ class _ContraceptiveEditorState extends State<ContraceptiveEditor> {
                           controller: _name,
                           enabled: !_saving,
                           textCapitalization: TextCapitalization.sentences,
+                          textInputAction: TextInputAction.done,
+                          onFieldSubmitted: (_) => _save(),
                           decoration: InputDecoration(
                             labelText: _code == 'OTHER'
                                 ? 'Nombre del método'

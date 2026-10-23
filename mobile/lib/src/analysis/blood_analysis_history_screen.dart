@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
+import '../theme/cicla_feedback_panel.dart';
 import 'blood_analysis_detail_screen.dart';
 import 'blood_analysis_review_screen.dart';
 import 'blood_analysis_upload_screen.dart';
@@ -145,11 +146,12 @@ class _BloodAnalysisHistoryScreenState
                     child: Center(child: CircularProgressIndicator()),
                   )
                 else if (_failed) ...[
-                  const Text('No pudimos cargar tus análisis.'),
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    onPressed: _load,
-                    child: const Text('Reintentar'),
+                  CiclaFeedbackPanel(
+                    icon: Icons.cloud_off_outlined,
+                    title: 'No pudimos cargar tus análisis.',
+                    description: 'Revisá tu conexión e intentá de nuevo.',
+                    actionLabel: 'Reintentar',
+                    onAction: _load,
                   ),
                 ] else ...[
                   if (_pending.isNotEmpty) ...[
@@ -175,28 +177,10 @@ class _BloodAnalysisHistoryScreenState
                     const SizedBox(height: 12),
                   ],
                   if (_analyses.isEmpty)
-                    Container(
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: CiclaColors.softRose,
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(Icons.biotech_outlined),
-                          SizedBox(height: 16),
-                          Text('Todavía no tenés estudios confirmados.'),
-                          SizedBox(height: 8),
-                          Text(
-                            'Cuando revises y confirmes un análisis, lo vas a encontrar acá.',
-                            style: TextStyle(
-                              height: 1.6,
-                              color: CiclaColors.muted,
-                            ),
-                          ),
-                        ],
-                      ),
+                    const CiclaFeedbackPanel(
+                      icon: Icons.biotech_outlined,
+                      title: 'Todavía no tenés estudios confirmados.',
+                      description: 'Cuando revises y confirmes un análisis, lo vas a encontrar acá.',
                     )
                   else
                     for (final analysis in _analyses) ...[

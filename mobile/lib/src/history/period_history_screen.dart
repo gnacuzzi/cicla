@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
+import '../theme/cicla_feedback_panel.dart';
 import 'period_detail_screen.dart';
 
 class PeriodHistoryScreen extends StatefulWidget {
@@ -79,36 +80,19 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
                       padding: EdgeInsets.all(32),
                       child: Center(child: CircularProgressIndicator()),
                     )
-                  else if (_failed) ...[
-                    const Text('No pudimos cargar tu historial.'),
-                    const SizedBox(height: 12),
-                    OutlinedButton(
-                      onPressed: _load,
-                      child: const Text('Reintentar'),
-                    ),
-                  ] else if (_periods.isEmpty)
-                    Container(
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: CiclaColors.softRose,
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(Icons.water_drop_outlined),
-                          SizedBox(height: 16),
-                          Text('Todavía no registraste períodos.'),
-                          SizedBox(height: 8),
-                          Text(
-                            'Cuando registres un inicio en el calendario, lo vas a encontrar acá.',
-                            style: TextStyle(
-                              height: 1.6,
-                              color: CiclaColors.muted,
-                            ),
-                          ),
-                        ],
-                      ),
+                  else if (_failed)
+                    CiclaFeedbackPanel(
+                      icon: Icons.cloud_off_outlined,
+                      title: 'No pudimos cargar tu historial.',
+                      description: 'Revisá tu conexión e intentá de nuevo.',
+                      actionLabel: 'Reintentar',
+                      onAction: _load,
+                    )
+                  else if (_periods.isEmpty)
+                    const CiclaFeedbackPanel(
+                      icon: Icons.water_drop_outlined,
+                      title: 'Todavía no registraste períodos.',
+                      description: 'Cuando registres un inicio en el calendario, lo vas a encontrar acá.',
                     )
                   else ...[
                     Text(
