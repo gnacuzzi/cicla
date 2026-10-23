@@ -42,6 +42,15 @@ public class SymptomJdbcDao implements SymptomDao {
     }
 
     @Override
+    public List<SymptomRecord> findInRange(long patientId, LocalDate startDate, LocalDate endDate) {
+        return jdbcTemplate.query("""
+                SELECT id, patient_id, symptom_date, symptom FROM symptoms
+                WHERE patient_id = ? AND symptom_date >= ? AND symptom_date <= ?
+                ORDER BY symptom_date DESC, id DESC
+                """, this::map, patientId, Date.valueOf(startDate), Date.valueOf(endDate));
+    }
+
+    @Override
     public SymptomRecord create(long patientId, LocalDate date, String symptom) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(connection -> {

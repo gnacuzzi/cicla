@@ -245,6 +245,51 @@ so corrections and deletions of periods are reflected without a migration or a
 separate cycle table. Controller, service interface, implementation and model are
 grouped under the `cycle` feature, reusing `PeriodDao` for patient-scoped reads.
 
+## Cycle symptoms and frequency (HU05.2 / SCRUM-30, HU05.3 / SCRUM-31)
+
+`GET /api/cycles/{startDate}/symptoms` returns the authenticated patient's symptoms
+and frequencies for a cycle identified by its actual period start date. The server
+derives its end from the following distinct period start, regardless of bleeding
+duration. The last cycle remains open: `endDate` is `null` and `throughDate` is today
+in Buenos Aires. Future symptoms are excluded from that ongoing cycle.
+
+```bash
+curl -H "Authorization: Bearer $CICLA_ACCESS_TOKEN" \
+  http://localhost:8080/api/cycles/2026-09-01/symptoms
+```
+
+Example `200` response:
+
+```json
+{
+  "startDate": "2026-09-01",
+  "endDate": "2026-09-30",
+  "throughDate": "2026-09-30",
+  "symptoms": [
+    {"id": 9, "patientId": 1, "date": "2026-09-02", "symptom": "Cansancio"}
+  ],
+  "frequencies": [{"symptom": "Cansancio", "days": 1}]
+}
+```
+
+Frequency counts distinct days per symptom, combining whitespace and case
+differences with the same normalization used for duplicate validation. Legacy
+duplicates on one day do not inflate counts and are not deleted. Results are
+ordered by descending days, breaking ties by normalized symptom name; the display
+label uses the latest matching record. Symptoms retain descending date/ID order.
+A valid cycle without symptoms returns empty `symptoms` and `frequencies` arrays.
+
+The start must belong to the authenticated patient's history on or before today.
+Unknown, foreign or future starts return `404`; malformed dates return `400`.
+Missing or invalid sessions return `401`. Patient IDs and custom end-date query
+parameters cannot expand the range or change the patient. Successful reads and
+recoverable errors preserve the session.
+
+The cycle service reuses `PeriodDao` and a parameterized patient/date-range query
+in `SymptomDao`. A read-only repeatable-read transaction keeps boundaries and
+records in one database snapshot. Every request reflects saved period/symptom
+edits and deletions; no migration, summary table or client-side ranking is needed.
+
 ## Database migrations
 
 Database schema changes are managed with Flyway and run automatically when the backend starts.

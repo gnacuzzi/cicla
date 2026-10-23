@@ -3,6 +3,7 @@ package ar.edu.itba.cicla.webapp.cycle;
 import ar.edu.itba.cicla.interfaces.auth.LoginService;
 import ar.edu.itba.cicla.interfaces.auth.RegistrationService;
 import ar.edu.itba.cicla.interfaces.period.PeriodService;
+import ar.edu.itba.cicla.interfaces.symptom.SymptomService;
 import ar.edu.itba.cicla.model.auth.LoginCredentials;
 import ar.edu.itba.cicla.model.auth.RegistrationData;
 import java.time.Clock;
@@ -44,6 +45,7 @@ class CycleControllerIntegrationTest {
     @Autowired RegistrationService registration;
     @Autowired LoginService login;
     @Autowired PeriodService periods;
+    @Autowired SymptomService symptoms;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
     @MockitoBean Clock clock;
@@ -149,5 +151,78 @@ class CycleControllerIntegrationTest {
                 .andExpect(jsonPath("$[1].startDate").value("2026-01-01"))
                 .andExpect(jsonPath("$[1].endDate").value("2026-02-04"));
         mvc.perform(get("/api/auth/me").header("Authorization", auth)).andExpect(status().isOk());
+    }
+    @Test
+    void symptomSummaryIsPatientScopedAndDoesNotMixAdjacentCycles() throws Exception {
+        String email = "cycle-symptoms@example.com";
+        long patient = account(email);
+        starts(patient, "2026-09-28", "2026-10-19", "2026-10-25");
+        symptoms.create(patient, LocalDate.of(2026, 9, 27), "Fuera del ciclo");
+        symptoms.create(patient, LocalDate.of(2026, 9, 28), "Cansancio");
+        symptoms.create(patient, LocalDate.of(2026, 9, 29), "cansancio");
+        symptoms.create(patient, LocalDate.of(2026, 10, 18), " CANSANCIO ");
+        symptoms.create(patient, LocalDate.of(2026, 9, 30), "Dolor de cabeza");
+        symptoms.create(patient, LocalDate.of(2026, 10, 19), "Otro ciclo");
+        symptoms.create(patient, LocalDate.of(2026, 10, 22), "Registro futuro");
+        jdbc.update("INSERT INTO symptoms (patient_id, symptom_date, symptom) VALUES (?, ?, ?)",
+                patient, LocalDate.of(2026, 9, 28), "  cansancio  ");
+        long other = account("cycle-symptoms-other@example.com");
+        starts(other, "2026-09-15", "2026-09-28");
+        symptoms.create(other, LocalDate.of(2026, 9, 28), "Solo otra paciente");
+        String auth = bearer(email);
+        mvc.perform(get("/api/cycles/2026-09-28/symptoms").header("Authorization", auth))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.endDate").value("2026-10-18"))
+                .andExpect(jsonPath("$.symptoms.length()").value(5))
+                .andExpect(jsonPath("$.frequencies.length()").value(2))
+                .andExpect(jsonPath("$.frequencies[0].symptom").value("CANSANCIO"))
+                .andExpect(jsonPath("$.frequencies[0].days").value(3))
+                .andExpect(jsonPath("$.frequencies[1].days").value(1));
+        mvc.perform(get("/api/cycles/2026-10-19/symptoms").header("Authorization", auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.endDate").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.throughDate").value("2026-10-21"))
+                .andExpect(jsonPath("$.symptoms.length()").value(1))
+                .andExpect(jsonPath("$.symptoms[0].symptom").value("Otro ciclo"));
+        mvc.perform(get("/api/cycles/2026-09-15/symptoms").header("Authorization", auth)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/cycles/2026-10-25/symptoms").header("Authorization", auth)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/cycles/invalid/symptoms").header("Authorization", auth)).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/cycles/2026-09-28/symptoms")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/cycles/2026-09-28/symptoms").header("Authorization", "Bearer invalid"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/auth/me").header("Authorization", auth)).andExpect(status().isOk());
+        assertEquals(8, symptoms.list(patient, null).size());
+    }
+
+    @Test
+    void summariesReflectSymptomMutationsAndChangesToCycleBoundaries() throws Exception {
+        String email = "cycle-summary-refresh@example.com";
+        long patient = account(email);
+        starts(patient, "2026-09-01", "2026-10-01");
+        var symptom = symptoms.create(patient, LocalDate.of(2026, 9, 30), "Cansancio");
+        var following = periods.list(patient).stream().filter(period -> period.startDate().equals(LocalDate.of(2026, 10, 1)))
+                .findFirst().orElseThrow();
+        String auth = bearer(email);
+        mvc.perform(get("/api/cycles/2026-09-01/symptoms").header("Authorization", auth))
+                .andExpect(jsonPath("$.frequencies[0].symptom").value("Cansancio"));
+        symptoms.update(patient, symptom.id(), "Dolor de cabeza");
+        mvc.perform(get("/api/cycles/2026-09-01/symptoms").header("Authorization", auth))
+                .andExpect(jsonPath("$.frequencies[0].symptom").value("Dolor de cabeza"));
+        periods.update(patient, following.id(), LocalDate.of(2026, 9, 30), null).orElseThrow();
+        mvc.perform(get("/api/cycles/2026-09-01/symptoms").header("Authorization", auth))
+                .andExpect(jsonPath("$.endDate").value("2026-09-29"))
+                .andExpect(jsonPath("$.symptoms").isEmpty())
+                .andExpect(jsonPath("$.frequencies").isEmpty());
+        mvc.perform(get("/api/cycles/2026-10-01/symptoms").header("Authorization", auth)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/cycles/2026-09-30/symptoms").header("Authorization", auth))
+                .andExpect(jsonPath("$.frequencies[0].days").value(1));
+        symptoms.delete(patient, symptom.id());
+        mvc.perform(get("/api/cycles/2026-09-30/symptoms").header("Authorization", auth))
+                .andExpect(jsonPath("$.frequencies").isEmpty());
+        periods.delete(patient, following.id());
+        mvc.perform(get("/api/cycles/2026-09-01/symptoms").header("Authorization", auth))
+                .andExpect(jsonPath("$.endDate").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.throughDate").value("2026-10-21"));
     }
 }

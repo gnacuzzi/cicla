@@ -1,6 +1,9 @@
 package ar.edu.itba.cicla.services.cycle;
 
 import ar.edu.itba.cicla.interfaces.period.PeriodDao;
+import ar.edu.itba.cicla.interfaces.symptom.SymptomDao;
+import ar.edu.itba.cicla.model.symptom.SymptomRecord;
+import ar.edu.itba.cicla.model.cycle.SymptomFrequency;
 import ar.edu.itba.cicla.model.cycle.MenstrualCycle;
 import ar.edu.itba.cicla.model.period.MenstrualPeriod;
 import java.time.Clock;
@@ -16,8 +19,9 @@ import static org.mockito.Mockito.*;
 
 class CycleServiceTest {
     private final PeriodDao dao = mock(PeriodDao.class);
+    private final SymptomDao symptoms = mock(SymptomDao.class);
     private final Clock clock = Clock.fixed(Instant.parse("2026-10-21T15:00:00Z"), ZoneId.of("America/Argentina/Buenos_Aires"));
-    private final CycleServiceImpl service = new CycleServiceImpl(dao, clock);
+    private final CycleServiceImpl service = new CycleServiceImpl(dao, symptoms, clock);
 
     private MenstrualPeriod period(String start) {
         return new MenstrualPeriod(7L, 42L, LocalDate.parse(start), 5);
@@ -80,6 +84,67 @@ class CycleServiceTest {
     void usesTheInjectedBuenosAiresDateNearUtcMidnight() {
         var nearMidnight = Clock.fixed(Instant.parse("2026-10-22T01:30:00Z"), ZoneId.of("America/Argentina/Buenos_Aires"));
         when(dao.findByPatientId(42L)).thenReturn(List.of(period("2026-10-22"), period("2026-10-01"), period("2026-09-01")));
-        assertEquals(List.of(cycle("2026-09-01", "2026-09-30")), new CycleServiceImpl(dao, nearMidnight).recentCompleted(42L));
+        assertEquals(List.of(cycle("2026-09-01", "2026-09-30")), new CycleServiceImpl(dao, symptoms, nearMidnight).recentCompleted(42L));
+    }
+    @Test
+    void completedSummaryUsesActualCycleRangeAndCountsDistinctDaysPerNormalizedSymptom() {
+        var start = LocalDate.of(2026, 9, 1);
+        var end = LocalDate.of(2026, 9, 30);
+        when(dao.findByPatientId(42L)).thenReturn(List.of(period("2026-10-01"), period("2026-09-01")));
+        var records = List.of(
+                new SymptomRecord(1, 42, end, " CANSANCIO "),
+                new SymptomRecord(2, 42, start, "Cansancio"),
+                new SymptomRecord(3, 42, start, " cansancio "),
+                new SymptomRecord(4, 42, start, "Dolor   de cabeza"),
+                new SymptomRecord(5, 42, start, "Náuseas"));
+        when(symptoms.findInRange(42L, start, end)).thenReturn(records);
+        var summary = service.symptoms(42L, start).orElseThrow();
+        assertEquals(end, summary.endDate());
+        assertEquals(end, summary.throughDate());
+        assertEquals(records, summary.symptoms());
+        assertEquals(List.of(new SymptomFrequency("CANSANCIO", 2),
+                new SymptomFrequency("Dolor de cabeza", 1), new SymptomFrequency("Náuseas", 1)), summary.frequencies());
+        verify(symptoms).findInRange(42L, start, end);
+        verifyNoMoreInteractions(symptoms);
+    }
+
+    @Test
+    void currentSummaryEndsObservationTodayWithoutAFinishDate() {
+        var start = LocalDate.of(2026, 10, 1);
+        var today = LocalDate.of(2026, 10, 21);
+        when(dao.findByPatientId(42L)).thenReturn(List.of(period("2026-10-22"), period("2026-10-01")));
+        when(symptoms.findInRange(42L, start, today)).thenReturn(List.of());
+        var summary = service.symptoms(42L, start).orElseThrow();
+        assertNull(summary.endDate());
+        assertEquals(today, summary.throughDate());
+        assertTrue(summary.frequencies().isEmpty());
+        verify(symptoms).findInRange(42L, start, today);
+    }
+
+    @Test
+    void unknownAndFutureStartsDoNotReadAnySymptoms() {
+        when(dao.findByPatientId(42L)).thenReturn(List.of(period("2026-10-22"), period("2026-10-01")));
+        assertTrue(service.symptoms(42L, LocalDate.of(2026, 9, 1)).isEmpty());
+        assertTrue(service.symptoms(42L, LocalDate.of(2026, 10, 22)).isEmpty());
+        verifyNoInteractions(symptoms);
+    }
+
+    @Test
+    void cycleSummaryCanSpanYearAndLeapBoundaries() {
+        when(dao.findByPatientId(42L)).thenReturn(List.of(period("2024-03-01"), period("2023-12-31")));
+        var start = LocalDate.of(2023, 12, 31);
+        var end = LocalDate.of(2024, 2, 29);
+        when(symptoms.findInRange(42L, start, end)).thenReturn(List.of());
+        assertEquals(end, service.symptoms(42L, start).orElseThrow().endDate());
+        verify(symptoms).findInRange(42L, start, end);
+    }
+
+    @Test
+    void singleDayCycleUsesInclusiveRange() {
+        when(dao.findByPatientId(42L)).thenReturn(List.of(period("2026-10-21"), period("2026-10-20")));
+        var day = LocalDate.of(2026, 10, 20);
+        when(symptoms.findInRange(42L, day, day)).thenReturn(List.of());
+        assertEquals(day, service.symptoms(42L, day).orElseThrow().endDate());
+        verify(symptoms).findInRange(42L, day, day);
     }
 }

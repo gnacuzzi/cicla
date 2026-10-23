@@ -46,6 +46,28 @@ class _Api extends CiclaApiClient {
   }
 
   @override
+  Future<CycleSymptomSummary> getCycleSymptoms(DateTime startDate) async {
+    if (failSymptoms) throw const CiclaApiException('Unavailable');
+    final start = startDate.toIso8601String().substring(0, 10);
+    final matching = cycles.where((cycle) => cycle.startDate == start).toList();
+    final end = matching.isEmpty ? null : matching.first.endDate;
+    final through = end ?? '2026-10-21';
+    return CycleSymptomSummary(
+      startDate: start,
+      endDate: end,
+      throughDate: through,
+      symptoms: symptoms
+          .where(
+            (record) =>
+                record.date.compareTo(start) >= 0 &&
+                record.date.compareTo(through) <= 0,
+          )
+          .toList(),
+      frequencies: const [],
+    );
+  }
+
+  @override
   Future<List<PeriodRegistration>> getPeriods() async => periods;
   @override
   Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async {
