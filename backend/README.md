@@ -843,3 +843,16 @@ error. Uploads whose initial filename is already used receive a bounded suffix
 such as `report.pdf (2)`, keeping the original document filename unchanged.
 Patient-row locking serializes the check and write, including concurrent uploads
 and edits. Historical duplicate names are preserved for manual correction.
+
+
+## Deleting other studies (HU15.5 / SCRUM-67)
+
+`DELETE /api/other-studies/{id}` requires the patient's Bearer session and
+returns `204 No Content` after deleting both the study and its original PDF.
+Missing studies and studies owned by another patient both return
+`404 STUDY_NOT_FOUND`; the authenticated patient is always taken from the session.
+
+The DAO deletes the owned document in a transaction; the existing foreign key
+cascades to `other_studies`. No new migration is required. Other studies and
+blood analyses keep their documents. A failed operation preserves both the
+study and its PDF. Removal is permanent and releases the study's name.

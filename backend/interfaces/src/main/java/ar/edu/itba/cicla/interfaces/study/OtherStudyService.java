@@ -13,6 +13,8 @@ public interface OtherStudyService {
     /** Valida y guarda el PDF sin extraer ni interpretar su contenido. */
     OtherStudy upload(long patientId, UUID idempotencyKey, NewAnalysisDocument document,
                       LocalDate studyDate, StudyCategory category);
+    /** Elimina el estudio y su PDF original únicamente si pertenecen a la paciente. */
+    boolean deleteById(long patientId, long studyId);
     List<OtherStudy> findByPatientId(long patientId);
     Optional<AnalysisDocument> findDocumentByStudyId(long patientId, long studyId);
     /** Corrige nombre, fecha y categoría sin modificar el PDF original. */

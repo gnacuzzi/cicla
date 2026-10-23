@@ -661,6 +661,23 @@ class CiclaApiClient {
     return response.bodyBytes;
   }
 
+  Future<void> deleteOtherStudy(int studyId) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.delete(
+        config.otherStudiesUri.replace(
+          path: '${config.otherStudiesUri.path}/$studyId',
+        ),
+        headers: headers,
+      ),
+    );
+    // Un reintento después de una respuesta perdida puede encontrar el estudio ya eliminado.
+    if (response.statusCode != 204 && response.statusCode != 404) {
+      throw CiclaApiException(
+        'Other study deletion failed with status ${response.statusCode}',
+      );
+    }
+  }
+
   Future<OtherStudy> updateOtherStudy({
     required int studyId,
     required String name,

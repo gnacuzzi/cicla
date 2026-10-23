@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:async';
 
 import 'package:cicla_mobile/src/analysis/blood_analysis_detail_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
@@ -104,6 +105,93 @@ void main() {
       findsOneWidget,
     );
   });
+
+  Future<void> openDeletableStudy(WidgetTester tester, _DetailApi api) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push<bool>(
+              MaterialPageRoute(
+                builder: (_) => BloodAnalysisDocumentScreen(
+                  apiClient: api,
+                  analysisId: 12,
+                  fileName: 'original.pdf',
+                  displayName: 'Mi ecografía',
+                  isOtherStudy: true,
+                  allowDeletion: true,
+                  viewerBuilder: (_, _) => const Text('Contenido original'),
+                ),
+              ),
+            ),
+            child: const Text('Abrir estudio'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Abrir estudio'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'cancel deletion preserves the document; confirmed deletion returns',
+    (tester) async {
+      final api = _DetailApi();
+      await openDeletableStudy(tester, api);
+      await tester.tap(find.byKey(const Key('delete-other-study')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('«Mi ecografía»'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('cancel-delete-other-study')));
+      await tester.pumpAndSettle();
+      expect(api.deletedOtherIds, isEmpty);
+      expect(find.text('Contenido original'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('delete-other-study')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-delete-other-study')));
+      await tester.pumpAndSettle();
+      expect(api.deletedOtherIds, [12]);
+      expect(find.text('Abrir estudio'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'failed deletion preserves PDF and allows retry; pending deletion blocks duplicates and back',
+    (tester) async {
+      final api = _DetailApi()..failOtherDeletion = true;
+      await openDeletableStudy(tester, api);
+      Future<void> confirm() async {
+        await tester.tap(find.byKey(const Key('delete-other-study')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirm-delete-other-study')));
+      }
+
+      await confirm();
+      await tester.pumpAndSettle();
+      expect(find.text('Contenido original'), findsOneWidget);
+      expect(
+        find.text('No pudimos eliminar el estudio. Intentá de nuevo.'),
+        findsOneWidget,
+      );
+      api.failOtherDeletion = false;
+      api.deletionPending = Completer<void>();
+      await confirm();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(const Key('delete-other-study')))
+            .onPressed,
+        isNull,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(find.text('Contenido original'), findsOneWidget);
+      expect(api.deletedOtherIds, [12, 12]);
+      api.deletionPending!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Abrir estudio'), findsOneWidget);
+    },
+  );
 
   testWidgets('downloads the document before building its viewer', (
     tester,
@@ -273,6 +361,17 @@ void main() {
 class _DetailApi extends CiclaApiClient {
   _DetailApi()
     : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
+
+  final List<int> deletedOtherIds = [];
+  bool failOtherDeletion = false;
+  Completer<void>? deletionPending;
+
+  @override
+  Future<void> deleteOtherStudy(int studyId) async {
+    deletedOtherIds.add(studyId);
+    if (failOtherDeletion) throw const CiclaApiException('Offline');
+    await deletionPending?.future;
+  }
 
   bool missingOtherDocument = false;
   bool failDetail = false;

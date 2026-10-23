@@ -296,6 +296,49 @@ class OtherStudyJdbcDaoIntegrationTest {
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM other_studies WHERE lower(trim(name)) = 'control'", Integer.class));
     }
 
+    @Test
+    void deletingAStudyRemovesItsPdfAndLeavesOtherStudiesAndBloodAnalysesUntouched() {
+        var key = UUID.randomUUID();
+        var removed = dao.create(1L, request(key));
+        var kept = dao.create(1L, request(UUID.randomUUID()));
+        long otherPatient = insertPatient();
+        var foreign = dao.create(otherPatient, request(UUID.randomUUID()));
+        long bloodDocument = jdbc.queryForObject("""
+                INSERT INTO analysis_documents(patient_id, original_file_name, content_type, size_bytes, sha256, content)
+                VALUES (1, 'blood.pdf', 'application/pdf', 1, repeat('a', 64), decode('01', 'hex')) RETURNING id
+                """, Long.class);
+        jdbc.update("INSERT INTO blood_analyses(patient_id, document_id, extraction_status, idempotency_key) VALUES (1, ?, 'COMPLETED', ?)", bloodDocument, UUID.randomUUID());
+
+        assertTrue(dao.deleteById(1L, removed.id()));
+        assertTrue(dao.findById(1L, removed.id()).isEmpty());
+        assertTrue(dao.findByIdempotencyKey(1L, key).isEmpty());
+        assertTrue(dao.findDocumentByStudyId(1L, removed.id()).isEmpty());
+        assertEquals(0L, jdbc.queryForObject("SELECT count(*) FROM analysis_documents WHERE id = ?", Long.class, removed.document().id()));
+        assertEquals(java.util.List.of(kept), dao.findByPatientId(1L));
+        assertTrue(dao.findDocumentByStudyId(otherPatient, foreign.id()).isPresent());
+        assertEquals(1L, count("blood_analyses"));
+        assertEquals(3L, count("analysis_documents"));
+        assertFalse(dao.deleteById(1L, removed.id()));
+        assertFalse(dao.deleteById(1L, foreign.id()));
+        assertFalse(dao.deleteById(1L, Long.MAX_VALUE));
+        assertEquals(3L, count("analysis_documents"));
+    }
+
+    @Test
+    void deletionFailureKeepsBothTheStudyAndOriginalDocument() {
+        var study = dao.create(1L, request(UUID.randomUUID()));
+        jdbc.execute("""
+                CREATE FUNCTION reject_document_delete() RETURNS trigger AS $$
+                BEGIN RAISE EXCEPTION 'Simulated deletion failure'; END;
+                $$ LANGUAGE plpgsql
+                """);
+        jdbc.execute("CREATE TRIGGER reject_delete BEFORE DELETE ON analysis_documents FOR EACH ROW EXECUTE FUNCTION reject_document_delete()");
+        assertThrows(org.springframework.dao.DataAccessException.class, () -> dao.deleteById(1L, study.id()));
+        assertEquals(study, dao.findById(1L, study.id()).orElseThrow());
+        assertTrue(dao.findDocumentByStudyId(1L, study.id()).isPresent());
+        assertEquals(1L, count("analysis_documents"));
+    }
+
     private NewOtherStudy request(UUID key) {
         return new NewOtherStudy(key, new NewAnalysisDocument("ecografia.pdf", "application/pdf",
                 "%PDF-1.7 original".getBytes(StandardCharsets.UTF_8)), STUDY_DATE, CATEGORY);

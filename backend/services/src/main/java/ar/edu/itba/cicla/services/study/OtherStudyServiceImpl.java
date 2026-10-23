@@ -47,6 +47,12 @@ public class OtherStudyServiceImpl implements OtherStudyService {
     }
 
     @Override
+    public boolean deleteById(long patientId, long studyId) {
+        if (patientId <= 0 || studyId <= 0) throw new IllegalArgumentException("Ids must be positive");
+        return dao.deleteById(patientId, studyId);
+    }
+
+    @Override
     public List<OtherStudy> findByPatientId(long patientId) {
         if (patientId <= 0) throw new IllegalArgumentException("patientId must be positive");
         return dao.findByPatientId(patientId);

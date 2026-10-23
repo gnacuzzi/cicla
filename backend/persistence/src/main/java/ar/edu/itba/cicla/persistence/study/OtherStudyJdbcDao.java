@@ -103,6 +103,18 @@ public class OtherStudyJdbcDao implements OtherStudyDao {
     }
 
     @Override
+    @Transactional
+    public boolean deleteById(long patientId, long studyId) {
+        lockPatient(patientId);
+        // La FK elimina el estudio en cascada junto al documento, en la misma operación.
+        return jdbc.update("""
+                DELETE FROM analysis_documents d USING other_studies s
+                WHERE d.id = s.document_id AND d.patient_id = s.patient_id
+                  AND s.id = ? AND s.patient_id = ?
+                """, studyId, patientId) == 1;
+    }
+
+    @Override
     public List<OtherStudy> findByPatientId(long patientId) {
         return jdbc.query(STUDY_SELECT + " ORDER BY s.study_date DESC NULLS LAST, s.created_at DESC, s.id DESC", this::mapStudy, patientId);
     }

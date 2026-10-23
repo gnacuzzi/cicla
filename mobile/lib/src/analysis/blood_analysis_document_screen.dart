@@ -5,6 +5,7 @@ import 'package:pdfrx/pdfrx.dart';
 
 import '../api/cicla_api_client.dart';
 import '../theme/cicla_theme.dart';
+import '../theme/cicla_action_dialog.dart';
 
 typedef AnalysisDocumentViewerBuilder = Widget Function(
   Uint8List bytes,
@@ -20,6 +21,7 @@ class BloodAnalysisDocumentScreen extends StatefulWidget {
     this.viewerBuilder,
     this.isOtherStudy = false,
     this.displayName,
+    this.allowDeletion = false,
   });
 
   final CiclaApiClient apiClient;
@@ -27,6 +29,7 @@ class BloodAnalysisDocumentScreen extends StatefulWidget {
   final bool isOtherStudy;
   final String fileName;
   final String? displayName;
+  final bool allowDeletion;
   final AnalysisDocumentViewerBuilder? viewerBuilder;
 
   @override
@@ -40,6 +43,8 @@ class _BloodAnalysisDocumentScreenState
   bool _loading = true;
   bool _failed = false;
   bool _notFound = false;
+  bool _deleting = false;
+  bool _confirmingDeletion = false;
 
   @override
   void initState() {
@@ -68,33 +73,93 @@ class _BloodAnalysisDocumentScreenState
     }
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(
-        widget.displayName ?? widget.fileName,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: editorialStyle.copyWith(fontSize: 22),
-      ),
-    ),
-    body: SafeArea(
-      child: switch ((_loading, _failed, _bytes)) {
-        (true, _, _) => const Center(child: CircularProgressIndicator()),
-        (_, _, _) when _notFound => _DocumentError(
-          message: 'Este estudio ya no está disponible.',
-          onBack: () => Navigator.of(context).pop(),
+  Future<void> _delete() async {
+    if (_deleting || _confirmingDeletion) return;
+    _confirmingDeletion = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => CiclaActionDialog(
+        title: '¿Eliminar estudio?',
+        content: Text(
+          'Se eliminará «${widget.displayName ?? widget.fileName}» de tu historia junto con su documento PDF original. Esta acción no se puede deshacer.',
         ),
-        (_, true, _) => _DocumentError(onRetry: _load),
-        (_, _, final bytes?) =>
-          widget.viewerBuilder?.call(bytes, widget.fileName) ??
-              StudyPdfViewer(
-                bytes: bytes,
-                fileName: widget.fileName,
-                onRetry: _load,
-              ),
-        _ => _DocumentError(onRetry: _load),
-      },
+        cancelKey: const Key('cancel-delete-other-study'),
+        confirmKey: const Key('confirm-delete-other-study'),
+        onCancel: () => Navigator.of(context).pop(false),
+        onConfirm: () => Navigator.of(context).pop(true),
+        confirmLabel: 'Eliminar',
+      ),
+    );
+    _confirmingDeletion = false;
+    if (!mounted || confirmed != true) return;
+    setState(() => _deleting = true);
+    try {
+      await widget.apiClient.deleteOtherStudy(widget.analysisId);
+      if (!mounted) return;
+      setState(() => _deleting = false);
+      // Actualiza PopScope antes de cerrar la pantalla con el resultado.
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _deleting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No pudimos eliminar el estudio. Intentá de nuevo.'),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_deleting,
+    child: Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: !_deleting,
+        actions: [
+          if (widget.isOtherStudy && widget.allowDeletion)
+            IconButton(
+              key: const Key('delete-other-study'),
+              tooltip: 'Eliminar estudio',
+              onPressed: _deleting ? null : _delete,
+              icon: _deleting
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.delete_outline_rounded),
+            ),
+        ],
+        title: Text(
+          widget.displayName ?? widget.fileName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: editorialStyle.copyWith(fontSize: 22),
+        ),
+      ),
+      body: AbsorbPointer(
+        absorbing: _deleting,
+        child: SafeArea(
+          child: switch ((_loading, _failed, _bytes)) {
+            (true, _, _) => const Center(child: CircularProgressIndicator()),
+            (_, _, _) when _notFound => _DocumentError(
+              message: 'Este estudio ya no está disponible.',
+              onBack: () => Navigator.of(context).pop(),
+            ),
+            (_, true, _) => _DocumentError(onRetry: _load),
+            (_, _, final bytes?) =>
+              widget.viewerBuilder?.call(bytes, widget.fileName) ??
+                  StudyPdfViewer(
+                    bytes: bytes,
+                    fileName: widget.fileName,
+                    onRetry: _load,
+                  ),
+            _ => _DocumentError(onRetry: _load),
+          },
+        ),
+      ),
     ),
   );
 }

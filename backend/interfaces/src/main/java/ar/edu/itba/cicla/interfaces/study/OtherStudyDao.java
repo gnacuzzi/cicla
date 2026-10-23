@@ -19,6 +19,8 @@ public interface OtherStudyDao {
     OtherStudy create(long patientId, NewOtherStudy study);
     Optional<OtherStudy> findById(long patientId, long studyId);
     Optional<OtherStudy> findByIdempotencyKey(long patientId, UUID idempotencyKey);
+    /** Elimina el estudio y su PDF original únicamente si pertenecen a la paciente. */
+    boolean deleteById(long patientId, long studyId);
     List<OtherStudy> findByPatientId(long patientId);
     Optional<AnalysisDocument> findDocumentByStudyId(long patientId, long studyId);
     /** Modifica únicamente los datos visibles; conserva documento e identidad de la carga. */

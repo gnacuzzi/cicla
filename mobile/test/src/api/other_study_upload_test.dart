@@ -14,6 +14,31 @@ void main() {
     httpClient: MockClient(handler),
   )..setAccessToken('test-token');
 
+  test('deletes only the requested study with authentication', () async {
+    final api = client((request) async {
+      expect(request.method, 'DELETE');
+      expect(request.url.path, '/api/other-studies/5');
+      expect(request.headers['Authorization'], 'Bearer test-token');
+      return http.Response('', 204);
+    });
+    await api.deleteOtherStudy(5);
+  });
+
+  test(
+    'delete retry accepts an already absent study but rejects server failures',
+    () async {
+      await client((_) async => http.Response('', 404)).deleteOtherStudy(5);
+      await expectLater(
+        client((_) async => http.Response('', 500)).deleteOtherStudy(5),
+        throwsA(isA<CiclaApiException>()),
+      );
+      await expectLater(
+        client((_) async => http.Response('', 401)).deleteOtherStudy(5),
+        throwsA(isA<SessionExpiredException>()),
+      );
+    },
+  );
+
   test('missing original document has a specific error and requires authentication', () async {
     final api = client((request) async {
       expect(request.method, 'GET');
