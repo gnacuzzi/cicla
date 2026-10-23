@@ -14,6 +14,19 @@ void main() {
     httpClient: MockClient(handler),
   )..setAccessToken('test-token');
 
+  test('missing original document has a specific error and requires authentication', () async {
+    final api = client((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/other-studies/5/document');
+      expect(request.headers['Authorization'], 'Bearer test-token');
+      return http.Response('{"code":"STUDY_NOT_FOUND"}', 404);
+    });
+    await expectLater(
+      api.getOtherStudyDocument(5),
+      throwsA(isA<OtherStudyNotFoundException>()),
+    );
+  });
+
   test(
     'duplicate study name is distinguished from connection failures',
     () async {

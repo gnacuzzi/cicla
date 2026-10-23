@@ -148,6 +148,100 @@ void main() {
     expect(api.documentCalls, 0);
   });
 
+  testWidgets('missing other study offers return instead of retry', (
+    tester,
+  ) async {
+    final api = _DetailApi()..missingOtherDocument = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => BloodAnalysisDocumentScreen(
+                  apiClient: api,
+                  analysisId: 12,
+                  fileName: 'original.pdf',
+                  displayName: 'Control',
+                  isOtherStudy: true,
+                  viewerBuilder: (_, _) => const Text('PDF'),
+                ),
+              ),
+            ),
+            child: const Text('Abrir'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Abrir'));
+    await tester.pumpAndSettle();
+    expect(find.text('Control'), findsOneWidget);
+    expect(find.text('Este estudio ya no está disponible.'), findsOneWidget);
+    expect(find.text('Reintentar'), findsNothing);
+    await tester.tap(find.text('Volver a estudios'));
+    await tester.pumpAndSettle();
+    expect(find.text('Abrir'), findsOneWidget);
+    expect(api.otherDocumentCalls, 1);
+  });
+
+  testWidgets(
+    'page controls respect first and last page and report navigation',
+    (tester) async {
+      int? destination;
+      Future<void> showPage(int page, int count) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PdfPageNavigation(
+              page: page,
+              pageCount: count,
+              onGoToPage: (value) => destination = value,
+            ),
+          ),
+        ),
+      );
+      await showPage(1, 3);
+      expect(find.text('Página 1 de 3'), findsOneWidget);
+      expect(
+        tester
+            .widget<IconButton>(
+              find.widgetWithIcon(IconButton, Icons.chevron_left),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.chevron_right));
+      expect(destination, 2);
+      await showPage(3, 3);
+      expect(
+        tester
+            .widget<IconButton>(
+              find.widgetWithIcon(IconButton, Icons.chevron_right),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.chevron_left));
+      expect(destination, 2);
+      await showPage(1, 1);
+      expect(
+        tester
+            .widget<IconButton>(
+              find.widgetWithIcon(IconButton, Icons.chevron_left),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<IconButton>(
+              find.widgetWithIcon(IconButton, Icons.chevron_right),
+            )
+            .onPressed,
+        isNull,
+      );
+    },
+  );
+
   testWidgets('failed document load can retry', (tester) async {
     final api = _DetailApi()..failDocument = true;
     await tester.pumpWidget(
@@ -180,6 +274,7 @@ class _DetailApi extends CiclaApiClient {
   _DetailApi()
     : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
 
+  bool missingOtherDocument = false;
   bool failDetail = false;
   bool failDocument = false;
   bool failDeletion = false;
@@ -190,6 +285,7 @@ class _DetailApi extends CiclaApiClient {
   @override
   Future<Uint8List> getOtherStudyDocument(int studyId) async {
     otherDocumentCalls++;
+    if (missingOtherDocument) throw const OtherStudyNotFoundException();
     return Uint8List.fromList([1, 2, 3]);
   }
 

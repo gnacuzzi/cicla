@@ -489,3 +489,17 @@ aunque cambien mayúsculas o espacios de los extremos. Al editar, el conflicto s
 muestra junto al nombre y conserva el borrador para corregirlo. En una nueva carga,
 si el nombre inicial está ocupado se agrega un sufijo como **(2)**; el nombre del
 PDF original no cambia. Los duplicados anteriores se conservan para corregirlos.
+
+
+### Consulta del documento original (HU15.4 / SCRUM-66)
+
+Al tocar cualquier parte de una tarjeta de **Otros estudios**, salvo el lápiz
+de edición, se abre el PDF original dentro de la app. El título muestra el nombre editable del estudio;
+el archivo conserva su nombre original. El visor compartido con análisis de
+sangre permite ampliar y desplazar el documento y muestra **Página X de Y**,
+con controles anterior/siguiente deshabilitados en los extremos.
+
+La descarga utiliza la sesión autenticada y `GET /api/other-studies/{id}/document`.
+Si el estudio ya no está disponible, se ofrece **Volver a estudios**;
+los errores de descarga permiten **Reintentar**. Los fallos al abrir el PDF
+muestran un mensaje propio y permiten volver a cargarlo.

@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -28,6 +29,16 @@ class OtherStudySecurityTest {
     @MockitoBean private OtherStudyService service;
     @MockitoBean private LoginService login;
     @MockitoBean private Clock clock;
+
+    @Test
+    void originalDocumentRequiresAnAuthenticatedPatient() throws Exception {
+        mvc.perform(get("/api/other-studies/7/document"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/other-studies/7/document")
+                .header("Authorization", "Bearer expired"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(service);
+    }
 
     @Test
     void rejectsAnonymousUploadBeforeInvokingService() throws Exception {
