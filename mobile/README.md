@@ -459,10 +459,33 @@ La carga de **Otro estudio** requiere elegir la fecha en la que se realizó
 Colposcopía, Resonancia magnética, Tomografía, Radiografía u Otro. No se propone
 la fecha de carga como fecha del estudio. El historial muestra ambos datos y se
 ordena por la fecha del estudio. Los PDFs anteriores conservan sus datos originales
-y muestran fecha y categoría sin informar hasta que se implemente su edición.
+y muestran fecha y categoría sin informar hasta que la paciente las complete
+desde la edición.
 El formulario pide primero el PDF y después muestra fecha y categoría, con errores
 junto a cada campo. Si falla la conexión y no se conoce el resultado del envío,
 el PDF y los datos quedan bloqueados hasta resolverlo con **Reintentar**. Se repiten
 los mismos bytes, datos y clave para recuperar la carga original sin duplicarla.
 Un rechazo definitivo del archivo permite elegir otro PDF. La carga de sangre
 mantiene su flujo.
+
+
+### Edición de otros estudios (HU15.3 / SCRUM-65)
+
+El lápiz de cada tarjeta de **Otros estudios** abre **Editar estudio**, con
+nombre, fecha y categoría precargados. La fecha usa el calendario de Cicla y
+el formato abreviado; cada categoría mantiene su ícono. **Guardar cambios**
+actualiza los datos y refresca el historial; **Cancelar** vuelve sin guardar.
+El documento original sigue abriéndose al tocar la tarjeta.
+
+El nombre debe tener 1–255 caracteres, y fecha y categoría son obligatorias.
+Los estudios anteriores sin esos datos pueden completarse desde esta pantalla.
+Si falla la conexión se conserva el borrador para reintentar; durante el guardado
+se bloquean envíos duplicados. Un estudio que dejó de estar disponible muestra
+una acción para volver y actualizar la lista. La edición utiliza
+`PATCH /api/other-studies/{id}` y no reemplaza ni vuelve a subir el PDF.
+
+Los nombres de otros estudios no se pueden repetir dentro de una misma cuenta,
+aunque cambien mayúsculas o espacios de los extremos. Al editar, el conflicto se
+muestra junto al nombre y conserva el borrador para corregirlo. En una nueva carga,
+si el nombre inicial está ocupado se agrega un sufijo como **(2)**; el nombre del
+PDF original no cambia. Los duplicados anteriores se conservan para corregirlos.

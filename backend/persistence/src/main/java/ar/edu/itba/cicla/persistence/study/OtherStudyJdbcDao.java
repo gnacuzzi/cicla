@@ -8,6 +8,7 @@ import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyExcepti
 import ar.edu.itba.cicla.model.study.NewOtherStudy;
 import ar.edu.itba.cicla.model.study.OtherStudy;
 import ar.edu.itba.cicla.model.study.StudyCategory;
+import ar.edu.itba.cicla.model.study.exception.DuplicateStudyNameException;
 import java.sql.PreparedStatement;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -39,20 +40,28 @@ public class OtherStudyJdbcDao implements OtherStudyDao {
     @Override
     @Transactional
     public OtherStudy create(long patientId, NewOtherStudy study) {
+        lockPatient(patientId);
+        // Una carga concurrente con la misma clave sigue siendo el mismo envío.
+        if (findByIdempotencyKey(patientId, study.idempotencyKey()).isPresent()) {
+            throw new DuplicateIdempotencyKeyException();
+        }
+        String name = availableInitialName(patientId, study.document().fileName());
         long documentId = insertDocument(patientId, study.document());
         var keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement statement = connection.prepareStatement("""
-                    INSERT INTO other_studies (patient_id, document_id, name, idempotency_key, study_date, category)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO other_studies (patient_id, document_id, name, idempotency_key, study_date, category, upload_study_date, upload_category)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (patient_id, idempotency_key) DO NOTHING
                     """, new String[]{"id"});
             statement.setLong(1, patientId);
             statement.setLong(2, documentId);
-            statement.setString(3, study.document().fileName());
+            statement.setString(3, name);
             statement.setObject(4, study.idempotencyKey());
             statement.setObject(5, study.studyDate());
             statement.setString(6, study.category().name());
+            statement.setObject(7, study.studyDate());
+            statement.setString(8, study.category().name());
             return statement;
         }, keyHolder);
         // La excepción revierte también la inserción del documento original.
@@ -108,6 +117,56 @@ public class OtherStudyJdbcDao implements OtherStudyDao {
                 rs.getString("original_file_name"), rs.getString("content_type"), rs.getLong("size_bytes"),
                 rs.getString("sha256"), rs.getObject("created_at", OffsetDateTime.class).toInstant()),
                 rs.getBytes("content")), patientId, studyId).stream().findFirst();
+    }
+
+    @Override
+    @Transactional
+    public Optional<OtherStudy> update(long patientId, long studyId, String name,
+                                       LocalDate studyDate, StudyCategory category) {
+        lockPatient(patientId);
+        if (findById(patientId, studyId).isEmpty()) return Optional.empty();
+        if (nameExists(patientId, name, studyId)) throw new DuplicateStudyNameException();
+        int updated = jdbc.update("""
+                UPDATE other_studies SET name = ?, study_date = ?, category = ?
+                WHERE id = ? AND patient_id = ?
+                """, name, studyDate, category.name(), studyId, patientId);
+        return updated == 0 ? Optional.empty() : findById(patientId, studyId);
+    }
+
+    @Override
+    public boolean matchesUploadMetadata(long patientId, UUID idempotencyKey,
+                                          LocalDate studyDate, StudyCategory category) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM other_studies
+                WHERE patient_id = ? AND idempotency_key = ?
+                  AND upload_study_date = ? AND upload_category = ?)
+                """, Boolean.class, patientId, idempotencyKey, studyDate, category.name()));
+    }
+
+    // Serializa las comprobaciones y escrituras de nombres de una misma paciente.
+    // Permite conservar los duplicados históricos sin renombrarlos automáticamente.
+    private void lockPatient(long patientId) {
+        jdbc.queryForList("SELECT id FROM patients WHERE id = ? FOR UPDATE", Long.class, patientId);
+    }
+
+    private boolean nameExists(long patientId, String name, long excludedId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM other_studies
+                WHERE patient_id = ? AND id <> ?
+                  AND lower(regexp_replace(name, '^[[:space:]]+|[[:space:]]+$', '', 'g'))
+                      = lower(regexp_replace(?, '^[[:space:]]+|[[:space:]]+$', '', 'g')))
+                """, Boolean.class, patientId, excludedId, name));
+    }
+
+    private String availableInitialName(long patientId, String base) {
+        String name = base;
+        for (int number = 2; nameExists(patientId, name, 0L); number++) {
+            String suffix = " (" + number + ")";
+            int limit = Math.min(base.length(), 255 - suffix.length());
+            if (limit > 0 && Character.isHighSurrogate(base.charAt(limit - 1))) limit--;
+            name = base.substring(0, limit) + suffix;
+        }
+        return name;
     }
 
     private Optional<OtherStudy> findOne(String sql, Object... args) {

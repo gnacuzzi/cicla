@@ -9,6 +9,7 @@ import ar.edu.itba.cicla.model.auth.PatientAccount;
 import ar.edu.itba.cicla.model.auth.PatientIdentity;
 import ar.edu.itba.cicla.model.study.OtherStudy;
 import ar.edu.itba.cicla.model.study.StudyCategory;
+import ar.edu.itba.cicla.model.study.exception.DuplicateStudyNameException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -34,6 +35,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class OtherStudyControllerTest {
@@ -150,6 +152,44 @@ class OtherStudyControllerTest {
         if (category != null) request.param("category", category);
         mvc.perform(request).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
         verifyNoInteractions(service);
+    }
+
+    @Test
+    void editsMetadataForSessionPatientAndReturnsUpdatedStudy() throws Exception {
+        var now = Instant.now();
+        var updated = new OtherStudy(7L, 1L, "Control", new AnalysisDocumentMetadata(9L, "original.pdf", "application/pdf", 3, "hash", now),
+                now, STUDY_DATE, CATEGORY);
+        when(service.update(1L, 7L, "Control", STUDY_DATE, CATEGORY)).thenReturn(Optional.of(updated));
+        mvc.perform(patch("/api/other-studies/7").param("patientId", "99").contentType("application/json")
+                .content("{\"name\":\"Control\",\"studyDate\":\"2026-10-10\",\"category\":\"ULTRASOUND\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Control"))
+                .andExpect(jsonPath("$.document.fileName").value("original.pdf"));
+        verify(service).update(1L, 7L, "Control", STUDY_DATE, CATEGORY);
+    }
+
+    @Test
+    void editingUnknownOrForeignStudyReturnsNotFound() throws Exception {
+        mvc.perform(patch("/api/other-studies/7").contentType("application/json")
+                .content("{\"name\":\"Control\",\"studyDate\":\"2026-10-10\",\"category\":\"ULTRASOUND\"}"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("STUDY_NOT_FOUND"));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"{", "null", "{\"category\":\"UNKNOWN\"}", "{\"studyDate\":\"not-a-date\"}"})
+    void rejectsMalformedEditRequest(String body) throws Exception {
+        mvc.perform(patch("/api/other-studies/7").contentType("application/json").content(body))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void duplicateNameReturnsAFieldErrorWithoutSaving() throws Exception {
+        when(service.update(1L, 7L, "Mamo", STUDY_DATE, CATEGORY)).thenThrow(new DuplicateStudyNameException());
+        mvc.perform(patch("/api/other-studies/7").contentType("application/json")
+                .content("{\"name\":\"Mamo\",\"studyDate\":\"2026-10-10\",\"category\":\"ULTRASOUND\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("STUDY_NAME_ALREADY_EXISTS"))
+                .andExpect(jsonPath("$.fieldErrors.name").value("Ya tenés un estudio con ese nombre. Elegí otro nombre."));
     }
 
     private MockMultipartFile file() {

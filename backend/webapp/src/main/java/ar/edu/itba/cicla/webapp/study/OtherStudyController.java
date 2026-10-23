@@ -6,6 +6,8 @@ import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
 import ar.edu.itba.cicla.model.study.OtherStudy;
 import ar.edu.itba.cicla.model.study.StudyCategory;
+import ar.edu.itba.cicla.model.study.exception.DuplicateStudyNameException;
+import java.util.Map;
 import ar.edu.itba.cicla.webapp.analysis.ApiError;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
 import java.io.IOException;
@@ -20,13 +22,16 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -65,6 +70,15 @@ public class OtherStudyController {
                         .body(ApiError.of("STUDY_NOT_FOUND", "No se encontró el estudio.")));
     }
 
+    @PatchMapping("/{studyId}")
+    public ResponseEntity<?> update(@PathVariable long studyId, @RequestBody UpdateOtherStudyRequest request) {
+        if (request == null) throw new IllegalArgumentException("request is required");
+        return service.update(CurrentPatient.id(), studyId, request.name(), request.studyDate(), request.category())
+                .<ResponseEntity<?>>map(study -> ResponseEntity.ok(OtherStudyResponse.from(study)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(ApiError.of("STUDY_NOT_FOUND", "No se encontró el estudio.")));
+    }
+
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<OtherStudyResponse> create(@RequestHeader("Idempotency-Key") String idempotencyKey,
                                                         @RequestPart("document") MultipartFile document,
@@ -95,6 +109,12 @@ public class OtherStudyController {
                 .body(ApiError.of("DOCUMENT_TOO_LARGE", "El PDF no puede superar los 10 MB."));
     }
 
+    @ExceptionHandler(DuplicateStudyNameException.class)
+    public ResponseEntity<ApiError> handleDuplicateName(DuplicateStudyNameException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiError(
+                "STUDY_NAME_ALREADY_EXISTS", exception.getMessage(), Map.of("name", exception.getMessage())));
+    }
+
     @ExceptionHandler(IdempotencyKeyReusedException.class)
     public ResponseEntity<ApiError> handleReusedKey() {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("IDEMPOTENCY_KEY_REUSED",
@@ -103,7 +123,8 @@ public class OtherStudyController {
 
     @ExceptionHandler({IllegalArgumentException.class, MissingRequestHeaderException.class,
             MissingServletRequestPartException.class, MultipartException.class,
-            MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class})
+            MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class,
+            HttpMessageNotReadableException.class})
     public ResponseEntity<ApiError> handleInvalidRequest() {
         return ResponseEntity.badRequest().body(ApiError.of("INVALID_REQUEST", "Revisá los datos enviados."));
     }

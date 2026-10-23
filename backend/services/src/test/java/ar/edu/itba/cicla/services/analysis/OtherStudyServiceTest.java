@@ -42,6 +42,7 @@ class OtherStudyServiceTest {
 
     @Test
     void retryReturnsOriginalWithoutCreatingAnotherDocument() {
+        when(dao.matchesUploadMetadata(1L, key, STUDY_DATE, CATEGORY)).thenReturn(true);
         var saved = saved(document.sha256());
         when(dao.findByIdempotencyKey(1L, key)).thenReturn(Optional.of(saved));
         assertSame(saved, service.upload(1L, key, document, STUDY_DATE, CATEGORY));
@@ -57,6 +58,7 @@ class OtherStudyServiceTest {
 
     @Test
     void concurrentRetryReturnsOriginalAfterDaoRollback() {
+        when(dao.matchesUploadMetadata(1L, key, STUDY_DATE, CATEGORY)).thenReturn(true);
         var saved = saved(document.sha256());
         when(dao.findByIdempotencyKey(1L, key)).thenReturn(Optional.empty(), Optional.of(saved));
         when(dao.create(eq(1L), any())).thenThrow(new DuplicateIdempotencyKeyException());
@@ -123,6 +125,42 @@ class OtherStudyServiceTest {
         assertThrows(IdempotencyKeyReusedException.class, () -> service.upload(1L, key, document,
                 STUDY_DATE, StudyCategory.MRI));
         verify(dao, never()).create(anyLong(), any());
+    }
+
+    @Test
+    void editsOnlyOwnedStudyMetadataAndTrimsName() {
+        var updated = saved(document.sha256());
+        when(dao.update(1L, 5L, "Ecografía de control", STUDY_DATE, CATEGORY)).thenReturn(Optional.of(updated));
+        assertSame(updated, service.update(1L, 5L, "  Ecografía de control  ", STUDY_DATE, CATEGORY).orElseThrow());
+        verify(dao).update(1L, 5L, "Ecografía de control", STUDY_DATE, CATEGORY);
+        verify(dao, never()).create(anyLong(), any());
+        assertTrue(service.update(2L, 5L, "Control", STUDY_DATE, CATEGORY).isEmpty());
+    }
+
+    @Test
+    void validatesEditedFieldsBeforePersistence() {
+        for (String name : new String[]{null, "", "   ", "x".repeat(256)}) {
+            assertThrows(IllegalArgumentException.class, () -> service.update(1L, 5L, name, STUDY_DATE, CATEGORY));
+        }
+        assertThrows(IllegalArgumentException.class, () -> service.update(1L, 5L, "Control", null, CATEGORY));
+        assertThrows(IllegalArgumentException.class, () -> service.update(1L, 5L, "Control", STUDY_DATE, null));
+        assertThrows(IllegalArgumentException.class, () -> service.update(1L, 5L, "Control", LocalDate.now().plusDays(1), CATEGORY));
+        assertThrows(IllegalArgumentException.class, () -> service.update(0L, 5L, "Control", STUDY_DATE, CATEGORY));
+        verifyNoInteractions(dao);
+    }
+
+    @Test
+    void retryAfterAnEditReturnsCurrentStudyWithoutOverwritingTheCorrection() {
+        var original = saved(document.sha256());
+        var edited = new OtherStudy(original.id(), original.patientId(), "Nombre corregido", original.document(),
+                original.createdAt(), STUDY_DATE.minusDays(1), StudyCategory.MRI);
+        when(dao.findByIdempotencyKey(1L, key)).thenReturn(Optional.of(edited));
+        when(dao.matchesUploadMetadata(1L, key, STUDY_DATE, CATEGORY)).thenReturn(true);
+        assertSame(edited, service.upload(1L, key, document, STUDY_DATE, CATEGORY));
+        assertThrows(IdempotencyKeyReusedException.class, () -> service.upload(1L, key, document,
+                edited.studyDate(), edited.category()));
+        verify(dao, never()).create(anyLong(), any());
+        verify(dao, never()).update(anyLong(), anyLong(), any(), any(), any());
     }
 
     private OtherStudy saved(String hash) {

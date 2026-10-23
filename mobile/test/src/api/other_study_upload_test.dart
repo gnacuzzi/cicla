@@ -14,6 +14,94 @@ void main() {
     httpClient: MockClient(handler),
   )..setAccessToken('test-token');
 
+  test(
+    'duplicate study name is distinguished from connection failures',
+    () async {
+      final api = client(
+        (_) async => http.Response(
+          jsonEncode({
+            'code': 'STUDY_NAME_ALREADY_EXISTS',
+            'message': 'Ya existe',
+            'fieldErrors': {'name': 'Ya existe'},
+          }),
+          409,
+        ),
+      );
+      await expectLater(
+        api.updateOtherStudy(
+          studyId: 5,
+          name: 'Mamo',
+          studyDate: DateTime(2026, 10, 10),
+          category: OtherStudyCategory.mammography,
+        ),
+        throwsA(isA<DuplicateStudyNameException>()),
+      );
+    },
+  );
+
+  test(
+    'edits only metadata with authenticated PATCH and reads UTF-8 response',
+    () async {
+      final api = client((request) async {
+        expect(request.method, 'PATCH');
+        expect(request.url.path, '/api/other-studies/5');
+        expect(request.headers['Authorization'], 'Bearer test-token');
+        expect(jsonDecode(request.body), {
+          'name': 'Ecografía de control',
+          'studyDate': '2026-10-10',
+          'category': 'ULTRASOUND',
+        });
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'id': 5,
+              'name': 'Ecografía de control',
+              'createdAt': '2026-10-23T12:00:00Z',
+              'studyDate': '2026-10-10',
+              'category': 'ULTRASOUND',
+              'document': {
+                'id': 9,
+                'fileName': 'original.pdf',
+                'contentType': 'application/pdf',
+                'sizeBytes': 8,
+              },
+            }),
+          ),
+          200,
+        );
+      });
+      final edited = await api.updateOtherStudy(
+        studyId: 5,
+        name: '  Ecografía de control  ',
+        studyDate: DateTime(2026, 10, 10),
+        category: OtherStudyCategory.ultrasound,
+      );
+      expect(edited.name, 'Ecografía de control');
+      expect(edited.document.fileName, 'original.pdf');
+    },
+  );
+
+  for (final statusCode in [400, 404, 500, 401]) {
+    test('editing handles HTTP $statusCode', () async {
+      final api = client((_) async => http.Response('', statusCode));
+      await expectLater(
+        api.updateOtherStudy(
+          studyId: 5,
+          name: 'Control',
+          studyDate: DateTime(2026, 10, 10),
+          category: OtherStudyCategory.ultrasound,
+        ),
+        throwsA(
+          statusCode == 404
+              ? isA<OtherStudyNotFoundException>()
+              : statusCode == 401
+              ? isA<SessionExpiredException>()
+              : isA<CiclaApiException>(),
+        ),
+      );
+    });
+  }
+
   test('legacy study has no invented date or category', () {
     final study = OtherStudy.fromJson({
       'id': 5,

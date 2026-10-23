@@ -660,6 +660,40 @@ class CiclaApiClient {
     return response.bodyBytes;
   }
 
+  Future<OtherStudy> updateOtherStudy({
+    required int studyId,
+    required String name,
+    required DateTime studyDate,
+    required OtherStudyCategory category,
+  }) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.patch(
+        config.otherStudiesUri.replace(
+          path: '${config.otherStudiesUri.path}/$studyId',
+        ),
+        headers: {...headers, 'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'name': name.trim(),
+          'studyDate': _formatDate(studyDate),
+          'category': category.code,
+        }),
+      ),
+    );
+    if (response.statusCode == 404) throw const OtherStudyNotFoundException();
+    if (response.statusCode == 409 &&
+        _errorBody(response)?['code'] == 'STUDY_NAME_ALREADY_EXISTS') {
+      throw const DuplicateStudyNameException();
+    }
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Other study update failed with status ${response.statusCode}',
+      );
+    }
+    return OtherStudy.fromJson(
+      jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>,
+    );
+  }
+
   Future<OtherStudy> uploadOtherStudy({
     required Uint8List bytes,
     required String fileName,
@@ -1397,6 +1431,18 @@ class BloodAnalysisReferenceRange {
         minimum: json['minimum'] as String?,
         maximum: json['maximum'] as String?,
         originalText: json['originalText'] as String?,
+      );
+}
+
+class DuplicateStudyNameException extends CiclaApiException {
+  const DuplicateStudyNameException()
+    : super('Ya tenés un estudio con ese nombre. Elegí otro nombre.');
+}
+
+class OtherStudyNotFoundException extends CiclaApiException {
+  const OtherStudyNotFoundException()
+    : super(
+        'No se encontró el estudio. Volvé a tus estudios para actualizar la lista.',
       );
 }
 

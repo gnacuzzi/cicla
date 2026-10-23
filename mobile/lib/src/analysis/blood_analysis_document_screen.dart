@@ -19,12 +19,14 @@ class BloodAnalysisDocumentScreen extends StatefulWidget {
     required this.fileName,
     this.viewerBuilder,
     this.isOtherStudy = false,
+    this.displayName,
   });
 
   final CiclaApiClient apiClient;
   final int analysisId;
   final bool isOtherStudy;
   final String fileName;
+  final String? displayName;
   final AnalysisDocumentViewerBuilder? viewerBuilder;
 
   @override
@@ -65,7 +67,7 @@ class _BloodAnalysisDocumentScreenState
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(
-        widget.fileName,
+        widget.displayName ?? widget.fileName,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: editorialStyle.copyWith(fontSize: 22),

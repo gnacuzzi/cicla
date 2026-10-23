@@ -115,6 +115,40 @@ void main() {
     );
   });
 
+  testWidgets('pencil saves a correction and refreshes the study card', (
+    tester,
+  ) async {
+    final api = _AnalysisHistoryApi()
+      ..otherStudies = [
+        OtherStudy(
+          id: 12,
+          name: 'Original',
+          studyDate: DateTime(2026, 10, 10),
+          category: OtherStudyCategory.ultrasound,
+          document: const BloodAnalysisDocument(
+            id: 99,
+            fileName: 'original.pdf',
+            contentType: 'application/pdf',
+            sizeBytes: 2048,
+          ),
+          createdAt: DateTime.utc(2026, 10, 23),
+        ),
+      ];
+    await showAnalysisHistory(tester, api);
+    await tester.tap(find.byKey(const Key('edit-other-study-12')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('edit-study-name')),
+      'Nombre corregido',
+    );
+    await tester.tap(find.byKey(const Key('save-study-changes')));
+    await tester.pumpAndSettle();
+    expect(find.text('Nombre corregido'), findsOneWidget);
+    expect(find.text('Actualizamos el estudio.'), findsOneWidget);
+    expect(api.calls, 2);
+    expect(api.otherStudies.single.document.fileName, 'original.pdf');
+  });
+
   testWidgets('empty history explains when analyses will appear', (
     tester,
   ) async {
@@ -331,6 +365,27 @@ class _AnalysisHistoryApi extends CiclaApiClient {
   final List<int> deletedAnalysisIds = [];
 
   List<OtherStudy> otherStudies = [];
+
+  @override
+  Future<OtherStudy> updateOtherStudy({
+    required int studyId,
+    required String name,
+    required DateTime studyDate,
+    required OtherStudyCategory category,
+  }) async {
+    final index = otherStudies.indexWhere((study) => study.id == studyId);
+    final original = otherStudies[index];
+    final updated = OtherStudy(
+      id: studyId,
+      name: name,
+      studyDate: studyDate,
+      category: category,
+      document: original.document,
+      createdAt: original.createdAt,
+    );
+    otherStudies[index] = updated;
+    return updated;
+  }
 
   @override
   Future<List<OtherStudy>> getOtherStudies() async => otherStudies;

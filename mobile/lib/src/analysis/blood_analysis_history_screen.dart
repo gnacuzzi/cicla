@@ -10,6 +10,7 @@ import 'blood_analysis_review_screen.dart';
 import 'blood_analysis_upload_screen.dart';
 import 'file_size_label.dart';
 import 'study_category_style.dart';
+import 'other_study_edit_screen.dart';
 import 'biomarker_evolution_screen.dart';
 
 class BloodAnalysisHistoryScreen extends StatefulWidget {
@@ -98,6 +99,22 @@ class _BloodAnalysisHistoryScreenState
       ),
     );
     if (mounted) await _load();
+  }
+
+  Future<void> _editOtherStudy(OtherStudy study) async {
+    final updated = await Navigator.of(context).push<OtherStudy>(
+      MaterialPageRoute(
+        builder: (_) =>
+            OtherStudyEditScreen(apiClient: widget.apiClient, study: study),
+      ),
+    );
+    if (!mounted) return;
+    await _load();
+    if (mounted && updated != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Actualizamos el estudio.')));
+    }
   }
 
   Future<void> _openUpload() async {
@@ -257,13 +274,19 @@ class _BloodAnalysisHistoryScreenState
                           subtitle: Text(
                             '${study.category?.label ?? 'Categoría sin informar'} · ${study.studyDate == null ? 'Fecha sin informar' : shortDateLabel(study.studyDate!)}\nPDF · ${fileSizeLabel(study.document.sizeBytes)}',
                           ),
-                          trailing: const Icon(Icons.chevron_right_rounded),
+                          trailing: IconButton(
+                            key: Key('edit-other-study-${study.id}'),
+                            tooltip: 'Editar estudio',
+                            icon: const Icon(Icons.edit_outlined),
+                            onPressed: () => _editOtherStudy(study),
+                          ),
                           onTap: () => Navigator.of(context).push<void>(
                             MaterialPageRoute(
                               builder: (_) => BloodAnalysisDocumentScreen(
                                 apiClient: widget.apiClient,
                                 analysisId: study.id,
                                 fileName: study.document.fileName,
+                                displayName: study.name,
                                 isOtherStudy: true,
                               ),
                             ),

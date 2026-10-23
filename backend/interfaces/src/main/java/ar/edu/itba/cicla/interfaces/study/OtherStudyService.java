@@ -15,4 +15,6 @@ public interface OtherStudyService {
                       LocalDate studyDate, StudyCategory category);
     List<OtherStudy> findByPatientId(long patientId);
     Optional<AnalysisDocument> findDocumentByStudyId(long patientId, long studyId);
+    /** Corrige nombre, fecha y categoría sin modificar el PDF original. */
+    Optional<OtherStudy> update(long patientId, long studyId, String name, LocalDate studyDate, StudyCategory category);
 }
