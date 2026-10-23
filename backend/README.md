@@ -812,7 +812,8 @@ id descending. No PDF bytes are included.
 with its filename, or `404 STUDY_NOT_FOUND` for missing or foreign studies.
 Migration V21 preserves existing PDFs without inventing their study date or
 category: both fields are null on legacy records. New uploads require both.
-Deletion remains for subsequent work.
+Studies and their original PDFs can be permanently deleted with
+`DELETE /api/other-studies/{id}` (HU15.5 / SCRUM-67), as described below.
 
 
 ## Editing other studies (HU15.3 / SCRUM-65)
