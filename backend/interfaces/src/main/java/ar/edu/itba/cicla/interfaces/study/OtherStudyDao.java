@@ -3,6 +3,8 @@ package ar.edu.itba.cicla.interfaces.study;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.study.NewOtherStudy;
 import ar.edu.itba.cicla.model.study.OtherStudy;
+import ar.edu.itba.cicla.model.study.StudyCategory;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -10,7 +12,7 @@ import java.util.UUID;
 public interface OtherStudyDao {
     /**
      * Guarda el PDF original y el estudio en una misma transacción. El nombre inicial
-     * coincide exactamente con el del archivo.
+     * coincide con el del archivo si está libre; si ya se usa, agrega un sufijo.
      * @throws ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException
      *         si la paciente ya utilizó la clave; no se persiste ningún documento nuevo.
      */
@@ -19,4 +21,8 @@ public interface OtherStudyDao {
     Optional<OtherStudy> findByIdempotencyKey(long patientId, UUID idempotencyKey);
     List<OtherStudy> findByPatientId(long patientId);
     Optional<AnalysisDocument> findDocumentByStudyId(long patientId, long studyId);
+    /** Modifica únicamente los datos visibles; conserva documento e identidad de la carga. */
+    Optional<OtherStudy> update(long patientId, long studyId, String name, LocalDate studyDate, StudyCategory category);
+    /** Compara con la fecha y categoría originales del envío, incluso después de una edición. */
+    boolean matchesUploadMetadata(long patientId, UUID idempotencyKey, LocalDate studyDate, StudyCategory category);
 }

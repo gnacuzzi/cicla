@@ -797,8 +797,8 @@ reuses the blood analysis PDF validator; no results are extracted or interpreted
 The response is `201 Created`, with `Location: /api/other-studies/{id}` and
 `{id, name, document: {id, fileName, contentType, sizeBytes}, createdAt, studyDate, category}`.
 `createdAt` is the upload timestamp, not the date of the study. Repeating a key
-with identical PDF bytes, study date and category returns the original study
-and the same status; changing any of those fields with the same key returns `409 IDEMPOTENCY_KEY_REUSED`.
+with identical PDF bytes, study date and category from the initial upload returns
+the saved study with its current metadata and the same status; changing any of those fields with the same key returns `409 IDEMPOTENCY_KEY_REUSED`.
 
 Errors follow the existing `{code, message, fieldErrors}` contract:
 `400 INVALID_REQUEST`, `401 SESSION_EXPIRED`, `413 DOCUMENT_TOO_LARGE`,
@@ -812,4 +812,34 @@ id descending. No PDF bytes are included.
 with its filename, or `404 STUDY_NOT_FOUND` for missing or foreign studies.
 Migration V21 preserves existing PDFs without inventing their study date or
 category: both fields are null on legacy records. New uploads require both.
-Editing metadata (HU15.3) and deletion remain for subsequent work.
+Deletion remains for subsequent work.
+
+
+## Editing other studies (HU15.3 / SCRUM-65)
+
+`PATCH /api/other-studies/{id}` accepts the complete set of editable metadata as
+JSON: `{name, studyDate, category}`. It requires the patient's Bearer session
+and returns `200` with the updated study. Names are trimmed and must contain
+1–255 characters. Date and category remain required, with the same non-future
+date and predefined category rules as uploads. Editing a legacy study also
+allows completing its previously missing date and category.
+
+The update only modifies the session patient's study row. Missing and foreign
+studies both return `404 STUDY_NOT_FOUND`; invalid fields or malformed JSON
+return `400 INVALID_REQUEST`. The original PDF, its filename, bytes, hash,
+document identity and upload timestamp remain unchanged. Metadata corrections
+replace previous values without maintaining a functional version history.
+
+V22 captures the initial upload date and category separately from the editable
+fields. Upload retries continue checking the initial request identity even after
+an edit, returning the corrected record without creating a duplicate or undoing
+the correction. This is upload deduplication metadata, not an edit history.
+
+
+Other study names are unique per patient for new uploads and edits, ignoring case
+and surrounding whitespace. Editing the current study excludes its own id from
+the check. Duplicates return `409 STUDY_NAME_ALREADY_EXISTS` with a `name` field
+error. Uploads whose initial filename is already used receive a bounded suffix
+such as `report.pdf (2)`, keeping the original document filename unchanged.
+Patient-row locking serializes the check and write, including concurrent uploads
+and edits. Historical duplicate names are preserved for manual correction.

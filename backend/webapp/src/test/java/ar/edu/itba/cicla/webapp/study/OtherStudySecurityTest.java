@@ -3,8 +3,8 @@ package ar.edu.itba.cicla.webapp.study;
 import ar.edu.itba.cicla.interfaces.auth.LoginService;
 import ar.edu.itba.cicla.interfaces.study.OtherStudyService;
 import ar.edu.itba.cicla.webapp.auth.LoginRateLimitFilter;
-import ar.edu.itba.cicla.webapp.auth.RegistrationRateLimitFilter;
 import ar.edu.itba.cicla.webapp.auth.PasswordResetRateLimitFilter;
+import ar.edu.itba.cicla.webapp.auth.RegistrationRateLimitFilter;
 import ar.edu.itba.cicla.webapp.config.SecurityConfig;
 import java.time.Clock;
 import java.util.UUID;
@@ -12,11 +12,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.mock.web.MockMultipartFile;
+
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(OtherStudyController.class)
@@ -46,6 +48,13 @@ class OtherStudySecurityTest {
                 .header("Idempotency-Key", UUID.randomUUID().toString()))
                 .andExpect(status().isUnauthorized());
         verify(login).authenticate("expired");
+        verifyNoInteractions(service);
+    }
+    @Test
+    void anonymousCannotEditAStudy() throws Exception {
+        mvc.perform(patch("/api/other-studies/7").contentType("application/json")
+                .content("{\"name\":\"Control\",\"studyDate\":\"2026-10-10\",\"category\":\"ULTRASOUND\"}"))
+                .andExpect(status().isUnauthorized());
         verifyNoInteractions(service);
     }
 }

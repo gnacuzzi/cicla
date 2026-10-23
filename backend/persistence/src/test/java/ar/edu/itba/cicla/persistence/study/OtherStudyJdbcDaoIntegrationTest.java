@@ -5,6 +5,7 @@ import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.study.NewOtherStudy;
 import ar.edu.itba.cicla.model.study.StudyCategory;
+import ar.edu.itba.cicla.model.study.exception.DuplicateStudyNameException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -188,6 +189,9 @@ class OtherStudyJdbcDaoIntegrationTest {
         var legacy = dao.findById(1L, studyId).orElseThrow();
         assertNull(legacy.studyDate());
         assertNull(legacy.category());
+        var completed = dao.update(1L, studyId, "Estudio anterior", STUDY_DATE, CATEGORY).orElseThrow();
+        assertEquals(STUDY_DATE, completed.studyDate());
+        assertEquals(CATEGORY, completed.category());
         assertArrayEquals(original, dao.findDocumentByStudyId(1L, studyId).orElseThrow().content());
         var dated = dao.create(1L, request(UUID.randomUUID()));
         assertEquals(dated.id(), dao.findByPatientId(1L).getFirst().id());
@@ -202,6 +206,94 @@ class OtherStudyJdbcDaoIntegrationTest {
                 dao.findByPatientId(1L).stream().map(study -> study.id()).toList());
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
                 "UPDATE other_studies SET category = 'UNKNOWN' WHERE id = ?", later.id()));
+    }
+
+    @Test
+    void editingMetadataPreservesOriginalPdfAndUploadIdentity() {
+        UUID key = UUID.randomUUID();
+        var created = dao.create(1L, request(key));
+        var original = dao.findDocumentByStudyId(1L, created.id()).orElseThrow();
+        var edited = dao.update(1L, created.id(), "Control de octubre", STUDY_DATE.minusDays(1), StudyCategory.MRI).orElseThrow();
+        assertEquals("Control de octubre", edited.name());
+        assertEquals(StudyCategory.MRI, edited.category());
+        assertEquals(STUDY_DATE.minusDays(1), edited.studyDate());
+        assertEquals(created.createdAt(), edited.createdAt());
+        assertEquals(original.metadata(), edited.document());
+        assertArrayEquals(original.content(), dao.findDocumentByStudyId(1L, created.id()).orElseThrow().content());
+        assertTrue(dao.matchesUploadMetadata(1L, key, STUDY_DATE, CATEGORY));
+        assertFalse(dao.matchesUploadMetadata(1L, key, edited.studyDate(), edited.category()));
+        assertFalse(dao.matchesUploadMetadata(insertPatient(), key, STUDY_DATE, CATEGORY));
+        assertEquals(1L, count("analysis_documents"));
+    }
+
+    @Test
+    void cannotEditAnotherPatientsStudyOrAnUnknownStudy() {
+        var created = dao.create(1L, request(UUID.randomUUID()));
+        assertTrue(dao.update(insertPatient(), created.id(), "Ajeno", STUDY_DATE, CATEGORY).isEmpty());
+        assertTrue(dao.update(1L, Long.MAX_VALUE, "Inexistente", STUDY_DATE, CATEGORY).isEmpty());
+        assertEquals(created, dao.findById(1L, created.id()).orElseThrow());
+    }
+
+    @Test
+    void v22CapturesPreviousUploadMetadataAndAllowsCompletingLegacyRecords() {
+        var dataSource = jdbc.getDataSource();
+        Flyway.configure().dataSource(dataSource).cleanDisabled(false).load().clean();
+        Flyway.configure().dataSource(dataSource).target("21").load().migrate();
+        byte[] original = "%PDF legacy".getBytes(StandardCharsets.UTF_8);
+        long documentId = jdbc.queryForObject("""
+                INSERT INTO analysis_documents (patient_id, original_file_name, content_type, size_bytes, sha256, content)
+                VALUES (1, 'original.pdf', 'application/pdf', ?, ?, ?) RETURNING id
+                """, Long.class, original.length, "0".repeat(64), original);
+        UUID key = UUID.randomUUID();
+        long id = jdbc.queryForObject("""
+                INSERT INTO other_studies (patient_id, document_id, name, idempotency_key, study_date, category)
+                VALUES (1, ?, 'Original', ?, ?, ?) RETURNING id
+                """, Long.class, documentId, key, STUDY_DATE, CATEGORY.name());
+        Flyway.configure().dataSource(dataSource).load().migrate();
+        assertTrue(dao.matchesUploadMetadata(1L, key, STUDY_DATE, CATEGORY));
+        dao.update(1L, id, "Corregido", STUDY_DATE.minusMonths(1), StudyCategory.OTHER);
+        assertTrue(dao.matchesUploadMetadata(1L, key, STUDY_DATE, CATEGORY));
+        assertArrayEquals(original, dao.findDocumentByStudyId(1L, id).orElseThrow().content());
+        jdbc.update("UPDATE other_studies SET study_date = NULL, category = NULL WHERE id = ?", id);
+        assertTrue(dao.update(1L, id, "Completo", STUDY_DATE, CATEGORY).isPresent());
+    }
+
+    @Test
+    void studyNamesAreCaseInsensitivePerPatientAndExcludeTheEditedStudy() {
+        var first = dao.create(1L, request(UUID.randomUUID()));
+        var second = dao.create(1L, request(UUID.randomUUID()));
+        assertEquals("ecografia.pdf (2)", second.name());
+        dao.update(1L, first.id(), "Mamo", STUDY_DATE, CATEGORY);
+        assertThrows(DuplicateStudyNameException.class, () -> dao.update(1L, second.id(), "  mAMo  ", STUDY_DATE, CATEGORY));
+        assertEquals(second, dao.findById(1L, second.id()).orElseThrow());
+        assertTrue(dao.update(1L, first.id(), "MAMO", STUDY_DATE, CATEGORY).isPresent());
+        long otherPatient = insertPatient();
+        var other = dao.create(otherPatient, request(UUID.randomUUID()));
+        assertTrue(dao.update(otherPatient, other.id(), "Mamo", STUDY_DATE, CATEGORY).isPresent());
+    }
+
+    @Test
+    void concurrentEditsCannotClaimTheSameName() throws Exception {
+        var first = dao.create(1L, request(UUID.randomUUID()));
+        var second = dao.create(1L, request(UUID.randomUUID()));
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Integer> editFirst = () -> {
+                start.await();
+                try { dao.update(1L, first.id(), "Control", STUDY_DATE, CATEGORY); return 1; }
+                catch (DuplicateStudyNameException exception) { return 0; }
+            };
+            java.util.concurrent.Callable<Integer> editSecond = () -> {
+                start.await();
+                try { dao.update(1L, second.id(), "  CONTROL  ", STUDY_DATE, CATEGORY); return 1; }
+                catch (DuplicateStudyNameException exception) { return 0; }
+            };
+            var a = executor.submit(editFirst);
+            var b = executor.submit(editSecond);
+            start.countDown();
+            assertEquals(1, a.get(10, java.util.concurrent.TimeUnit.SECONDS) + b.get(10, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM other_studies WHERE lower(trim(name)) = 'control'", Integer.class));
     }
 
     private NewOtherStudy request(UUID key) {
