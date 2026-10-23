@@ -1,0 +1,147 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:cicla_mobile/src/api/cicla_api_client.dart';
+import 'package:cicla_mobile/src/config/app_config.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  final pdf = Uint8List.fromList(utf8.encode('%PDF-1.7 contenido'));
+  CiclaApiClient client(MockClientHandler handler) => CiclaApiClient(
+    config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+    httpClient: MockClient(handler),
+  )..setAccessToken('test-token');
+
+  test('lists session studies and downloads original bytes', () async {
+    final api = client((request) async {
+      expect(request.headers['Authorization'], 'Bearer test-token');
+      expect(request.method, 'GET');
+      if (request.url.path == '/api/other-studies/5/document') {
+        return http.Response.bytes(
+          pdf,
+          200,
+          headers: {'content-type': 'application/pdf'},
+        );
+      }
+      expect(request.url.path, '/api/other-studies');
+      return http.Response.bytes(
+        utf8.encode(
+          jsonEncode([
+            {
+              'id': 5,
+              'name': 'Ecografía.pdf',
+              'createdAt': '2026-10-23T12:00:00Z',
+              'document': {
+                'id': 9,
+                'fileName': 'Ecografía.pdf',
+                'contentType': 'application/pdf',
+                'sizeBytes': pdf.length,
+              },
+            },
+          ]),
+        ),
+        200,
+      );
+    });
+    expect((await api.getOtherStudies()).single.name, 'Ecografía.pdf');
+    expect(await api.getOtherStudyDocument(5), pdf);
+  });
+
+  test(
+    'uploads other study with session and key and reads UTF-8 response',
+    () async {
+      final api = client((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/other-studies');
+        expect(request.headers['Authorization'], 'Bearer test-token');
+        expect(request.headers['Idempotency-Key'], 'same-key');
+        expect(
+          latin1.decode(request.bodyBytes),
+          contains('name="document"; filename="eco.pdf"'),
+        );
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'id': 5,
+              'name': 'Ecografía.pdf',
+              'createdAt': '2026-10-23T12:00:00Z',
+              'document': {
+                'id': 9,
+                'fileName': 'Ecografía.pdf',
+                'contentType': 'application/pdf',
+                'sizeBytes': pdf.length,
+              },
+            }),
+          ),
+          201,
+        );
+      });
+      final study = await api.uploadOtherStudy(
+        bytes: pdf,
+        fileName: 'eco.pdf',
+        idempotencyKey: 'same-key',
+      );
+      expect(study.id, 5);
+      expect(study.name, 'Ecografía.pdf');
+      expect(study.document.sizeBytes, pdf.length);
+      expect(study.createdAt, DateTime.utc(2026, 10, 23, 12));
+    },
+  );
+
+  for (final statusCode in [400, 409, 413, 415, 422, 503]) {
+    test('other study upload maps HTTP $statusCode errors', () async {
+      final api = client(
+        (_) async => http.Response(
+          jsonEncode({'code': 'ERROR', 'message': 'Error'}),
+          statusCode,
+        ),
+      );
+      await expectLater(
+        api.uploadOtherStudy(
+          bytes: pdf,
+          fileName: 'eco.pdf',
+          idempotencyKey: 'key',
+        ),
+        throwsA(
+          isA<AnalysisUploadException>().having(
+            (e) => e.retryable,
+            'retryable',
+            statusCode == 503,
+          ),
+        ),
+      );
+    });
+  }
+
+  test('other study upload expires session on HTTP 401', () async {
+    final api = client((_) async => http.Response('', 401));
+    await expectLater(
+      api.uploadOtherStudy(
+        bytes: pdf,
+        fileName: 'eco.pdf',
+        idempotencyKey: 'key',
+      ),
+      throwsA(isA<SessionExpiredException>()),
+    );
+  });
+
+  test('other study connection failures allow retry', () async {
+    final api = client((_) async => throw http.ClientException('offline'));
+    await expectLater(
+      api.uploadOtherStudy(
+        bytes: pdf,
+        fileName: 'eco.pdf',
+        idempotencyKey: 'key',
+      ),
+      throwsA(
+        isA<AnalysisUploadException>().having(
+          (e) => e.retryable,
+          'retryable',
+          true,
+        ),
+      ),
+    );
+  });
+}

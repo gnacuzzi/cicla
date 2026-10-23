@@ -95,7 +95,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Estudios médicos'), findsOneWidget);
-    expect(find.text('Todavía no tenés estudios confirmados.'), findsOneWidget);
+    expect(find.text('Todavía no tenés estudios guardados.'), findsOneWidget);
   });
 
   testWidgets('loads all five assigned days across a year boundary', (
@@ -621,6 +621,9 @@ class _CalendarApi extends CiclaApiClient {
 
   @override
   Future<List<BloodAnalysis>> getBloodAnalyses() async => [];
+
+  @override
+  Future<List<OtherStudy>> getOtherStudies() async => [];
 
   @override
   Future<List<BloodAnalysis>> getPendingBloodAnalyses() async => [];

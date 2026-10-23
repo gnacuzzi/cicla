@@ -778,3 +778,32 @@ its credential and authenticated routes after success; a connection error allows
 Testcontainers login tests cover migration over V6 data, normalized login,
 unaltered password whitespace, generic credential failures, pending accounts,
 hash upgrades, absolute expiry, CORS and clinical isolation between two accounts.
+
+
+## Other study PDF uploads (HU15.1 / SCRUM-63)
+
+`POST /api/other-studies` requires the patient's Bearer session, an
+`Idempotency-Key` UUID header and a multipart `document` containing the PDF.
+The patient is always taken from the session. Client file paths are stripped,
+and the remaining original filename becomes the initial study name.
+
+The service accepts readable PDFs with at least one page and a maximum size of
+10 MB. Passwords required to open the document are not supported. Validation
+reuses the blood analysis PDF validator; no results are extracted or interpreted.
+
+The response is `201 Created`, with `Location: /api/other-studies/{id}` and
+`{id, name, document: {id, fileName, contentType, sizeBytes}, createdAt}`.
+`createdAt` is the upload timestamp, not the date of the study. Repeating a key
+with identical PDF bytes returns the original study and the same status; using
+that key with different bytes returns `409 IDEMPOTENCY_KEY_REUSED`.
+
+Errors follow the existing `{code, message, fieldErrors}` contract:
+`400 INVALID_REQUEST`, `401 SESSION_EXPIRED`, `413 DOCUMENT_TOO_LARGE`,
+`415 UNSUPPORTED_DOCUMENT_TYPE`, and `422 INVALID_PDF` or
+`PASSWORD_PROTECTED_PDF`.
+
+`GET /api/other-studies` returns only the session patient's studies, ordered by
+upload timestamp descending, then id descending. No PDF bytes are included.
+`GET /api/other-studies/{id}/document` returns the original `application/pdf`
+with its filename, or `404 STUDY_NOT_FOUND` for missing or foreign studies.
+Date and category (HU15.2), editing and deletion remain for subsequent work.

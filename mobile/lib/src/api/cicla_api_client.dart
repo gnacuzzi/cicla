@@ -620,9 +620,69 @@ class CiclaApiClient {
     required String fileName,
     required String idempotencyKey,
   }) async {
+    final json = await _uploadStudyDocument(
+      uri: config.analysesUri,
+      bytes: bytes,
+      fileName: fileName,
+      idempotencyKey: idempotencyKey,
+    );
+    return BloodAnalysis.fromJson(json);
+  }
+
+  Future<List<OtherStudy>> getOtherStudies() async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(config.otherStudiesUri, headers: headers),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Other studies load failed with status ${response.statusCode}',
+      );
+    }
+    return (jsonDecode(utf8.decode(response.bodyBytes)) as List<dynamic>)
+        .map((item) => OtherStudy.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<Uint8List> getOtherStudyDocument(int studyId) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(
+        config.otherStudiesUri.replace(
+          path: '${config.otherStudiesUri.path}/$studyId/document',
+        ),
+        headers: headers,
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Other study document failed with status ${response.statusCode}',
+      );
+    }
+    return response.bodyBytes;
+  }
+
+  Future<OtherStudy> uploadOtherStudy({
+    required Uint8List bytes,
+    required String fileName,
+    required String idempotencyKey,
+  }) async {
+    final json = await _uploadStudyDocument(
+      uri: config.otherStudiesUri,
+      bytes: bytes,
+      fileName: fileName,
+      idempotencyKey: idempotencyKey,
+    );
+    return OtherStudy.fromJson(json);
+  }
+
+  Future<Map<String, dynamic>> _uploadStudyDocument({
+    required Uri uri,
+    required Uint8List bytes,
+    required String fileName,
+    required String idempotencyKey,
+  }) async {
     _requireSecureTransport();
     final token = _accessToken;
-    final request = http.MultipartRequest('POST', config.analysesUri)
+    final request = http.MultipartRequest('POST', uri)
       ..headers.addAll({
         if (token != null) 'Authorization': 'Bearer $token',
         'Idempotency-Key': idempotencyKey,
@@ -648,9 +708,8 @@ class CiclaApiClient {
     }
     _requireSameSession(token, response);
     if (response.statusCode == 201) {
-      return BloodAnalysis.fromJson(
-        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>,
-      );
+      return jsonDecode(utf8.decode(response.bodyBytes))
+          as Map<String, dynamic>;
     }
     if ([400, 409, 413, 415, 422].contains(response.statusCode)) {
       final error = _errorBody(response);
@@ -935,6 +994,30 @@ class SymptomRegistration {
         date: json['date'] as String,
         symptom: json['symptom'] as String,
       );
+}
+
+/// PDF guardado sin extracción de resultados. createdAt es la fecha de carga.
+class OtherStudy {
+  const OtherStudy({
+    required this.id,
+    required this.name,
+    required this.document,
+    required this.createdAt,
+  });
+
+  final int id;
+  final String name;
+  final BloodAnalysisDocument document;
+  final DateTime createdAt;
+
+  factory OtherStudy.fromJson(Map<String, dynamic> json) => OtherStudy(
+    id: json['id'] as int,
+    name: json['name'] as String,
+    document: BloodAnalysisDocument.fromJson(
+      json['document'] as Map<String, dynamic>,
+    ),
+    createdAt: DateTime.parse(json['createdAt'] as String),
+  );
 }
 
 class BloodAnalysis {

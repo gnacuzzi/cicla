@@ -18,10 +18,12 @@ class BloodAnalysisDocumentScreen extends StatefulWidget {
     required this.analysisId,
     required this.fileName,
     this.viewerBuilder,
+    this.isOtherStudy = false,
   });
 
   final CiclaApiClient apiClient;
   final int analysisId;
+  final bool isOtherStudy;
   final String fileName;
   final AnalysisDocumentViewerBuilder? viewerBuilder;
 
@@ -48,9 +50,9 @@ class _BloodAnalysisDocumentScreenState
       _failed = false;
     });
     try {
-      final bytes = await widget.apiClient.getBloodAnalysisDocument(
-        widget.analysisId,
-      );
+      final bytes = widget.isOtherStudy
+          ? await widget.apiClient.getOtherStudyDocument(widget.analysisId)
+          : await widget.apiClient.getBloodAnalysisDocument(widget.analysisId);
       if (mounted) setState(() => _bytes = bytes);
     } catch (_) {
       if (mounted) setState(() => _failed = true);

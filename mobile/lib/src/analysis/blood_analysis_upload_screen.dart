@@ -9,18 +9,20 @@ import 'file_size_label.dart';
 import 'idempotency_key.dart';
 import 'selected_pdf.dart';
 
-/// Permite elegir el PDF de un análisis desde el dispositivo y subirlo a Cicla.
+/// Carga PDFs de análisis de sangre u otros estudios desde el dispositivo.
 ///
-/// Devuelve `true` al cerrar si se cargó un análisis.
+/// Devuelve `true` al cerrar desde la confirmación de una carga.
 class BloodAnalysisUploadScreen extends StatefulWidget {
   const BloodAnalysisUploadScreen({
     super.key,
     required this.apiClient,
+    this.isOtherStudy = false,
     this.pickPdf = pickPdfFromDevice,
     this.newKey = newIdempotencyKey,
   });
 
   final CiclaApiClient apiClient;
+  final bool isOtherStudy;
   final PdfPicker pickPdf;
   final String Function() newKey;
 
@@ -30,6 +32,7 @@ class BloodAnalysisUploadScreen extends StatefulWidget {
 }
 
 class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
+  bool get _isOtherStudy => widget.isOtherStudy;
   SelectedPdf? _file;
   Uint8List? _bytes;
 
@@ -40,6 +43,7 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
   String? _error;
   bool _canRetry = false;
   BloodAnalysis? _uploaded;
+  OtherStudy? _otherUploaded;
 
   Future<void> _choose() async {
     setState(() => _picking = true);
@@ -90,12 +94,21 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
         _showFileError('El PDF no puede superar los 10 MB.');
         return;
       }
-      final analysis = await widget.apiClient.uploadBloodAnalysis(
-        bytes: bytes,
-        fileName: file.name,
-        idempotencyKey: key,
-      );
-      if (mounted) setState(() => _uploaded = analysis);
+      if (_isOtherStudy) {
+        final study = await widget.apiClient.uploadOtherStudy(
+          bytes: bytes,
+          fileName: file.name,
+          idempotencyKey: key,
+        );
+        if (mounted) setState(() => _otherUploaded = study);
+      } else {
+        final analysis = await widget.apiClient.uploadBloodAnalysis(
+          bytes: bytes,
+          fileName: file.name,
+          idempotencyKey: key,
+        );
+        if (mounted) setState(() => _uploaded = analysis);
+      }
     } on SessionExpiredException {
       // La app vuelve al inicio de sesión; no hay nada que mostrar acá.
     } on AnalysisUploadException catch (error) {
@@ -154,7 +167,7 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
     child: Scaffold(
       appBar: AppBar(
         title: Text(
-          'Cargar estudio',
+          _isOtherStudy ? 'Cargar otro estudio' : 'Cargar estudio',
           style: editorialStyle.copyWith(fontSize: 24),
         ),
       ),
@@ -165,7 +178,9 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
             child: ListView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
-              children: _uploaded == null ? _selection() : _success(),
+              children: _uploaded == null && _otherUploaded == null
+                  ? _selection()
+                  : _success(),
             ),
           ),
         ),
@@ -177,9 +192,11 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
     final file = _file;
     final busy = _picking || _uploading;
     return [
-      const Text(
-        'Elegí el PDF que te entregó el laboratorio. Lo guardamos tal como está '
-        'y después vas a poder revisar los resultados antes de confirmarlos.',
+      Text(
+        _isOtherStudy
+            ? 'Elegí el PDF de tu estudio. Lo guardamos tal como está, sin extraer ni interpretar su contenido.'
+            : 'Elegí el PDF que te entregó el laboratorio. Lo guardamos tal como está '
+                  'y después vas a poder revisar los resultados antes de confirmarlos.',
         style: TextStyle(height: 1.6, color: CiclaColors.muted),
       ),
       const SizedBox(height: 24),
@@ -246,22 +263,25 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
             style: editorialStyle.copyWith(fontSize: 23),
           ),
           const SizedBox(height: 8),
-          Text(_uploaded!.document.fileName),
+          Text(_otherUploaded?.name ?? _uploaded!.document.fileName),
           const SizedBox(height: 8),
-          const Text(
-            'Todavía falta revisarlo. Va a aparecer en tu historial cuando '
-            'confirmes los resultados.',
+          Text(
+            _isOtherStudy
+                ? 'El PDF quedó guardado en tu cuenta.'
+                : 'Todavía falta revisarlo. Va a aparecer en tu historial cuando '
+                      'confirmes los resultados.',
             style: TextStyle(height: 1.6, color: CiclaColors.muted),
           ),
         ],
       ),
     ),
     const SizedBox(height: 20),
-    FilledButton(
-      key: const Key('review-uploaded-analysis'),
-      onPressed: _review,
-      child: const Text('Revisar resultados'),
-    ),
+    if (!_isOtherStudy)
+      FilledButton(
+        key: const Key('review-uploaded-analysis'),
+        onPressed: _review,
+        child: const Text('Revisar resultados'),
+      ),
     const SizedBox(height: 12),
     OutlinedButton(
       onPressed: () => Navigator.of(context).pop(true),

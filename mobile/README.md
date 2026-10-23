@@ -435,3 +435,19 @@ with that day's date selected and refreshing the summary on return. Each symptom
 also has a pencil to open the shared editor directly, preserving the date and
 the horizontal position after saving.
 Changing the period dates resets the summary to its new first day.
+
+
+## Carga de otros estudios (HU15.1 / SCRUM-63)
+
+Desde **Estudios médicos → +** se elige **Análisis de sangre** u
+**Otro estudio** en un menú. Cada opción abre la carga correspondiente.
+La segunda opción permite elegir un PDF, ver su nombre y tamaño, y guardarlo sin
+pasar por extracción o revisión de resultados. Reutiliza el límite de 10 MB, la
+sesión autenticada y el manejo de errores de la carga de sangre.
+
+La carga usa `POST /api/other-studies`. Cada archivo seleccionado recibe una
+clave de idempotencia que se conserva al reintentar; elegir otro archivo genera
+una nueva clave. La confirmación indica que el PDF quedó guardado en la cuenta.
+Los PDFs guardados aparecen en **Otros estudios**, dentro de **Estudios médicos**,
+y se pueden tocar para consultar el documento original. No requieren confirmar
+resultados. Fecha y categoría corresponden a HU15.2.

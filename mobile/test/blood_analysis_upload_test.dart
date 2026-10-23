@@ -21,8 +21,9 @@ SelectedPdf _pdf(String name, {int? sizeBytes}) => SelectedPdf(
 Future<void> _showUpload(
   WidgetTester tester,
   _UploadApi api,
-  List<SelectedPdf?> picks,
-) async {
+  List<SelectedPdf?> picks, {
+  bool isOtherStudy = false,
+}) async {
   var keys = 0;
   await tester.binding.setSurfaceSize(const Size(390, 844));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -31,6 +32,7 @@ Future<void> _showUpload(
       theme: buildCiclaTheme(),
       home: BloodAnalysisUploadScreen(
         apiClient: api,
+        isOtherStudy: isOtherStudy,
         pickPdf: () async => picks.removeAt(0),
         newKey: () => 'key-${++keys}',
       ),
@@ -53,6 +55,60 @@ Future<void> _submit(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('other study saves PDF without review of results', (
+    tester,
+  ) async {
+    final api = _UploadApi();
+    await _showUpload(tester, api, [_pdf('ecografia.pdf')], isOtherStudy: true);
+    await _choose(tester);
+    expect(find.text('ecografia.pdf'), findsOneWidget);
+    await _submit(tester);
+    expect(api.otherUploads, hasLength(1));
+    expect(api.uploads, isEmpty);
+    expect(find.text('Guardamos tu estudio'), findsOneWidget);
+    expect(find.text('El PDF quedó guardado en tu cuenta.'), findsOneWidget);
+    expect(find.byKey(const Key('review-uploaded-analysis')), findsNothing);
+    expect(find.textContaining('Todavía falta revisarlo'), findsNothing);
+  });
+
+  testWidgets('other study retry preserves key and replacing PDF renews it', (
+    tester,
+  ) async {
+    final api = _UploadApi()
+      ..failures = [
+        const AnalysisUploadException.connection(),
+        const AnalysisUploadException.connection(),
+      ];
+    await _showUpload(tester, api, [
+      _pdf('primero.pdf'),
+      _pdf('segundo.pdf'),
+    ], isOtherStudy: true);
+    await _choose(tester);
+    await _submit(tester);
+    expect(find.text('Reintentar'), findsOneWidget);
+    await _submit(tester);
+    await _choose(tester, another: true);
+    await _submit(tester);
+    expect(api.otherUploads.map((upload) => upload.key), [
+      'key-1',
+      'key-1',
+      'key-2',
+    ]);
+    expect(api.uploads, isEmpty);
+  });
+
+  testWidgets('other study rejects oversized files before upload', (
+    tester,
+  ) async {
+    final api = _UploadApi();
+    await _showUpload(tester, api, [
+      _pdf('grande.pdf', sizeBytes: maxAnalysisDocumentBytes + 1),
+    ], isOtherStudy: true);
+    await _choose(tester);
+    expect(find.text('El PDF no puede superar los 10 MB.'), findsOneWidget);
+    expect(api.otherUploads, isEmpty);
+  });
+
   testWidgets('uploads the chosen PDF and explains it still needs review', (
     tester,
   ) async {
@@ -212,6 +268,9 @@ void main() {
 
     await tester.tap(find.byTooltip('Cargar estudio'));
     await tester.pumpAndSettle();
+    expect(find.text('Análisis de sangre'), findsOneWidget);
+    await tester.tap(find.text('Análisis de sangre'));
+    await tester.pumpAndSettle();
 
     expect(find.text('Cargar estudio'), findsWidgets);
     expect(find.byKey(const Key('upload-choose')), findsOneWidget);
@@ -231,6 +290,10 @@ class _UploadApi extends CiclaApiClient {
     : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
 
   final List<_Upload> uploads = [];
+  final List<_Upload> otherUploads = [];
+
+  @override
+  Future<List<OtherStudy>> getOtherStudies() async => [];
   List<AnalysisUploadException> failures = [];
   BloodAnalysis? latest;
   final List<int> requestedAnalysisIds = [];
@@ -242,6 +305,27 @@ class _UploadApi extends CiclaApiClient {
   Future<BloodAnalysis> getBloodAnalysis(int analysisId) async {
     requestedAnalysisIds.add(analysisId);
     return latest ?? pendingAnalysis(resultId: 501, value: '92');
+  }
+
+  @override
+  Future<OtherStudy> uploadOtherStudy({
+    required Uint8List bytes,
+    required String fileName,
+    required String idempotencyKey,
+  }) async {
+    otherUploads.add(_Upload(bytes, fileName, idempotencyKey));
+    if (failures.isNotEmpty) throw failures.removeAt(0);
+    return OtherStudy(
+      id: 50,
+      name: fileName,
+      document: BloodAnalysisDocument(
+        id: 90,
+        fileName: fileName,
+        contentType: 'application/pdf',
+        sizeBytes: bytes.length,
+      ),
+      createdAt: DateTime.utc(2026, 10, 23),
+    );
   }
 
   @override
