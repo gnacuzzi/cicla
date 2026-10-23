@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
+import '../contraception/contraceptive_profile_card.dart';
 import '../theme/cicla_theme.dart';
 import 'edit_profile_screen.dart';
 
@@ -10,11 +11,15 @@ class ProfileScreen extends StatefulWidget {
     required this.patient,
     required this.onSignOut,
     this.onSave,
+    this.onOpenContraception,
+    this.loadCurrentContraceptive,
   });
 
   final PatientAccount patient;
   final Future<void> Function() onSignOut;
   final SaveProfile? onSave;
+  final Future<void> Function()? onOpenContraception;
+  final Future<ContraceptiveSelection?> Function()? loadCurrentContraceptive;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -97,6 +102,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
             const SizedBox(height: 32),
+            if (widget.onOpenContraception != null) ...[
+              ContraceptiveProfileCard(
+                loadCurrent: widget.loadCurrentContraceptive,
+                onOpen: widget.onOpenContraception!,
+                enabled: !_saving,
+              ),
+              const SizedBox(height: 32),
+            ],
             Text(
               'Tu información',
               style: editorialStyle.copyWith(fontSize: 25),

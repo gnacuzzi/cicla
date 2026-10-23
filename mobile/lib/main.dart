@@ -8,6 +8,7 @@ import 'src/auth/login_screen.dart';
 import 'src/auth/profile_screen.dart';
 import 'src/auth/session_store.dart';
 import 'src/config/app_config.dart';
+import 'src/contraception/contraception_screen.dart';
 import 'src/calendar/cycle_calendar_screen.dart';
 import 'src/theme/cicla_theme.dart';
 
@@ -172,6 +173,14 @@ class _CiclaAppState extends State<CiclaApp> with WidgetsBindingObserver {
           patient: patient,
           onSignOut: _signedOut,
           onSave: _saveProfile,
+          loadCurrentContraceptive: _api.getCurrentContraceptive,
+          onOpenContraception: () async {
+            await _navigator.currentState?.push<void>(
+              MaterialPageRoute(
+                builder: (_) => ContraceptionScreen(apiClient: _api),
+              ),
+            );
+          },
         ),
       ),
     );

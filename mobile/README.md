@@ -40,6 +40,35 @@ Use the backend URL that matches the target where the app is running:
 - Android emulator: `http://10.0.2.2:8080`
 - Physical phone: use the computer IP in the same Wi-Fi network, for example `http://192.168.x.x:8080`
 
+## Contraceptive method (HU06.1 / SCRUM-32)
+
+Open **Perfil → Anticonceptivos** to select a method and review previous
+selections. Its card appears above personal information and shows the current
+method and name/variant, refreshing after returning from the method screen.
+The current method can be changed with the pencil button. The
+selector loads the active catalog from the backend; it does not assume a default
+or treat missing information as “Sin método anticonceptivo”.
+
+An optional name/variant distinguishes products within the same method. “Otro”
+requires a name; “Sin método anticonceptivo” hides it and sends no name. Changing
+only the name is supported and retains the previous selection in history.
+Dates shown as registered/replaced refer to when the information was recorded,
+not clinical dates of contraceptive use.
+
+Cancel leaves saved information unchanged. Saving blocks duplicate submissions,
+updates the current method and reloads history. Connection/validation errors
+preserve the draft and allow retry; unavailable options can be reloaded. Requests
+use the shared authenticated API client, including its session-expiry handling.
+
+The separate `contraception_screen.dart` and `contraceptive_editor.dart` widgets
+use the app's typography, palette and rounded cards. Client models and API calls
+follow the existing `CiclaApiClient` structure.
+
+```bash
+flutter analyze
+flutter test
+```
+
 ## Run on an iPhone simulator
 
 On macOS with Xcode and an iOS simulator runtime installed, run:

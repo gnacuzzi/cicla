@@ -61,6 +61,44 @@ void main() {
     },
   );
 
+  testWidgets('profile opens contraceptive selection through its entry', (
+    tester,
+  ) async {
+    var opened = false;
+    const patient = PatientAccount(
+      id: 27,
+      firstName: 'Ana',
+      lastName: 'Pérez',
+      email: 'ana@example.com',
+      birthDate: null,
+      status: 'VERIFIED',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: ProfileScreen(
+          patient: patient,
+          onSignOut: () async {},
+          onOpenContraception: () async {
+            opened = true;
+          },
+        ),
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('open-contraception')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const Key('open-contraception'))).dy,
+      lessThan(tester.getTopLeft(find.text('Tu información')).dy),
+    );
+    await tester.tap(find.byKey(const Key('open-contraception')));
+    await tester.pumpAndSettle();
+    expect(opened, isTrue);
+  });
+
   for (final age in <int?>[0, 1, null]) {
     testWidgets('profile handles age $age and missing birth date', (
       tester,

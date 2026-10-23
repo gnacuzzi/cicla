@@ -76,6 +76,92 @@ class CiclaApiClient {
     }
   }
 
+  Future<List<ContraceptiveMethod>> getContraceptiveMethods() async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(
+        config.registerUri.replace(path: '/api/contraception/methods'),
+        headers: headers,
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw const CiclaApiException(
+        'No pudimos cargar los métodos. Intentá de nuevo.',
+      );
+    }
+    return (jsonDecode(response.body) as List)
+        .map(
+          (item) => ContraceptiveMethod.fromJson(item as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
+  Future<ContraceptiveSelection?> getCurrentContraceptive() async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(
+        config.registerUri.replace(path: '/api/contraception/current'),
+        headers: headers,
+      ),
+    );
+    if (response.statusCode == 204) return null;
+    if (response.statusCode != 200) {
+      throw const CiclaApiException(
+        'No pudimos cargar tu método actual. Intentá de nuevo.',
+      );
+    }
+    return ContraceptiveSelection.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<List<ContraceptiveSelection>> getContraceptiveHistory() async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(
+        config.registerUri.replace(path: '/api/contraception/history'),
+        headers: headers,
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw const CiclaApiException(
+        'No pudimos cargar tu historial. Intentá de nuevo.',
+      );
+    }
+    return (jsonDecode(response.body) as List)
+        .map(
+          (item) =>
+              ContraceptiveSelection.fromJson(item as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
+  Future<ContraceptiveSelection> selectContraceptive(
+    String methodCode,
+    String? methodName,
+  ) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.put(
+        config.registerUri.replace(path: '/api/contraception/current'),
+        headers: headers,
+        body: jsonEncode({'methodCode': methodCode, 'methodName': methodName}),
+      ),
+    );
+    if (response.statusCode == 400 || response.statusCode == 404) {
+      final error = jsonDecode(response.body) as Map<String, dynamic>;
+      throw ContraceptiveApiException(
+        error['message'] as String,
+        code: error['code'] as String,
+        fieldErrors: Map<String, String>.from(error['fieldErrors'] as Map),
+      );
+    }
+    if (response.statusCode != 200) {
+      throw const CiclaApiException(
+        'No pudimos guardar tu método. Intentá de nuevo.',
+      );
+    }
+    return ContraceptiveSelection.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
   Future<PatientAccount> updateProfile({
     required String firstName,
     required String lastName,
@@ -1300,4 +1386,64 @@ class LoginApiException extends RegistrationApiException {
 class SessionExpiredException extends CiclaApiException {
   const SessionExpiredException()
     : super('Tu sesión venció. Volvé a iniciar sesión.');
+}
+
+class ContraceptiveMethod {
+  const ContraceptiveMethod({required this.code, required this.displayName});
+  final String code;
+  final String displayName;
+
+  factory ContraceptiveMethod.fromJson(Map<String, dynamic> json) =>
+      ContraceptiveMethod(
+        code: json['code'] as String,
+        displayName: json['displayName'] as String,
+      );
+}
+
+class ContraceptiveSelection {
+  const ContraceptiveSelection({
+    required this.id,
+    required this.patientId,
+    required this.methodCode,
+    required this.methodDisplayName,
+    required this.methodName,
+    required this.methodActive,
+    required this.selectedAt,
+    required this.endedAt,
+    required this.current,
+  });
+  final int id;
+  final int patientId;
+  final String methodCode;
+  final String methodDisplayName;
+  final String? methodName;
+  final bool methodActive;
+  final DateTime selectedAt;
+  final DateTime? endedAt;
+  final bool current;
+
+  factory ContraceptiveSelection.fromJson(Map<String, dynamic> json) =>
+      ContraceptiveSelection(
+        id: json['id'] as int,
+        patientId: json['patientId'] as int,
+        methodCode: json['methodCode'] as String,
+        methodDisplayName: json['methodDisplayName'] as String,
+        methodName: json['methodName'] as String?,
+        methodActive: json['methodActive'] as bool,
+        selectedAt: DateTime.parse(json['selectedAt'] as String),
+        endedAt: json['endedAt'] == null
+            ? null
+            : DateTime.parse(json['endedAt'] as String),
+        current: json['current'] as bool,
+      );
+}
+
+class ContraceptiveApiException extends CiclaApiException {
+  const ContraceptiveApiException(
+    super.message, {
+    required this.code,
+    required this.fieldErrors,
+  });
+  final String code;
+  final Map<String, String> fieldErrors;
 }
