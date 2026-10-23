@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:cicla_mobile/src/analysis/blood_analysis_history_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_upload_screen.dart';
 import 'package:cicla_mobile/src/analysis/selected_pdf.dart';
+import 'package:cicla_mobile/src/calendar/cicla_date_picker.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
@@ -40,21 +41,67 @@ Future<void> _showUpload(
   );
 }
 
-Future<void> _choose(WidgetTester tester, {bool another = false}) async {
-  await tester.tap(
-    another
-        ? find.text('Elegir otro archivo')
-        : find.byKey(const Key('upload-choose')),
+Future<void> _fillMetadata(WidgetTester tester) async {
+  if (find.text('Elegir fecha').evaluate().isNotEmpty) {
+    await tester.ensureVisible(find.byKey(const Key('other-study-date')));
+    await tester.tap(find.byKey(const Key('other-study-date')));
+    await tester.pumpAndSettle();
+    expect(find.byType(CiclaDatePicker), findsOneWidget);
+    expect(find.text('ACEPTAR'), findsNothing);
+    final picker = tester.widget<CiclaDatePicker>(find.byType(CiclaDatePicker));
+    expect(picker.lastDate, DateUtils.dateOnly(DateTime.now()));
+    await tester.tap(find.text('Aceptar'));
+    await tester.pumpAndSettle();
+  }
+  final category = tester.widget<DropdownButtonFormField<OtherStudyCategory>>(
+    find.byKey(const Key('other-study-category')),
   );
+  if (category.initialValue == null) {
+    await tester.ensureVisible(find.byKey(const Key('other-study-category')));
+    await tester.tap(find.byKey(const Key('other-study-category')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ecografía').last);
+    await tester.pumpAndSettle();
+  }
+}
+
+Future<void> _choose(
+  WidgetTester tester, {
+  bool another = false,
+  bool fillMetadata = true,
+}) async {
+  final target = another
+      ? find.text('Elegir otro archivo')
+      : find.byKey(const Key('upload-choose'));
+  await tester.ensureVisible(target);
+  await tester.tap(target);
   await tester.pumpAndSettle();
+  if (fillMetadata &&
+      find.byKey(const Key('other-study-category')).evaluate().isNotEmpty) {
+    await _fillMetadata(tester);
+  }
 }
 
 Future<void> _submit(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(const Key('upload-submit')));
   await tester.tap(find.byKey(const Key('upload-submit')));
   await tester.pumpAndSettle();
 }
 
 void main() {
+  testWidgets('other study cannot upload without date and category', (
+    tester,
+  ) async {
+    final api = _UploadApi();
+    await _showUpload(tester, api, [_pdf('ecografia.pdf')], isOtherStudy: true);
+    expect(find.byKey(const Key('other-study-category')), findsNothing);
+    await _choose(tester, fillMetadata: false);
+    await _submit(tester);
+    expect(find.text('Elegí la fecha del estudio.'), findsOneWidget);
+    expect(find.text('Seleccioná una categoría.'), findsOneWidget);
+    expect(api.otherUploads, isEmpty);
+  });
+
   testWidgets('other study saves PDF without review of results', (
     tester,
   ) async {
@@ -64,6 +111,11 @@ void main() {
     expect(find.text('ecografia.pdf'), findsOneWidget);
     await _submit(tester);
     expect(api.otherUploads, hasLength(1));
+    expect(api.otherUploads.single.category, OtherStudyCategory.ultrasound);
+    expect(
+      api.otherUploads.single.studyDate,
+      DateUtils.dateOnly(DateTime.now()),
+    );
     expect(api.uploads, isEmpty);
     expect(find.text('Guardamos tu estudio'), findsOneWidget);
     expect(find.text('El PDF quedó guardado en tu cuenta.'), findsOneWidget);
@@ -71,31 +123,126 @@ void main() {
     expect(find.textContaining('Todavía falta revisarlo'), findsNothing);
   });
 
-  testWidgets('other study retry preserves key and replacing PDF renews it', (
+  testWidgets(
+    'uncertain upload locks its metadata and PDF until retry resolves',
+    (tester) async {
+      final api = _UploadApi()
+        ..failures = [const AnalysisUploadException.connection()];
+      await _showUpload(tester, api, [
+        _pdf('ecografia.pdf'),
+      ], isOtherStudy: true);
+      await _choose(tester);
+      await _submit(tester);
+      expect(find.byKey(const Key('upload-unresolved')), findsOneWidget);
+      expect(
+        tester
+            .widget<DropdownButtonFormField<OtherStudyCategory>>(
+              find.byKey(const Key('other-study-category')),
+            )
+            .onChanged,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<OutlinedButton>(find.byKey(const Key('other-study-date')))
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, 'Elegir otro archivo'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await _submit(tester);
+      expect(api.otherUploads.map((upload) => upload.key), ['key-1', 'key-1']);
+      expect(api.otherUploads.last.category, OtherStudyCategory.ultrasound);
+      expect(find.text('Guardamos tu estudio'), findsOneWidget);
+    },
+  );
+
+  testWidgets('lost response after server save recovers exactly one study', (
     tester,
   ) async {
-    final api = _UploadApi()
-      ..failures = [
-        const AnalysisUploadException.connection(),
-        const AnalysisUploadException.connection(),
-      ];
+    final api = _UploadApi()..loseNextOtherResponse = true;
+    await _showUpload(tester, api, [_pdf('ecografia.pdf')], isOtherStudy: true);
+    await _choose(tester);
+    await _submit(tester);
+    expect(api.savedOtherStudies, hasLength(1));
+    expect(find.byKey(const Key('upload-unresolved')), findsOneWidget);
+    await _submit(tester);
+    expect(api.savedOtherStudies, hasLength(1));
+    expect(api.otherUploads.map((upload) => upload.key), ['key-1', 'key-1']);
+    expect(find.text('Guardamos tu estudio'), findsOneWidget);
+  });
+
+  testWidgets(
+    'definitive rejection clears uncertain attempt and allows another PDF',
+    (tester) async {
+      final api = _UploadApi()
+        ..failures = [
+          const AnalysisUploadException(
+            'El PDF está dañado.',
+            code: 'INVALID_PDF',
+            retryable: false,
+          ),
+        ];
+      await _showUpload(tester, api, [
+        _pdf('corrupto.pdf'),
+        _pdf('valido.pdf'),
+      ], isOtherStudy: true);
+      await _choose(tester);
+      await _submit(tester);
+      expect(find.byKey(const Key('upload-unresolved')), findsNothing);
+      expect(find.byKey(const Key('upload-choose')), findsOneWidget);
+      await _choose(tester);
+      await _submit(tester);
+      expect(api.otherUploads.map((upload) => upload.key), ['key-1', 'key-2']);
+      expect(find.text('Guardamos tu estudio'), findsOneWidget);
+    },
+  );
+
+  testWidgets('replacing PDF before submission renews its key', (tester) async {
+    final api = _UploadApi();
     await _showUpload(tester, api, [
       _pdf('primero.pdf'),
       _pdf('segundo.pdf'),
     ], isOtherStudy: true);
     await _choose(tester);
-    await _submit(tester);
-    expect(find.text('Reintentar'), findsOneWidget);
-    await _submit(tester);
     await _choose(tester, another: true);
     await _submit(tester);
-    expect(api.otherUploads.map((upload) => upload.key), [
-      'key-1',
-      'key-1',
-      'key-2',
-    ]);
+    expect(api.otherUploads.single.key, 'key-2');
+    expect(api.otherUploads.single.fileName, 'segundo.pdf');
     expect(api.uploads, isEmpty);
   });
+
+  testWidgets(
+    'PDF appears above metadata and field errors clear individually',
+    (tester) async {
+      final api = _UploadApi();
+      await _showUpload(tester, api, [
+        _pdf('ecografia.pdf'),
+      ], isOtherStudy: true);
+      await _choose(tester, fillMetadata: false);
+      expect(
+        tester.getTopLeft(find.byKey(const Key('upload-file'))).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const Key('other-study-date'))).dy,
+        ),
+      );
+      await _submit(tester);
+      await tester.ensureVisible(find.byKey(const Key('other-study-date')));
+      await tester.tap(find.byKey(const Key('other-study-date')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Aceptar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Elegí la fecha del estudio.'), findsNothing);
+      expect(find.text('Seleccioná una categoría.'), findsOneWidget);
+      expect(api.otherUploads, isEmpty);
+    },
+  );
 
   testWidgets('other study rejects oversized files before upload', (
     tester,
@@ -278,11 +425,19 @@ void main() {
 }
 
 class _Upload {
-  const _Upload(this.bytes, this.fileName, this.key);
+  const _Upload(
+    this.bytes,
+    this.fileName,
+    this.key, {
+    this.studyDate,
+    this.category,
+  });
 
   final Uint8List bytes;
   final String fileName;
   final String key;
+  final DateTime? studyDate;
+  final OtherStudyCategory? category;
 }
 
 class _UploadApi extends CiclaApiClient {
@@ -291,6 +446,8 @@ class _UploadApi extends CiclaApiClient {
 
   final List<_Upload> uploads = [];
   final List<_Upload> otherUploads = [];
+  final Map<String, OtherStudy> savedOtherStudies = {};
+  bool loseNextOtherResponse = false;
 
   @override
   Future<List<OtherStudy>> getOtherStudies() async => [];
@@ -312,20 +469,40 @@ class _UploadApi extends CiclaApiClient {
     required Uint8List bytes,
     required String fileName,
     required String idempotencyKey,
+    required DateTime studyDate,
+    required OtherStudyCategory category,
   }) async {
-    otherUploads.add(_Upload(bytes, fileName, idempotencyKey));
-    if (failures.isNotEmpty) throw failures.removeAt(0);
-    return OtherStudy(
-      id: 50,
-      name: fileName,
-      document: BloodAnalysisDocument(
-        id: 90,
-        fileName: fileName,
-        contentType: 'application/pdf',
-        sizeBytes: bytes.length,
+    otherUploads.add(
+      _Upload(
+        bytes,
+        fileName,
+        idempotencyKey,
+        studyDate: studyDate,
+        category: category,
       ),
-      createdAt: DateTime.utc(2026, 10, 23),
     );
+    if (failures.isNotEmpty) throw failures.removeAt(0);
+    final saved = savedOtherStudies.putIfAbsent(
+      idempotencyKey,
+      () => OtherStudy(
+        id: 50,
+        name: fileName,
+        document: BloodAnalysisDocument(
+          id: 90,
+          fileName: fileName,
+          contentType: 'application/pdf',
+          sizeBytes: bytes.length,
+        ),
+        createdAt: DateTime.utc(2026, 10, 23),
+        studyDate: studyDate,
+        category: category,
+      ),
+    );
+    if (loseNextOtherResponse) {
+      loseNextOtherResponse = false;
+      throw const AnalysisUploadException.connection();
+    }
+    return saved;
   }
 
   @override

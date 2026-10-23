@@ -8,20 +8,25 @@ import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
 import ar.edu.itba.cicla.model.study.NewOtherStudy;
 import ar.edu.itba.cicla.model.study.OtherStudy;
+import ar.edu.itba.cicla.model.study.StudyCategory;
 import ar.edu.itba.cicla.services.study.OtherStudyServiceImpl;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 class OtherStudyServiceTest {
+    private static final LocalDate STUDY_DATE = LocalDate.of(2026, 10, 10);
+    private static final StudyCategory CATEGORY = StudyCategory.ULTRASOUND;
+
     private final OtherStudyDao dao = mock(OtherStudyDao.class);
     private final OtherStudyServiceImpl service = new OtherStudyServiceImpl(dao);
     private final UUID key = UUID.randomUUID();
@@ -31,22 +36,22 @@ class OtherStudyServiceTest {
     void uploadsWithoutExtractingResults() {
         var saved = saved(document.sha256());
         when(dao.create(eq(1L), any())).thenReturn(saved);
-        assertSame(saved, service.upload(1L, key, document));
-        verify(dao).create(1L, new NewOtherStudy(key, document));
+        assertSame(saved, service.upload(1L, key, document, STUDY_DATE, CATEGORY));
+        verify(dao).create(1L, new NewOtherStudy(key, document, STUDY_DATE, CATEGORY));
     }
 
     @Test
     void retryReturnsOriginalWithoutCreatingAnotherDocument() {
         var saved = saved(document.sha256());
         when(dao.findByIdempotencyKey(1L, key)).thenReturn(Optional.of(saved));
-        assertSame(saved, service.upload(1L, key, document));
+        assertSame(saved, service.upload(1L, key, document, STUDY_DATE, CATEGORY));
         verify(dao, never()).create(anyLong(), any());
     }
 
     @Test
     void rejectsKeyReusedWithDifferentContent() {
         when(dao.findByIdempotencyKey(1L, key)).thenReturn(Optional.of(saved("different")));
-        assertThrows(IdempotencyKeyReusedException.class, () -> service.upload(1L, key, document));
+        assertThrows(IdempotencyKeyReusedException.class, () -> service.upload(1L, key, document, STUDY_DATE, CATEGORY));
         verify(dao, never()).create(anyLong(), any());
     }
 
@@ -55,20 +60,20 @@ class OtherStudyServiceTest {
         var saved = saved(document.sha256());
         when(dao.findByIdempotencyKey(1L, key)).thenReturn(Optional.empty(), Optional.of(saved));
         when(dao.create(eq(1L), any())).thenThrow(new DuplicateIdempotencyKeyException());
-        assertSame(saved, service.upload(1L, key, document));
+        assertSame(saved, service.upload(1L, key, document, STUDY_DATE, CATEGORY));
     }
 
     @Test
     void concurrentDifferentFileIsRejected() {
         when(dao.findByIdempotencyKey(1L, key)).thenReturn(Optional.empty(), Optional.of(saved("different")));
         when(dao.create(eq(1L), any())).thenThrow(new DuplicateIdempotencyKeyException());
-        assertThrows(IdempotencyKeyReusedException.class, () -> service.upload(1L, key, document));
+        assertThrows(IdempotencyKeyReusedException.class, () -> service.upload(1L, key, document, STUDY_DATE, CATEGORY));
     }
 
     @ParameterizedTest
     @MethodSource("invalidDocuments")
     void rejectsInvalidDocumentsBeforePersistence(NewAnalysisDocument invalid) {
-        assertThrows(InvalidAnalysisDocumentException.class, () -> service.upload(1L, key, invalid));
+        assertThrows(InvalidAnalysisDocumentException.class, () -> service.upload(1L, key, invalid, STUDY_DATE, CATEGORY));
         verifyNoInteractions(dao);
     }
 
@@ -84,9 +89,9 @@ class OtherStudyServiceTest {
 
     @Test
     void rejectsInvalidNameAndPatient() {
-        assertThrows(IllegalArgumentException.class, () -> service.upload(0L, key, document));
+        assertThrows(IllegalArgumentException.class, () -> service.upload(0L, key, document, STUDY_DATE, CATEGORY));
         assertThrows(IllegalArgumentException.class, () -> service.upload(1L, key,
-                new NewAnalysisDocument("x".repeat(252) + ".pdf", "application/pdf", document.content())));
+                new NewAnalysisDocument("x".repeat(252) + ".pdf", "application/pdf", document.content()), STUDY_DATE, CATEGORY));
         verifyNoInteractions(dao);
     }
 
@@ -101,8 +106,27 @@ class OtherStudyServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.findDocumentByStudyId(1L, 0L));
     }
 
+    @Test
+    void requiresDateAndCategoryAndRejectsFutureDatesBeforeSaving() {
+        assertThrows(IllegalArgumentException.class, () -> service.upload(1L, key, document, null, CATEGORY));
+        assertThrows(IllegalArgumentException.class, () -> service.upload(1L, key, document, STUDY_DATE, null));
+        assertThrows(IllegalArgumentException.class, () -> service.upload(1L, key, document,
+                LocalDate.now().plusDays(1), CATEGORY));
+        verifyNoInteractions(dao);
+    }
+
+    @Test
+    void reusedKeyCannotChangeMetadata() {
+        when(dao.findByIdempotencyKey(1L, key)).thenReturn(Optional.of(saved(document.sha256())));
+        assertThrows(IdempotencyKeyReusedException.class, () -> service.upload(1L, key, document,
+                STUDY_DATE.minusDays(1), CATEGORY));
+        assertThrows(IdempotencyKeyReusedException.class, () -> service.upload(1L, key, document,
+                STUDY_DATE, StudyCategory.MRI));
+        verify(dao, never()).create(anyLong(), any());
+    }
+
     private OtherStudy saved(String hash) {
         return new OtherStudy(5L, 1L, document.fileName(),
-                new AnalysisDocumentMetadata(9L, document.fileName(), "application/pdf", document.sizeBytes(), hash, Instant.now()), Instant.now());
+                new AnalysisDocumentMetadata(9L, document.fileName(), "application/pdf", document.sizeBytes(), hash, Instant.now()), Instant.now(), STUDY_DATE, CATEGORY);
     }
 }

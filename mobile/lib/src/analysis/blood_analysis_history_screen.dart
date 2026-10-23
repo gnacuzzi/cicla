@@ -9,6 +9,7 @@ import 'blood_analysis_document_screen.dart';
 import 'blood_analysis_review_screen.dart';
 import 'blood_analysis_upload_screen.dart';
 import 'file_size_label.dart';
+import 'study_category_style.dart';
 import 'biomarker_evolution_screen.dart';
 
 class BloodAnalysisHistoryScreen extends StatefulWidget {
@@ -188,6 +189,13 @@ class _BloodAnalysisHistoryScreenState
                     onAction: _load,
                   ),
                 ] else ...[
+                  if (_analyses.isNotEmpty || _pending.isNotEmpty) ...[
+                    Text(
+                      'Análisis de sangre',
+                      style: editorialStyle.copyWith(fontSize: 23),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   if (_pending.isNotEmpty) ...[
                     Text(
                       'Pendientes de revisión',
@@ -237,8 +245,8 @@ class _BloodAnalysisHistoryScreenState
                       Card(
                         key: Key('other-study-${study.id}'),
                         child: ListTile(
-                          leading: const Icon(
-                            Icons.picture_as_pdf_outlined,
+                          leading: Icon(
+                            study.category?.icon ?? Icons.note_add_outlined,
                             color: CiclaColors.primary,
                           ),
                           title: Text(
@@ -247,7 +255,7 @@ class _BloodAnalysisHistoryScreenState
                             overflow: TextOverflow.ellipsis,
                           ),
                           subtitle: Text(
-                            'PDF · ${fileSizeLabel(study.document.sizeBytes)}',
+                            '${study.category?.label ?? 'Categoría sin informar'} · ${study.studyDate == null ? 'Fecha sin informar' : shortDateLabel(study.studyDate!)}\nPDF · ${fileSizeLabel(study.document.sizeBytes)}',
                           ),
                           trailing: const Icon(Icons.chevron_right_rounded),
                           onTap: () => Navigator.of(context).push<void>(

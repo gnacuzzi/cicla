@@ -4,7 +4,9 @@ import ar.edu.itba.cicla.interfaces.study.OtherStudyDao;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.study.NewOtherStudy;
+import ar.edu.itba.cicla.model.study.StudyCategory;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +28,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Testcontainers
 class OtherStudyJdbcDaoIntegrationTest {
+    private static final LocalDate STUDY_DATE = LocalDate.of(2026, 10, 10);
+    private static final StudyCategory CATEGORY = StudyCategory.ULTRASOUND;
+
     @Container
     static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:17-alpine");
 
@@ -49,12 +54,14 @@ class OtherStudyJdbcDaoIntegrationTest {
     void savesOriginalPdfAndInitialNameWithMetadata() {
         byte[] bytes = "%PDF-1.7 original".getBytes(StandardCharsets.UTF_8);
         var document = new NewAnalysisDocument("Ecografía original.pdf", "application/pdf", bytes);
-        var request = new NewOtherStudy(UUID.randomUUID(), document);
+        var request = new NewOtherStudy(UUID.randomUUID(), document, STUDY_DATE, CATEGORY);
         var created = dao.create(1L, request);
 
         assertTrue(created.id() > 0);
         assertEquals(1L, created.patientId());
         assertEquals(document.fileName(), created.name());
+        assertEquals(STUDY_DATE, created.studyDate());
+        assertEquals(CATEGORY, created.category());
         assertEquals(document.fileName(), created.document().fileName());
         assertEquals(document.contentType(), created.document().contentType());
         assertEquals(bytes.length, created.document().sizeBytes());
@@ -121,14 +128,14 @@ class OtherStudyJdbcDaoIntegrationTest {
                 VALUES (1, ?, 'Otro estudio', ?)
                 """, created.document().id(), UUID.randomUUID()));
         assertThrows(DataIntegrityViolationException.class, () -> dao.create(1L,
-                new NewOtherStudy(UUID.randomUUID(), new NewAnalysisDocument(" ", "application/pdf", new byte[]{1}))));
+                new NewOtherStudy(UUID.randomUUID(), new NewAnalysisDocument(" ", "application/pdf", new byte[]{1}), STUDY_DATE, CATEGORY)));
         assertEquals(1L, count("analysis_documents"));
     }
 
     @Test
     void rejectsNonPdfContentType() {
         assertThrows(DataIntegrityViolationException.class, () -> dao.create(1L,
-                new NewOtherStudy(UUID.randomUUID(), new NewAnalysisDocument("imagen.png", "image/png", new byte[]{1}))));
+                new NewOtherStudy(UUID.randomUUID(), new NewAnalysisDocument("imagen.png", "image/png", new byte[]{1}), STUDY_DATE, CATEGORY)));
         assertEquals(0L, count("analysis_documents"));
         assertEquals(0L, count("other_studies"));
     }
@@ -137,7 +144,7 @@ class OtherStudyJdbcDaoIntegrationTest {
     @ValueSource(ints = {0, 10485761})
     void rejectsInvalidDocumentSizes(int size) {
         assertThrows(DataIntegrityViolationException.class, () -> dao.create(1L,
-                new NewOtherStudy(UUID.randomUUID(), new NewAnalysisDocument("estudio.pdf", "application/pdf", new byte[size]))));
+                new NewOtherStudy(UUID.randomUUID(), new NewAnalysisDocument("estudio.pdf", "application/pdf", new byte[size]), STUDY_DATE, CATEGORY)));
         assertEquals(0L, count("analysis_documents"));
         assertEquals(0L, count("other_studies"));
     }
@@ -145,7 +152,7 @@ class OtherStudyJdbcDaoIntegrationTest {
     @Test
     void acceptsMaximumDocumentSize() {
         var created = dao.create(1L, new NewOtherStudy(UUID.randomUUID(),
-                new NewAnalysisDocument("estudio.pdf", "application/pdf", new byte[10485760])));
+                new NewAnalysisDocument("estudio.pdf", "application/pdf", new byte[10485760]), STUDY_DATE, CATEGORY));
         assertEquals(10485760L, created.document().sizeBytes());
     }
 
@@ -163,9 +170,43 @@ class OtherStudyJdbcDaoIntegrationTest {
                 dao.findDocumentByStudyId(1L, first.id()).orElseThrow().content());
     }
 
+    @Test
+    void upgradeKeepsLegacyPdfWithoutInventingStudyMetadata() {
+        var dataSource = jdbc.getDataSource();
+        Flyway.configure().dataSource(dataSource).cleanDisabled(false).load().clean();
+        Flyway.configure().dataSource(dataSource).target("20").load().migrate();
+        byte[] original = "%PDF legacy".getBytes(StandardCharsets.UTF_8);
+        long documentId = jdbc.queryForObject("""
+                INSERT INTO analysis_documents (patient_id, original_file_name, content_type, size_bytes, sha256, content)
+                VALUES (1, 'legacy.pdf', 'application/pdf', ?, ?, ?) RETURNING id
+                """, Long.class, original.length, "0".repeat(64), original);
+        long studyId = jdbc.queryForObject("""
+                INSERT INTO other_studies (patient_id, document_id, name, idempotency_key)
+                VALUES (1, ?, 'legacy.pdf', ?) RETURNING id
+                """, Long.class, documentId, UUID.randomUUID());
+        Flyway.configure().dataSource(dataSource).load().migrate();
+        var legacy = dao.findById(1L, studyId).orElseThrow();
+        assertNull(legacy.studyDate());
+        assertNull(legacy.category());
+        assertArrayEquals(original, dao.findDocumentByStudyId(1L, studyId).orElseThrow().content());
+        var dated = dao.create(1L, request(UUID.randomUUID()));
+        assertEquals(dated.id(), dao.findByPatientId(1L).getFirst().id());
+    }
+
+    @Test
+    void ordersByStudyDateAndRejectsUnknownCategory() {
+        var later = dao.create(1L, request(UUID.randomUUID()));
+        var earlier = dao.create(1L, new NewOtherStudy(UUID.randomUUID(), request(UUID.randomUUID()).document(),
+                STUDY_DATE.minusMonths(1), CATEGORY));
+        assertEquals(java.util.List.of(later.id(), earlier.id()),
+                dao.findByPatientId(1L).stream().map(study -> study.id()).toList());
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "UPDATE other_studies SET category = 'UNKNOWN' WHERE id = ?", later.id()));
+    }
+
     private NewOtherStudy request(UUID key) {
         return new NewOtherStudy(key, new NewAnalysisDocument("ecografia.pdf", "application/pdf",
-                "%PDF-1.7 original".getBytes(StandardCharsets.UTF_8)));
+                "%PDF-1.7 original".getBytes(StandardCharsets.UTF_8)), STUDY_DATE, CATEGORY);
     }
 
     private long insertPatient() {

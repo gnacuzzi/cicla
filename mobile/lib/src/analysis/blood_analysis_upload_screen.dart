@@ -3,6 +3,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
+import '../calendar/calendar_dates.dart';
+import '../calendar/cicla_date_picker.dart';
+import 'study_category_style.dart';
 import '../theme/cicla_theme.dart';
 import 'blood_analysis_review_screen.dart';
 import 'file_size_label.dart';
@@ -44,8 +47,43 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
   bool _canRetry = false;
   BloodAnalysis? _uploaded;
   OtherStudy? _otherUploaded;
+  DateTime? _studyDate;
+  OtherStudyCategory? _category;
+  bool _showMetadataErrors = false;
+  _OtherStudyUploadAttempt? _pendingOtherUpload;
+
+  bool get _hasUnresolvedUpload => _pendingOtherUpload != null;
+
+  void _metadataChanged() {
+    _error = null;
+    _canRetry = false;
+    // Antes de enviar se pueden corregir los datos sin cambiar la operación.
+    // Un intento enviado se conserva hasta conocer su resultado.
+  }
+
+  Future<void> _chooseStudyDate() async {
+    if (_hasUnresolvedUpload || _uploading) return;
+    final now = DateUtils.dateOnly(DateTime.now());
+    final selected = await showDialog<DateTime>(
+      context: context,
+      builder: (_) => CiclaDatePicker(
+        initialDate: _studyDate ?? now,
+        firstDate: DateTime(1900),
+        lastDate: now,
+        title: 'FECHA DEL ESTUDIO',
+        showDuration: false,
+        allowYearSelection: true,
+      ),
+    );
+    if (!mounted || selected == null || selected == _studyDate) return;
+    setState(() {
+      _studyDate = selected;
+      _metadataChanged();
+    });
+  }
 
   Future<void> _choose() async {
+    if (_hasUnresolvedUpload || _uploading) return;
     setState(() => _picking = true);
     try {
       final file = await widget.pickPdf();
@@ -75,6 +113,7 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
       _file = null;
       _bytes = null;
       _idempotencyKey = null;
+      _pendingOtherUpload = null;
       _error = message;
       _canRetry = false;
     });
@@ -84,6 +123,13 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
     final file = _file;
     final key = _idempotencyKey;
     if (file == null || key == null || _uploading) return;
+    if (_isOtherStudy && (_studyDate == null || _category == null)) {
+      setState(() {
+        _showMetadataErrors = true;
+        _error = null;
+      });
+      return;
+    }
     setState(() {
       _uploading = true;
       _error = null;
@@ -95,12 +141,26 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
         return;
       }
       if (_isOtherStudy) {
-        final study = await widget.apiClient.uploadOtherStudy(
+        final attempt = _pendingOtherUpload ??= _OtherStudyUploadAttempt(
           bytes: bytes,
           fileName: file.name,
           idempotencyKey: key,
+          studyDate: _studyDate!,
+          category: _category!,
         );
-        if (mounted) setState(() => _otherUploaded = study);
+        final study = await widget.apiClient.uploadOtherStudy(
+          bytes: attempt.bytes,
+          fileName: attempt.fileName,
+          idempotencyKey: attempt.idempotencyKey,
+          studyDate: attempt.studyDate,
+          category: attempt.category,
+        );
+        if (mounted) {
+          setState(() {
+            _otherUploaded = study;
+            _pendingOtherUpload = null;
+          });
+        }
       } else {
         final analysis = await widget.apiClient.uploadBloodAnalysis(
           bytes: bytes,
@@ -191,6 +251,7 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
   List<Widget> _selection() {
     final file = _file;
     final busy = _picking || _uploading;
+    final fieldsLocked = busy || _hasUnresolvedUpload;
     return [
       Text(
         _isOtherStudy
@@ -200,7 +261,91 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
         style: TextStyle(height: 1.6, color: CiclaColors.muted),
       ),
       const SizedBox(height: 24),
-      if (file != null) ...[_FileCard(file: file), const SizedBox(height: 20)],
+      if (file == null)
+        FilledButton.icon(
+          key: const Key('upload-choose'),
+          onPressed: fieldsLocked ? null : _choose,
+          icon: const Icon(Icons.upload_file_rounded),
+          label: const Text('Elegir PDF'),
+        )
+      else ...[
+        _FileCard(file: file),
+        const SizedBox(height: 12),
+        OutlinedButton(
+          onPressed: fieldsLocked ? null : _choose,
+          child: const Text('Elegir otro archivo'),
+        ),
+        const SizedBox(height: 24),
+      ],
+      if (_isOtherStudy && file != null) ...[
+        Text('Fecha del estudio', style: editorialStyle.copyWith(fontSize: 20)),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const Key('other-study-date'),
+          onPressed: fieldsLocked ? null : _chooseStudyDate,
+          icon: const Icon(Icons.calendar_today_outlined),
+          label: Text(
+            _studyDate == null ? 'Elegir fecha' : shortDateLabel(_studyDate!),
+          ),
+        ),
+        if (_showMetadataErrors && _studyDate == null) ...[
+          const SizedBox(height: 6),
+          const Text(
+            'Elegí la fecha del estudio.',
+            key: Key('other-study-date-error'),
+            style: TextStyle(color: CiclaColors.error),
+          ),
+        ],
+        const SizedBox(height: 16),
+        DropdownButtonFormField<OtherStudyCategory>(
+          key: const Key('other-study-category'),
+          initialValue: _category,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: 'Categoría',
+            errorText: _showMetadataErrors && _category == null
+                ? 'Seleccioná una categoría.'
+                : null,
+          ),
+          items: [
+            for (final category in OtherStudyCategory.values)
+              DropdownMenuItem(
+                value: category,
+                child: Row(
+                  children: [
+                    Icon(category.icon, size: 22, color: CiclaColors.primary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        category.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          onChanged: fieldsLocked
+              ? null
+              : (category) {
+                  if (category == _category) return;
+                  setState(() {
+                    _category = category;
+                    _metadataChanged();
+                  });
+                },
+        ),
+        const SizedBox(height: 24),
+      ],
+      if (_hasUnresolvedUpload && !_uploading) ...[
+        const Text(
+          'No pudimos confirmar si el estudio se guardó. Reintentá con estos mismos datos para verificar la carga sin duplicarla.',
+          key: Key('upload-unresolved'),
+          style: TextStyle(height: 1.5, color: CiclaColors.muted),
+        ),
+        const SizedBox(height: 12),
+      ],
       if (_error != null) ...[
         Text(
           _error!,
@@ -226,18 +371,7 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
           onPressed: busy ? null : _upload,
           child: Text(_canRetry ? 'Reintentar' : 'Cargar estudio'),
         ),
-        const SizedBox(height: 12),
-        OutlinedButton(
-          onPressed: busy ? null : _choose,
-          child: const Text('Elegir otro archivo'),
-        ),
-      ] else
-        FilledButton.icon(
-          key: const Key('upload-choose'),
-          onPressed: busy ? null : _choose,
-          icon: const Icon(Icons.upload_file_rounded),
-          label: const Text('Elegir PDF'),
-        ),
+      ],
     ];
   }
 
@@ -264,6 +398,21 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
           ),
           const SizedBox(height: 8),
           Text(_otherUploaded?.name ?? _uploaded!.document.fileName),
+          if (_otherUploaded case final study?) ...[
+            if (study.studyDate != null) Text(shortDateLabel(study.studyDate!)),
+            if (study.category != null)
+              Row(
+                children: [
+                  Icon(
+                    study.category!.icon,
+                    size: 20,
+                    color: CiclaColors.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(study.category!.label)),
+                ],
+              ),
+          ],
           const SizedBox(height: 8),
           Text(
             _isOtherStudy
@@ -288,6 +437,23 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
       child: const Text('Volver a estudios'),
     ),
   ];
+}
+
+/// Datos inmutables de una carga cuyo resultado todavía no se conoce.
+class _OtherStudyUploadAttempt {
+  const _OtherStudyUploadAttempt({
+    required this.bytes,
+    required this.fileName,
+    required this.idempotencyKey,
+    required this.studyDate,
+    required this.category,
+  });
+
+  final Uint8List bytes;
+  final String fileName;
+  final String idempotencyKey;
+  final DateTime studyDate;
+  final OtherStudyCategory category;
 }
 
 class _FileCard extends StatelessWidget {

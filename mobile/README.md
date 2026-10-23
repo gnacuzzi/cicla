@@ -450,4 +450,19 @@ clave de idempotencia que se conserva al reintentar; elegir otro archivo genera
 una nueva clave. La confirmación indica que el PDF quedó guardado en la cuenta.
 Los PDFs guardados aparecen en **Otros estudios**, dentro de **Estudios médicos**,
 y se pueden tocar para consultar el documento original. No requieren confirmar
-resultados. Fecha y categoría corresponden a HU15.2.
+resultados.
+
+### Fecha y categoría (HU15.2 / SCRUM-64)
+
+La carga de **Otro estudio** requiere elegir la fecha en la que se realizó
+(sin fechas futuras) y una categoría: Ecografía, Mamografía, Papanicolaou (PAP),
+Colposcopía, Resonancia magnética, Tomografía, Radiografía u Otro. No se propone
+la fecha de carga como fecha del estudio. El historial muestra ambos datos y se
+ordena por la fecha del estudio. Los PDFs anteriores conservan sus datos originales
+y muestran fecha y categoría sin informar hasta que se implemente su edición.
+El formulario pide primero el PDF y después muestra fecha y categoría, con errores
+junto a cada campo. Si falla la conexión y no se conoce el resultado del envío,
+el PDF y los datos quedan bloqueados hasta resolverlo con **Reintentar**. Se repiten
+los mismos bytes, datos y clave para recuperar la carga original sin duplicarla.
+Un rechazo definitivo del archivo permite elegir otro PDF. La carga de sangre
+mantiene su flujo.

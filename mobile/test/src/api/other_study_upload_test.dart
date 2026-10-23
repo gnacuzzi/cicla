@@ -14,6 +14,24 @@ void main() {
     httpClient: MockClient(handler),
   )..setAccessToken('test-token');
 
+  test('legacy study has no invented date or category', () {
+    final study = OtherStudy.fromJson({
+      'id': 5,
+      'name': 'legacy.pdf',
+      'createdAt': '2026-10-23T12:00:00Z',
+      'document': {
+        'id': 9,
+        'fileName': 'legacy.pdf',
+        'contentType': 'application/pdf',
+        'sizeBytes': 8,
+      },
+      'studyDate': null,
+      'category': null,
+    });
+    expect(study.studyDate, isNull);
+    expect(study.category, isNull);
+  });
+
   test('lists session studies and downloads original bytes', () async {
     final api = client((request) async {
       expect(request.headers['Authorization'], 'Bearer test-token');
@@ -33,6 +51,8 @@ void main() {
               'id': 5,
               'name': 'Ecografía.pdf',
               'createdAt': '2026-10-23T12:00:00Z',
+              'studyDate': '2026-10-10',
+              'category': 'ULTRASOUND',
               'document': {
                 'id': 9,
                 'fileName': 'Ecografía.pdf',
@@ -57,6 +77,9 @@ void main() {
         expect(request.url.path, '/api/other-studies');
         expect(request.headers['Authorization'], 'Bearer test-token');
         expect(request.headers['Idempotency-Key'], 'same-key');
+        final multipartBody = latin1.decode(request.bodyBytes);
+        expect(multipartBody, contains('name="studyDate"\r\n\r\n2026-10-10'));
+        expect(multipartBody, contains('name="category"\r\n\r\nULTRASOUND'));
         expect(
           latin1.decode(request.bodyBytes),
           contains('name="document"; filename="eco.pdf"'),
@@ -67,6 +90,8 @@ void main() {
               'id': 5,
               'name': 'Ecografía.pdf',
               'createdAt': '2026-10-23T12:00:00Z',
+              'studyDate': '2026-10-10',
+              'category': 'ULTRASOUND',
               'document': {
                 'id': 9,
                 'fileName': 'Ecografía.pdf',
@@ -82,8 +107,12 @@ void main() {
         bytes: pdf,
         fileName: 'eco.pdf',
         idempotencyKey: 'same-key',
+        studyDate: DateTime(2026, 10, 10),
+        category: OtherStudyCategory.ultrasound,
       );
       expect(study.id, 5);
+      expect(study.studyDate, DateTime(2026, 10, 10));
+      expect(study.category, OtherStudyCategory.ultrasound);
       expect(study.name, 'Ecografía.pdf');
       expect(study.document.sizeBytes, pdf.length);
       expect(study.createdAt, DateTime.utc(2026, 10, 23, 12));
@@ -103,6 +132,8 @@ void main() {
           bytes: pdf,
           fileName: 'eco.pdf',
           idempotencyKey: 'key',
+          studyDate: DateTime(2026, 10, 10),
+          category: OtherStudyCategory.ultrasound,
         ),
         throwsA(
           isA<AnalysisUploadException>().having(
@@ -122,6 +153,8 @@ void main() {
         bytes: pdf,
         fileName: 'eco.pdf',
         idempotencyKey: 'key',
+        studyDate: DateTime(2026, 10, 10),
+        category: OtherStudyCategory.ultrasound,
       ),
       throwsA(isA<SessionExpiredException>()),
     );
@@ -134,6 +167,8 @@ void main() {
         bytes: pdf,
         fileName: 'eco.pdf',
         idempotencyKey: 'key',
+        studyDate: DateTime(2026, 10, 10),
+        category: OtherStudyCategory.ultrasound,
       ),
       throwsA(
         isA<AnalysisUploadException>().having(

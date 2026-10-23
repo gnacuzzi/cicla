@@ -13,6 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 @Testcontainers
@@ -145,7 +146,7 @@ class ContraceptiveHistoryMigrationIntegrationTest {
         assertEquals(5, jdbc.queryForObject("SELECT duration_days FROM menstrual_periods WHERE id = ?", Integer.class, periodId));
         assertEquals("Cansancio", jdbc.queryForObject("SELECT symptom FROM symptoms WHERE id = ?", String.class, symptomId));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM patient_contraceptive_history", Integer.class));
-        assertEquals("20", Flyway.configure().dataSource(source).load().info().current().getVersion().toString());
+        assertEquals("21", Flyway.configure().dataSource(source).load().info().current().getVersion().toString());
     }
     @Test
     void knownMethodsAcceptAnOptionalNameAndInvalidNamesAreRejected() {

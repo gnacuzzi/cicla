@@ -3,13 +3,16 @@ package ar.edu.itba.cicla.interfaces.study;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.study.OtherStudy;
+import ar.edu.itba.cicla.model.study.StudyCategory;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface OtherStudyService {
     /** Valida y guarda el PDF sin extraer ni interpretar su contenido. */
-    OtherStudy upload(long patientId, UUID idempotencyKey, NewAnalysisDocument document);
+    OtherStudy upload(long patientId, UUID idempotencyKey, NewAnalysisDocument document,
+                      LocalDate studyDate, StudyCategory category);
     List<OtherStudy> findByPatientId(long patientId);
     Optional<AnalysisDocument> findDocumentByStudyId(long patientId, long studyId);
 }

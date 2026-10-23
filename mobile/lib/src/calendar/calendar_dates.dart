@@ -18,3 +18,6 @@ String dateLabel(DateTime date) =>
 
 String dateKey(DateTime date) =>
     '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+String shortDateLabel(DateTime date) =>
+    '${date.day} ${monthNames[date.month - 1].substring(0, 3)} ${date.year}';
