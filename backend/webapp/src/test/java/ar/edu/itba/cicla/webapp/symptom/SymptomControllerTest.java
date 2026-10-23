@@ -109,6 +109,9 @@ class SymptomControllerTest {
         return MockMvcBuilders.standaloneSetup(new SymptomController(new SymptomServiceImpl(repository))).build();
     }
     private static class StubSymptomDao implements SymptomDao {
+        @Override public List<SymptomRecord> findInRange(long patientId, LocalDate startDate, LocalDate endDate) {
+            return List.of();
+        }
         @Override public void lockPatient(long patientId) {}
         @Override public java.util.Optional<SymptomRecord> findById(long patientId, long id) {
             return java.util.Optional.empty();

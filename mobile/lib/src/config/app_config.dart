@@ -18,6 +18,10 @@ class AppConfig {
 
   Uri get recentCyclesUri => Uri.parse('$apiBaseUrl/api/cycles/recent');
 
+  Uri cycleSymptomsUri(String startDate) =>
+      Uri.parse(apiBaseUrl)
+          .replace(pathSegments: ['api', 'cycles', startDate, 'symptoms']);
+
   Uri get symptomsUri => Uri.parse('$apiBaseUrl/api/symptoms');
 
   Uri get analysesUri => Uri.parse('$apiBaseUrl/api/analyses');

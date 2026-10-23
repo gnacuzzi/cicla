@@ -3,6 +3,7 @@ package ar.edu.itba.cicla.services.symptom;
 import ar.edu.itba.cicla.interfaces.symptom.SymptomDao;
 import ar.edu.itba.cicla.interfaces.symptom.SymptomService;
 import ar.edu.itba.cicla.model.symptom.SymptomRecord;
+import ar.edu.itba.cicla.model.symptom.SymptomText;
 import ar.edu.itba.cicla.model.symptom.DuplicateSymptomException;
 import java.time.LocalDate;
 import java.util.List;
@@ -53,13 +54,13 @@ public class SymptomServiceImpl implements SymptomService {
         if (symptom == null || symptom.isBlank() || symptom.strip().length() > 100) {
             throw new IllegalArgumentException("A symptom of 1 to 100 characters is required");
         }
-        return symptom.strip().replaceAll("(?U)\\s+", " ");
+        return SymptomText.normalize(symptom);
     }
 
     private void rejectDuplicate(long patientId, LocalDate date, String symptom, Long excludedId) {
         boolean exists = repository.findByPatientId(patientId, date).stream()
                 .filter(record -> excludedId == null || record.id() != excludedId)
-                .anyMatch(record -> normalizeSymptom(record.symptom()).equalsIgnoreCase(symptom));
+                .anyMatch(record -> SymptomText.key(record.symptom()).equals(SymptomText.key(symptom)));
         if (exists) throw new DuplicateSymptomException();
     }
 }

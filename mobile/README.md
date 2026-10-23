@@ -115,6 +115,21 @@ including on menstruation days. Select a day to read all its symptoms below the
 calendar. Navigation stays within the cycle's months and days outside its range
 cannot be selected. Loading records can be retried without losing the cycle dates.
 
+## Symptoms grouped by cycle (HU05.2 / SCRUM-30, HU05.3 / SCRUM-31)
+
+The cycle detail requests `GET /api/cycles/{startDate}/symptoms`, using the selected
+cycle start. It displays the dates, observation cutoff, symptoms and ranking from
+that response rather than loading the patient's full symptom history. The calendar
+and daily card share that cycle's records; current cycles use the backend's date
+in Buenos Aires and initially select that day.
+
+Below the daily detail, `Síntomas más frecuentes` shows up to three symptoms with
+their number of recorded days. `Ver todos` expands the remaining symptoms and
+`Ver menos` collapses them. Counts and order are provided by the server, including
+stable ties and case/whitespace normalization. An empty cycle has an explicit
+message. Loading failures offer retry without displaying another cycle's summary.
+The calendar keeps its existing period colors, symptom dots and app typography.
+
 ## DEV04 verification
 
 Check the full local connection through the technical endpoint:

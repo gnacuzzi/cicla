@@ -4,6 +4,7 @@ import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
 import 'cycle_review_calendar.dart';
+import 'cycle_symptom_frequency_card.dart';
 
 class CycleDetailScreen extends StatefulWidget {
   const CycleDetailScreen({
@@ -24,6 +25,7 @@ class CycleDetailScreen extends StatefulWidget {
 }
 
 class _CycleDetailScreenState extends State<CycleDetailScreen> {
+  CycleSymptomSummary? _summary;
   Map<String, List<SymptomRegistration>> _symptomsByDate = {};
   Set<String> _periodDays = {};
   late DateTime _selected;
@@ -43,26 +45,32 @@ class _CycleDetailScreenState extends State<CycleDetailScreen> {
       _failed = false;
     });
     try {
-      late List<SymptomRegistration> symptoms;
+      late CycleSymptomSummary summary;
       late List<PeriodRegistration> periods;
       await Future.wait([
-        widget.apiClient.getSymptoms().then((value) => symptoms = value),
+        widget.apiClient
+            .getCycleSymptoms(widget.start)
+            .then((value) => summary = value),
         widget.apiClient.getPeriods().then((value) => periods = value),
       ]);
       final byDate = <String, List<SymptomRegistration>>{};
-      for (final symptom in symptoms) {
-        if (symptom.date.compareTo(dateKey(widget.start)) >= 0 &&
-            symptom.date.compareTo(dateKey(widget.end)) <= 0) {
-          (byDate[symptom.date] ??= []).add(symptom);
-        }
+      for (final symptom in summary.symptoms) {
+        (byDate[symptom.date] ??= []).add(symptom);
       }
       if (mounted) {
         setState(() {
+          if ((_summary == null && summary.isCurrent) ||
+              _selected.isBefore(summary.start) ||
+              _selected.isAfter(summary.through)) {
+            _selected = summary.isCurrent ? summary.through : summary.start;
+          }
+          _summary = summary;
           _symptomsByDate = byDate;
           _periodDays = {
             for (final period in periods)
               for (final date in period.menstruationDates)
-                if (!date.isBefore(widget.start) && !date.isAfter(widget.end))
+                if (!date.isBefore(summary.start) &&
+                    !date.isAfter(summary.through))
                   dateKey(date),
           };
         });
@@ -76,8 +84,9 @@ class _CycleDetailScreenState extends State<CycleDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final start = widget.start;
-    final end = widget.end;
+    final start = _summary?.start ?? widget.start;
+    final end = _summary?.through ?? widget.end;
+    final isCurrent = _summary?.isCurrent ?? widget.isCurrent;
     final startLabel =
         '${start.day} ${monthNames[start.month - 1].substring(0, 3)}${start.year == end.year ? '' : ' ${start.year}'}';
     final rangeLabel =
@@ -92,7 +101,7 @@ class _CycleDetailScreenState extends State<CycleDetailScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.isCurrent ? 'Ciclo actual' : 'Ciclo',
+          isCurrent ? 'Ciclo actual' : 'Ciclo',
           style: editorialStyle.copyWith(fontSize: 24),
         ),
       ),
@@ -104,14 +113,12 @@ class _CycleDetailScreenState extends State<CycleDetailScreen> {
               padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
               children: [
                 Text(
-                  widget.isCurrent
-                      ? 'Desde el ${dateLabel(start)}'
-                      : rangeLabel,
+                  isCurrent ? 'Desde el ${dateLabel(start)}' : rangeLabel,
                   style: editorialStyle.copyWith(fontSize: 22, height: 1.35),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  widget.isCurrent
+                  isCurrent
                       ? 'En curso · Día $days'
                       : '$days ${days == 1 ? 'día' : 'días'}',
                   style: const TextStyle(color: CiclaColors.muted),
@@ -192,6 +199,13 @@ class _CycleDetailScreenState extends State<CycleDetailScreen> {
                           ),
                       ],
                     ),
+                  ),
+                  const SizedBox(height: 20),
+                  CycleSymptomFrequencyCard(
+                    key: ValueKey(
+                      'cycle-frequencies-${_summary!.startDate}-${_summary!.throughDate}',
+                    ),
+                    frequencies: _summary!.frequencies,
                   ),
                 ],
               ],

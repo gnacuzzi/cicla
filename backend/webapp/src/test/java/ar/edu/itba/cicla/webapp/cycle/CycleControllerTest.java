@@ -4,6 +4,10 @@ import ar.edu.itba.cicla.interfaces.cycle.CycleService;
 import ar.edu.itba.cicla.model.auth.PatientAccount;
 import ar.edu.itba.cicla.model.auth.PatientIdentity;
 import ar.edu.itba.cicla.model.cycle.MenstrualCycle;
+import ar.edu.itba.cicla.model.cycle.CycleSymptoms;
+import ar.edu.itba.cicla.model.cycle.SymptomFrequency;
+import ar.edu.itba.cicla.model.symptom.SymptomRecord;
+import java.util.Optional;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -65,5 +69,41 @@ class CycleControllerTest {
         mvc.perform(get("/api/cycles/recent")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].startDate").value("2026-09-01"));
+    }
+    @Test
+    void summaryDelegatesStartAndAuthenticatedIdentityWithoutTrustingAnEndDate() throws Exception {
+        var start = LocalDate.of(2026, 9, 1);
+        var end = LocalDate.of(2026, 9, 30);
+        when(service.symptoms(1L, start)).thenReturn(Optional.of(new CycleSymptoms(start, end, end,
+                List.of(new SymptomRecord(9, 1, start, "Cansancio")), List.of(new SymptomFrequency("Cansancio", 1)))));
+        mvc.perform(get("/api/cycles/2026-09-01/symptoms").param("patientId", "999").param("endDate", "2099-01-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.startDate").value("2026-09-01"))
+                .andExpect(jsonPath("$.endDate").value("2026-09-30"))
+                .andExpect(jsonPath("$.throughDate").value("2026-09-30"))
+                .andExpect(jsonPath("$.symptoms[0].id").value(9))
+                .andExpect(jsonPath("$.frequencies[0].symptom").value("Cansancio"))
+                .andExpect(jsonPath("$.frequencies[0].days").value(1));
+        verify(service).symptoms(1L, start);
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test
+    void currentSummaryHasNoFinishDateAndUnknownCyclesReturn404() throws Exception {
+        var start = LocalDate.of(2026, 10, 1);
+        when(service.symptoms(1L, start)).thenReturn(Optional.of(new CycleSymptoms(start, null,
+                LocalDate.of(2026, 10, 21), List.of(), List.of())));
+        mvc.perform(get("/api/cycles/2026-10-01/symptoms"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.endDate").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.symptoms").isEmpty())
+                .andExpect(jsonPath("$.frequencies").isEmpty());
+        mvc.perform(get("/api/cycles/2026-09-01/symptoms")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void malformedCycleStartReturns400WithoutCallingTheService() throws Exception {
+        mvc.perform(get("/api/cycles/2026-02-30/symptoms")).andExpect(status().isBadRequest());
+        verifyNoInteractions(service);
     }
 }
