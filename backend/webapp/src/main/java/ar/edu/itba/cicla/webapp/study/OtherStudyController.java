@@ -28,6 +28,7 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -68,6 +69,14 @@ public class OtherStudyController {
                         .body(document.content()))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(ApiError.of("STUDY_NOT_FOUND", "No se encontró el estudio.")));
+    }
+
+    @DeleteMapping("/{studyId}")
+    public ResponseEntity<?> delete(@PathVariable long studyId) {
+        return service.deleteById(CurrentPatient.id(), studyId)
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(ApiError.of("STUDY_NOT_FOUND", "No se encontró el estudio."));
     }
 
     @PatchMapping("/{studyId}")

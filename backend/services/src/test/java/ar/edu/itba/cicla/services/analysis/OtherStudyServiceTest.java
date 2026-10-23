@@ -33,6 +33,19 @@ class OtherStudyServiceTest {
     private final NewAnalysisDocument document = new NewAnalysisDocument("ecografia.pdf", "application/pdf", TestPdfs.onePage());
 
     @Test
+    void deletesOnlyForTheRequestedPatientAndValidatesIds() {
+        when(dao.deleteById(1L, 7L)).thenReturn(true);
+        assertTrue(service.deleteById(1L, 7L));
+        assertFalse(service.deleteById(2L, 7L));
+        assertFalse(service.deleteById(1L, 8L));
+        assertThrows(IllegalArgumentException.class, () -> service.deleteById(0L, 7L));
+        assertThrows(IllegalArgumentException.class, () -> service.deleteById(1L, -1L));
+        verify(dao).deleteById(1L, 7L);
+        verify(dao, never()).deleteById(0L, 7L);
+        verify(dao, never()).deleteById(1L, -1L);
+    }
+
+    @Test
     void uploadsWithoutExtractingResults() {
         var saved = saved(document.sha256());
         when(dao.create(eq(1L), any())).thenReturn(saved);

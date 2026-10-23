@@ -503,3 +503,17 @@ La descarga utiliza la sesión autenticada y `GET /api/other-studies/{id}/docume
 Si el estudio ya no está disponible, se ofrece **Volver a estudios**;
 los errores de descarga permiten **Reintentar**. Los fallos al abrir el PDF
 muestran un mensaje propio y permiten volver a cargarlo.
+
+
+### Eliminación de otros estudios (HU15.5 / SCRUM-67)
+
+Al abrir el documento de **Otro estudio**, la papelera del encabezado permite
+eliminarlo. Primero se muestra una confirmación con el nombre del estudio y
+se aclara que se eliminará también el PDF original de forma permanente.
+**Cancelar** conserva el estudio. Tras confirmar, se bloquean nuevos envíos
+y la salida mientras se procesa la eliminación.
+
+La app usa `DELETE /api/other-studies/{id}`. Al terminar vuelve al historial,
+actualiza la lista y muestra **Eliminamos el estudio.** Si falla la conexión,
+conserva la pantalla y permite volver a intentarlo; un `404` al reintentar se
+considera resuelto porque el estudio ya no está disponible.

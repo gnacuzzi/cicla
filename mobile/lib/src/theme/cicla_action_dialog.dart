@@ -10,6 +10,8 @@ class CiclaActionDialog extends StatelessWidget {
     required this.onCancel,
     required this.onConfirm,
     required this.confirmLabel,
+    this.cancelKey,
+    this.confirmKey,
   });
 
   final String title;
@@ -17,6 +19,8 @@ class CiclaActionDialog extends StatelessWidget {
   final VoidCallback? onCancel;
   final VoidCallback? onConfirm;
   final String confirmLabel;
+  final Key? cancelKey;
+  final Key? confirmKey;
 
   @override
   Widget build(BuildContext context) => Dialog(
@@ -47,6 +51,7 @@ class CiclaActionDialog extends StatelessWidget {
               children: [
                 Expanded(
                   child: OutlinedButton(
+                    key: cancelKey,
                     onPressed: onCancel,
                     style: OutlinedButton.styleFrom(
                       backgroundColor: Colors.transparent,
@@ -67,6 +72,7 @@ class CiclaActionDialog extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: FilledButton(
+                    key: confirmKey,
                     onPressed: onConfirm,
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 52),

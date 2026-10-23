@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:cicla_mobile/src/analysis/blood_analysis_history_screen.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
@@ -60,6 +63,41 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'deleting an other study refreshes history without affecting blood studies',
+    (tester) async {
+      final api = _AnalysisHistoryApi()
+        ..analyses = [analysis(1, '2026-10-01', 'sangre.pdf', 1000, 1)]
+        ..otherStudies = [
+          OtherStudy(
+            id: 12,
+            name: 'Ecografía',
+            document: const BloodAnalysisDocument(
+              id: 99,
+              fileName: 'original.pdf',
+              contentType: 'application/pdf',
+              sizeBytes: 100,
+            ),
+            createdAt: DateTime.utc(2026, 10, 23),
+          ),
+        ];
+      await showAnalysisHistory(tester, api);
+      await tester.tap(find.byKey(const Key('other-study-12')));
+      // La descarga pendiente no impide eliminar el estudio desde su pantalla.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const Key('delete-other-study')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const Key('confirm-delete-other-study')));
+      await tester.pumpAndSettle();
+      expect(api.deletedOtherIds, [12]);
+      expect(find.byKey(const Key('other-study-12')), findsNothing);
+      expect(find.text('Eliminamos el estudio.'), findsOneWidget);
+      expect(find.text('sangre.pdf'), findsOneWidget);
+      expect(api.calls, 2);
+    },
+  );
 
   testWidgets('saved other studies appear immediately without confirmation', (
     tester,
@@ -365,6 +403,17 @@ class _AnalysisHistoryApi extends CiclaApiClient {
   final List<int> deletedAnalysisIds = [];
 
   List<OtherStudy> otherStudies = [];
+  final List<int> deletedOtherIds = [];
+
+  @override
+  Future<Uint8List> getOtherStudyDocument(int studyId) =>
+      Completer<Uint8List>().future;
+
+  @override
+  Future<void> deleteOtherStudy(int studyId) async {
+    deletedOtherIds.add(studyId);
+    otherStudies.removeWhere((study) => study.id == studyId);
+  }
 
   @override
   Future<OtherStudy> updateOtherStudy({

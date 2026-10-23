@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -29,6 +30,14 @@ class OtherStudySecurityTest {
     @MockitoBean private OtherStudyService service;
     @MockitoBean private LoginService login;
     @MockitoBean private Clock clock;
+
+    @Test
+    void deletionRequiresAnAuthenticatedPatient() throws Exception {
+        mvc.perform(delete("/api/other-studies/7")).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/other-studies/7").header("Authorization", "Bearer expired"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(service);
+    }
 
     @Test
     void originalDocumentRequiresAnAuthenticatedPatient() throws Exception {

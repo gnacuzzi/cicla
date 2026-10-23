@@ -101,6 +101,28 @@ class _BloodAnalysisHistoryScreenState
     if (mounted) await _load();
   }
 
+  Future<void> _openOtherStudy(OtherStudy study) async {
+    final deleted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => BloodAnalysisDocumentScreen(
+          apiClient: widget.apiClient,
+          analysisId: study.id,
+          fileName: study.document.fileName,
+          displayName: study.name,
+          isOtherStudy: true,
+          allowDeletion: true,
+        ),
+      ),
+    );
+    if (!mounted || deleted != true) return;
+    await _load();
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Eliminamos el estudio.')));
+    }
+  }
+
   Future<void> _editOtherStudy(OtherStudy study) async {
     final updated = await Navigator.of(context).push<OtherStudy>(
       MaterialPageRoute(
@@ -280,17 +302,7 @@ class _BloodAnalysisHistoryScreenState
                             icon: const Icon(Icons.edit_outlined),
                             onPressed: () => _editOtherStudy(study),
                           ),
-                          onTap: () => Navigator.of(context).push<void>(
-                            MaterialPageRoute(
-                              builder: (_) => BloodAnalysisDocumentScreen(
-                                apiClient: widget.apiClient,
-                                analysisId: study.id,
-                                fileName: study.document.fileName,
-                                displayName: study.name,
-                                isOtherStudy: true,
-                              ),
-                            ),
-                          ),
+                          onTap: () => _openOtherStudy(study),
                         ),
                       ),
                       const SizedBox(height: 14),

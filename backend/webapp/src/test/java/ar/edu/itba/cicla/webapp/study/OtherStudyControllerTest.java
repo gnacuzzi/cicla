@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -66,6 +67,18 @@ class OtherStudyControllerTest {
     @AfterEach
     void clearIdentity() {
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void deleteUsesSessionPatientAndHidesMissingOrForeignStudies() throws Exception {
+        when(service.deleteById(1L, 7L)).thenReturn(true);
+        mvc.perform(delete("/api/other-studies/7").param("patientId", "99"))
+                .andExpect(status().isNoContent()).andExpect(content().string(""));
+        mvc.perform(delete("/api/other-studies/8"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("STUDY_NOT_FOUND"));
+        verify(service).deleteById(1L, 7L);
+        verify(service).deleteById(1L, 8L);
+        verify(service, never()).deleteById(eq(99L), anyLong());
     }
 
     @Test
