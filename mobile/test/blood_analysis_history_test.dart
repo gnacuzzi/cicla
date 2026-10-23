@@ -44,6 +44,7 @@ void main() {
       const Key('blood-analysis-3'),
       const Key('blood-analysis-2'),
     ]);
+    expect(find.text('Análisis de sangre'), findsOneWidget);
     expect(find.text('10 de octubre de 2026'), findsOneWidget);
     expect(find.text('5 resultados'), findsOneWidget);
     expect(find.text('octubre.pdf'), findsOneWidget);
@@ -82,6 +83,36 @@ void main() {
     expect(find.text('Ecografía.pdf'), findsOneWidget);
     expect(find.text('Otros estudios'), findsOneWidget);
     expect(find.text('Todavía no tenés estudios guardados.'), findsNothing);
+  });
+
+  testWidgets('other study card shows its category and actual study date', (
+    tester,
+  ) async {
+    final api = _AnalysisHistoryApi()
+      ..otherStudies = [
+        OtherStudy(
+          id: 12,
+          name: 'eco.pdf',
+          studyDate: DateTime(2026, 10, 10),
+          category: OtherStudyCategory.ultrasound,
+          document: const BloodAnalysisDocument(
+            id: 99,
+            fileName: 'eco.pdf',
+            contentType: 'application/pdf',
+            sizeBytes: 2048,
+          ),
+          createdAt: DateTime.utc(2026, 10, 23),
+        ),
+      ];
+    await showAnalysisHistory(tester, api);
+    expect(find.textContaining('Ecografía · 10 oct 2026'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('other-study-12')),
+        matching: find.byIcon(Icons.waves_outlined),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('empty history explains when analyses will appear', (

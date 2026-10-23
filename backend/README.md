@@ -784,6 +784,9 @@ hash upgrades, absolute expiry, CORS and clinical isolation between two accounts
 
 `POST /api/other-studies` requires the patient's Bearer session, an
 `Idempotency-Key` UUID header and a multipart `document` containing the PDF.
+HU15.2 / SCRUM-64 adds required multipart fields `studyDate` (`YYYY-MM-DD`,
+no future dates) and `category` (one of `ULTRASOUND`, `MAMMOGRAPHY`, `PAP_SMEAR`,
+`COLPOSCOPY`, `MRI`, `CT_SCAN`, `X_RAY`, `OTHER`).
 The patient is always taken from the session. Client file paths are stripped,
 and the remaining original filename becomes the initial study name.
 
@@ -792,10 +795,10 @@ The service accepts readable PDFs with at least one page and a maximum size of
 reuses the blood analysis PDF validator; no results are extracted or interpreted.
 
 The response is `201 Created`, with `Location: /api/other-studies/{id}` and
-`{id, name, document: {id, fileName, contentType, sizeBytes}, createdAt}`.
+`{id, name, document: {id, fileName, contentType, sizeBytes}, createdAt, studyDate, category}`.
 `createdAt` is the upload timestamp, not the date of the study. Repeating a key
-with identical PDF bytes returns the original study and the same status; using
-that key with different bytes returns `409 IDEMPOTENCY_KEY_REUSED`.
+with identical PDF bytes, study date and category returns the original study
+and the same status; changing any of those fields with the same key returns `409 IDEMPOTENCY_KEY_REUSED`.
 
 Errors follow the existing `{code, message, fieldErrors}` contract:
 `400 INVALID_REQUEST`, `401 SESSION_EXPIRED`, `413 DOCUMENT_TOO_LARGE`,
@@ -803,7 +806,10 @@ Errors follow the existing `{code, message, fieldErrors}` contract:
 `PASSWORD_PROTECTED_PDF`.
 
 `GET /api/other-studies` returns only the session patient's studies, ordered by
-upload timestamp descending, then id descending. No PDF bytes are included.
+study date descending (legacy undated studies last), then upload timestamp and
+id descending. No PDF bytes are included.
 `GET /api/other-studies/{id}/document` returns the original `application/pdf`
 with its filename, or `404 STUDY_NOT_FOUND` for missing or foreign studies.
-Date and category (HU15.2), editing and deletion remain for subsequent work.
+Migration V21 preserves existing PDFs without inventing their study date or
+category: both fields are null on legacy records. New uploads require both.
+Editing metadata (HU15.3) and deletion remain for subsequent work.

@@ -1,20 +1,21 @@
 package ar.edu.itba.cicla.webapp.study;
 
 import ar.edu.itba.cicla.interfaces.study.OtherStudyService;
-import ar.edu.itba.cicla.model.study.OtherStudy;
+import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.exception.*;
 import ar.edu.itba.cicla.model.auth.PatientAccount;
 import ar.edu.itba.cicla.model.auth.PatientIdentity;
+import ar.edu.itba.cicla.model.study.OtherStudy;
+import ar.edu.itba.cicla.model.study.StudyCategory;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
-import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import java.util.UUID;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -27,13 +28,18 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class OtherStudyControllerTest {
+    private static final LocalDate STUDY_DATE = LocalDate.of(2026, 10, 10);
+    private static final StudyCategory CATEGORY = StudyCategory.ULTRASOUND;
+
     private static final UUID KEY = UUID.randomUUID();
     private static final byte[] PDF = {1, 2, 3};
     private OtherStudyService service;
@@ -63,15 +69,17 @@ class OtherStudyControllerTest {
     @Test
     void uploadsForAuthenticatedPatientAndStripsClientPath() throws Exception {
         var now = Instant.now();
-        when(service.upload(eq(1L), eq(KEY), any())).thenReturn(new OtherStudy(7L, 1L, "ecografia.pdf",
-                new AnalysisDocumentMetadata(9L, "ecografia.pdf", "application/pdf", PDF.length, "private-hash", now), now));
+        when(service.upload(eq(1L), eq(KEY), any(), any(), any())).thenReturn(new OtherStudy(7L, 1L, "ecografia.pdf",
+                new AnalysisDocumentMetadata(9L, "ecografia.pdf", "application/pdf", PDF.length, "private-hash", now), now, STUDY_DATE, CATEGORY));
         mvc.perform(multipart("/api/other-studies")
                 .file(new MockMultipartFile("document", "C:\\Users\\ana\\ecografia.pdf", "application/pdf", PDF))
-                .param("patientId", "99").header("Idempotency-Key", KEY.toString()))
+                .param("patientId", "99").param("studyDate", "2026-10-10").param("category", "ULTRASOUND").header("Idempotency-Key", KEY.toString()))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/api/other-studies/7"))
                 .andExpect(jsonPath("$.id").value(7))
                 .andExpect(jsonPath("$.name").value("ecografia.pdf"))
+                .andExpect(jsonPath("$.studyDate").value("2026-10-10"))
+                .andExpect(jsonPath("$.category").value("ULTRASOUND"))
                 .andExpect(jsonPath("$.document.fileName").value("ecografia.pdf"))
                 .andExpect(jsonPath("$.document.sizeBytes").value(3))
                 .andExpect(jsonPath("$.createdAt").exists())
@@ -79,7 +87,7 @@ class OtherStudyControllerTest {
                 .andExpect(jsonPath("$.document.sha256").doesNotExist())
                 .andExpect(jsonPath("$.results").doesNotExist());
         var captor = ArgumentCaptor.forClass(NewAnalysisDocument.class);
-        verify(service).upload(eq(1L), eq(KEY), captor.capture());
+        verify(service).upload(eq(1L), eq(KEY), captor.capture(), eq(STUDY_DATE), eq(CATEGORY));
         assertEquals("ecografia.pdf", captor.getValue().fileName());
         assertArrayEquals(PDF, captor.getValue().content());
     }
@@ -89,7 +97,7 @@ class OtherStudyControllerTest {
         mvc.perform(multipart("/api/other-studies").file(file())).andExpect(status().isBadRequest());
         mvc.perform(multipart("/api/other-studies").file(file()).header("Idempotency-Key", "invalid"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
-        mvc.perform(multipart("/api/other-studies").header("Idempotency-Key", KEY.toString()))
+        mvc.perform(multipart("/api/other-studies").param("studyDate", "2026-10-10").param("category", "ULTRASOUND").header("Idempotency-Key", KEY.toString()))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(service);
     }
@@ -97,15 +105,15 @@ class OtherStudyControllerTest {
     @ParameterizedTest
     @CsvSource({"UNSUPPORTED_DOCUMENT_TYPE,415", "DOCUMENT_TOO_LARGE,413", "INVALID_PDF,422", "PASSWORD_PROTECTED_PDF,422"})
     void mapsDocumentRejectionsToHttpStatus(DocumentRejectionReason reason, int statusCode) throws Exception {
-        when(service.upload(anyLong(), any(), any())).thenThrow(new InvalidAnalysisDocumentException(reason, "Documento inválido"));
-        mvc.perform(multipart("/api/other-studies").file(file()).header("Idempotency-Key", KEY.toString()))
+        when(service.upload(anyLong(), any(), any(), any(), any())).thenThrow(new InvalidAnalysisDocumentException(reason, "Documento inválido"));
+        mvc.perform(multipart("/api/other-studies").file(file()).param("studyDate", "2026-10-10").param("category", "ULTRASOUND").header("Idempotency-Key", KEY.toString()))
                 .andExpect(status().is(statusCode)).andExpect(jsonPath("$.code").value(reason.name()));
     }
 
     @Test
     void rejectsReusedKeyWithConflict() throws Exception {
-        when(service.upload(anyLong(), any(), any())).thenThrow(new IdempotencyKeyReusedException());
-        mvc.perform(multipart("/api/other-studies").file(file()).header("Idempotency-Key", KEY.toString()))
+        when(service.upload(anyLong(), any(), any(), any(), any())).thenThrow(new IdempotencyKeyReusedException());
+        mvc.perform(multipart("/api/other-studies").file(file()).param("studyDate", "2026-10-10").param("category", "ULTRASOUND").header("Idempotency-Key", KEY.toString()))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
     }
 
@@ -113,7 +121,7 @@ class OtherStudyControllerTest {
     void listsOnlySessionPatientsStudies() throws Exception {
         var now = Instant.now();
         var study = new OtherStudy(7L, 1L, "ecografia.pdf",
-                new AnalysisDocumentMetadata(9L, "ecografia.pdf", "application/pdf", PDF.length, "hash", now), now);
+                new AnalysisDocumentMetadata(9L, "ecografia.pdf", "application/pdf", PDF.length, "hash", now), now, STUDY_DATE, CATEGORY);
         when(service.findByPatientId(1L)).thenReturn(List.of(study));
         mvc.perform(get("/api/other-studies").param("patientId", "99"))
                 .andExpect(status().isOk())
@@ -132,6 +140,16 @@ class OtherStudyControllerTest {
         mvc.perform(get("/api/other-studies/8/document"))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("STUDY_NOT_FOUND"));
         verify(service).findDocumentByStudyId(1L, 7L);
+    }
+
+    @ParameterizedTest
+    @CsvSource({",ULTRASOUND", "2026-10-10,", "not-a-date,ULTRASOUND", "2026-10-10,UNKNOWN"})
+    void requiresValidDateAndPredefinedCategory(String date, String category) throws Exception {
+        var request = multipart("/api/other-studies").file(file()).header("Idempotency-Key", KEY.toString());
+        if (date != null) request.param("studyDate", date);
+        if (category != null) request.param("category", category);
+        mvc.perform(request).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        verifyNoInteractions(service);
     }
 
     private MockMultipartFile file() {

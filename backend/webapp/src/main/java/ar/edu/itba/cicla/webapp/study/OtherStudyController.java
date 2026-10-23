@@ -5,28 +5,34 @@ import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
 import ar.edu.itba.cicla.model.study.OtherStudy;
+import ar.edu.itba.cicla.model.study.StudyCategory;
 import ar.edu.itba.cicla.webapp.analysis.ApiError;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
 import java.io.IOException;
 import java.net.URI;
-import java.util.UUID;
-import java.util.List;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.MultipartFile;
@@ -61,11 +67,13 @@ public class OtherStudyController {
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<OtherStudyResponse> create(@RequestHeader("Idempotency-Key") String idempotencyKey,
-                                                        @RequestPart("document") MultipartFile document)
+                                                        @RequestPart("document") MultipartFile document,
+                                                        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate studyDate,
+                                                        @RequestParam StudyCategory category)
             throws IOException {
         NewAnalysisDocument upload = new NewAnalysisDocument(fileName(document),
                 document.getContentType() == null ? "" : document.getContentType(), document.getBytes());
-        OtherStudy study = service.upload(CurrentPatient.id(), parseKey(idempotencyKey), upload);
+        OtherStudy study = service.upload(CurrentPatient.id(), parseKey(idempotencyKey), upload, studyDate, category);
         // Un reintento devuelve la misma respuesta que la carga original.
         return ResponseEntity.created(URI.create("/api/other-studies/" + study.id()))
                 .body(OtherStudyResponse.from(study));
@@ -90,11 +98,12 @@ public class OtherStudyController {
     @ExceptionHandler(IdempotencyKeyReusedException.class)
     public ResponseEntity<ApiError> handleReusedKey() {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("IDEMPOTENCY_KEY_REUSED",
-                "Esta carga ya se usó con otro archivo. Volvé a seleccionar el PDF."));
+                "Esta carga ya se usó con otros datos. Volvé a seleccionar el PDF."));
     }
 
     @ExceptionHandler({IllegalArgumentException.class, MissingRequestHeaderException.class,
-            MissingServletRequestPartException.class, MultipartException.class})
+            MissingServletRequestPartException.class, MultipartException.class,
+            MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class})
     public ResponseEntity<ApiError> handleInvalidRequest() {
         return ResponseEntity.badRequest().body(ApiError.of("INVALID_REQUEST", "Revisá los datos enviados."));
     }

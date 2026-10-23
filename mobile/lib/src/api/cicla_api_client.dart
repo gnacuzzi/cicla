@@ -664,12 +664,15 @@ class CiclaApiClient {
     required Uint8List bytes,
     required String fileName,
     required String idempotencyKey,
+    required DateTime studyDate,
+    required OtherStudyCategory category,
   }) async {
     final json = await _uploadStudyDocument(
       uri: config.otherStudiesUri,
       bytes: bytes,
       fileName: fileName,
       idempotencyKey: idempotencyKey,
+      fields: {'studyDate': _formatDate(studyDate), 'category': category.code},
     );
     return OtherStudy.fromJson(json);
   }
@@ -679,10 +682,12 @@ class CiclaApiClient {
     required Uint8List bytes,
     required String fileName,
     required String idempotencyKey,
+    Map<String, String> fields = const {},
   }) async {
     _requireSecureTransport();
     final token = _accessToken;
     final request = http.MultipartRequest('POST', uri)
+      ..fields.addAll(fields)
       ..headers.addAll({
         if (token != null) 'Authorization': 'Bearer $token',
         'Idempotency-Key': idempotencyKey,
@@ -996,6 +1001,21 @@ class SymptomRegistration {
       );
 }
 
+enum OtherStudyCategory {
+  ultrasound('ULTRASOUND', 'Ecografía'),
+  mammography('MAMMOGRAPHY', 'Mamografía'),
+  papSmear('PAP_SMEAR', 'Papanicolaou (PAP)'),
+  colposcopy('COLPOSCOPY', 'Colposcopía'),
+  mri('MRI', 'Resonancia magnética'),
+  ctScan('CT_SCAN', 'Tomografía'),
+  xRay('X_RAY', 'Radiografía'),
+  other('OTHER', 'Otro');
+
+  const OtherStudyCategory(this.code, this.label);
+  final String code;
+  final String label;
+}
+
 /// PDF guardado sin extracción de resultados. createdAt es la fecha de carga.
 class OtherStudy {
   const OtherStudy({
@@ -1003,12 +1023,16 @@ class OtherStudy {
     required this.name,
     required this.document,
     required this.createdAt,
+    this.studyDate,
+    this.category,
   });
 
   final int id;
   final String name;
   final BloodAnalysisDocument document;
   final DateTime createdAt;
+  final DateTime? studyDate;
+  final OtherStudyCategory? category;
 
   factory OtherStudy.fromJson(Map<String, dynamic> json) => OtherStudy(
     id: json['id'] as int,
@@ -1017,6 +1041,14 @@ class OtherStudy {
       json['document'] as Map<String, dynamic>,
     ),
     createdAt: DateTime.parse(json['createdAt'] as String),
+    studyDate: json['studyDate'] == null
+        ? null
+        : DateTime.parse(json['studyDate'] as String),
+    category: json['category'] == null
+        ? null
+        : OtherStudyCategory.values.firstWhere(
+            (category) => category.code == json['category'],
+          ),
   );
 }
 

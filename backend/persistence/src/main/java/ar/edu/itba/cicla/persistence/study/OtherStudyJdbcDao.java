@@ -1,16 +1,18 @@
 package ar.edu.itba.cicla.persistence.study;
 
 import ar.edu.itba.cicla.interfaces.study.OtherStudyDao;
+import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.study.NewOtherStudy;
 import ar.edu.itba.cicla.model.study.OtherStudy;
+import ar.edu.itba.cicla.model.study.StudyCategory;
 import java.sql.PreparedStatement;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.util.Optional;
 import java.util.List;
-import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -20,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class OtherStudyJdbcDao implements OtherStudyDao {
     private static final String STUDY_SELECT = """
-            SELECT s.id, s.patient_id, s.name, s.created_at,
+            SELECT s.id, s.patient_id, s.name, s.created_at, s.study_date, s.category,
                    d.id AS document_id, d.original_file_name, d.content_type,
                    d.size_bytes, d.sha256, d.created_at AS document_created_at
             FROM other_studies s
@@ -41,14 +43,16 @@ public class OtherStudyJdbcDao implements OtherStudyDao {
         var keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement statement = connection.prepareStatement("""
-                    INSERT INTO other_studies (patient_id, document_id, name, idempotency_key)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO other_studies (patient_id, document_id, name, idempotency_key, study_date, category)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     ON CONFLICT (patient_id, idempotency_key) DO NOTHING
                     """, new String[]{"id"});
             statement.setLong(1, patientId);
             statement.setLong(2, documentId);
             statement.setString(3, study.document().fileName());
             statement.setObject(4, study.idempotencyKey());
+            statement.setObject(5, study.studyDate());
+            statement.setString(6, study.category().name());
             return statement;
         }, keyHolder);
         // La excepción revierte también la inserción del documento original.
@@ -91,7 +95,7 @@ public class OtherStudyJdbcDao implements OtherStudyDao {
 
     @Override
     public List<OtherStudy> findByPatientId(long patientId) {
-        return jdbc.query(STUDY_SELECT + " ORDER BY s.created_at DESC, s.id DESC", this::mapStudy, patientId);
+        return jdbc.query(STUDY_SELECT + " ORDER BY s.study_date DESC NULLS LAST, s.created_at DESC, s.id DESC", this::mapStudy, patientId);
     }
 
     @Override
@@ -116,6 +120,8 @@ public class OtherStudyJdbcDao implements OtherStudyDao {
                 new AnalysisDocumentMetadata(rs.getLong("document_id"), rs.getString("original_file_name"),
                         rs.getString("content_type"), rs.getLong("size_bytes"), rs.getString("sha256"),
                         rs.getObject("document_created_at", OffsetDateTime.class).toInstant()),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant());
+                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                rs.getObject("study_date", LocalDate.class),
+                rs.getString("category") == null ? null : StudyCategory.valueOf(rs.getString("category")));
     }
 }
