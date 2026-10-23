@@ -304,6 +304,138 @@ docker compose exec postgres psql -U cicla -d cicla -c "select * from flyway_sch
 docker compose exec postgres psql -U cicla -d cicla -c "select * from database_status;"
 ```
 
+## Contraceptive method persistence (HU06.1 / SCRUM-32)
+
+Stage 1 introduces migrations V17 and V18, without changing existing patient or
+clinical records. `contraceptive_methods` offers the ordered catalog: Pastillas,
+Anillo vaginal, DIU, Implante, Inyectable, Parche, Sin método anticonceptivo and Otro.
+Stable codes identify options independently of their Spanish labels. V18 retires
+Preservativo from the selector (`active = false`) while retaining its catalog code
+and any historical references. This is a product scope choice, not a medical
+classification of the method.
+V19 updates the `NONE` display label to “Sin método anticonceptivo”, retaining
+its code and all existing selections.
+
+`patient_contraceptive_history` stores the patient, selected method, optional
+`method_name` (brand, product name or variant), selection timestamp and optional
+end timestamp. V18 renames V17's `custom_method` column without losing its values.
+A change of name can create a new history entry even when `method_code` stays
+unchanged, such as switching between two pill names.
+These timestamps describe when a selection was recorded/replaced; they do not
+claim a clinical start or stop date of contraceptive use.
+
+An open entry (`ended_at IS NULL`) is the current selection. A partial unique
+index permits at most one current entry per patient; closed entries remain in
+history. Foreign keys reject unknown patients or method codes. End timestamps
+cannot precede selection timestamps. Named methods accept an optional trimmed,
+nonblank name of up to 100 characters; `OTHER` requires it and `NONE` rejects it.
+These are patient-entered names, not a drug catalog or inferred formulations.
+
+Existing and newly registered patients have no entry until they explicitly
+choose an option. Missing information is distinct from selecting `NONE` (No uso
+anticonceptivos). No default contraceptive method is assigned by this migration.
+
+PostgreSQL integration tests verify the catalog, patient separation, current-entry
+uniqueness, date and name constraints, changes of name within the same method,
+transactional replacement rollback, and upgrades from V16/V17 while preserving
+personal records and previously saved names.
+
+Stage 2 adds `ContraceptiveDao` under `interfaces/contraception`, its JDBC
+implementation under `persistence/contraception`, and the separate
+`ContraceptiveMethod`/`ContraceptiveSelection` model records. The DAO offers:
+
+- Active catalog options ordered by their configured position.
+- Lookup by method code, including retired definitions for historical display.
+- The current selection and full history scoped by patient, newest first.
+- Atomic current-selection replacement, retaining previous entries and names.
+
+`replaceCurrent` locks the patient's row even for the first selection, requires
+an active catalog option and closes/inserts within one Spring transaction. An
+identical method code and name returns the existing entry without changing its
+ID or date; changing only the name creates history. Missing patients and unknown
+or retired methods return empty without closing the current selection. Invalid
+name constraints roll back the entire replacement.
+
+Selection timestamps come from PostgreSQL after obtaining the patient lock;
+the same instant closes the old entry and opens the new one. They are recording
+timestamps, not clinical dates. Queries bind parameters and never change another
+patient's records.
+
+DAO integration tests invoke the Spring-managed transactional implementation
+against PostgreSQL, covering rollback, patient isolation and concurrent first
+or identical selections.
+
+Stage 3 adds `ContraceptiveService` under `interfaces/contraception` and
+`ContraceptiveServiceImpl` under `services/contraception`. The service exposes
+the available catalog, the current selection, history and selection changes.
+All patient-specific operations require a positive patient ID; missing current
+information remains empty rather than assuming `NONE`.
+
+Selection validation uses the catalog as the source of available methods,
+including rejecting retired options. Codes are trimmed and uppercased; names
+have surrounding/repeated whitespace removed while preserving case, accents
+and punctuation. Optional blank names become absent. Names have a maximum of
+100 Unicode characters, and remaining control characters are rejected. `OTHER`
+requires a name; `NONE` rejects a nonblank name.
+
+Invalid selection data raises `ContraceptiveValidationException` with errors
+keyed by `methodCode`/`methodName`, before any write. Valid selections use the
+DAO's atomic replacement and duplicate protection without inventing IDs, dates
+or history in the service. A missing patient or method retired before the save
+returns empty; persistence failures propagate instead of claiming success.
+The service has a transactional save boundary, joining the DAO transaction.
+
+Service tests cover normalization, required/optional names, Unicode length,
+catalog availability, patient scope, empty state and persistence failures.
+Stage 4 adds `ContraceptiveController` and separate request/response DTOs under
+`webapp/contraception`. All routes require a valid bearer session:
+
+| Method | Route | Response |
+| --- | --- | --- |
+| GET | `/api/contraception/methods` | `200`, ordered active options (`code`, `displayName`) |
+| GET | `/api/contraception/current` | `200`, current selection; `204` if never selected |
+| GET | `/api/contraception/history` | `200`, current and previous selections, newest first; `[]` when empty |
+| PUT | `/api/contraception/current` | `200`, saved selection, including identical repeated selections |
+
+Example selection body:
+
+```json
+{"methodCode":"PILL","methodName":"Nombre o variante"}
+```
+
+`methodCode` is required on every PUT. `methodName` is optional except for
+`OTHER`; omitting it clears the name on the new selection. `NONE` is an explicit
+selection with a `200` response, distinct from the initial `204` state.
+Selection responses expose `id`, `patientId`, `methodCode`, `methodDisplayName`,
+nullable `methodName`, `methodActive`, ISO-8601 `selectedAt`, nullable `endedAt`
+and `current`. Retired methods remain readable in history.
+
+Patient identity always comes from the session. Client-supplied IDs and timestamps
+are ignored. A repeated identical selection preserves its ID and timestamp;
+changing the method or name atomically retains the previous entry in history.
+No period or symptom is modified.
+
+Invalid fields return `400` with `code: VALIDATION_ERROR`, a Spanish `message`
+and `fieldErrors` keyed by `methodCode`/`methodName`. Unreadable or missing JSON
+returns `400` with `code: INVALID_REQUEST`. If the patient disappears or the
+method becomes unavailable during the save, the API returns `404` with
+`code: SELECTION_UNAVAILABLE`, allowing the client to reload options.
+Missing/invalid sessions return `401`. Validation and persistence errors do not
+revoke a valid session; failed writes roll back the complete replacement.
+
+Controller tests verify HTTP contracts and delegation. Real HTTP/PostgreSQL
+tests verify normalization, history, idempotency, isolation, authentication,
+rollback on persistence failure and retry with the same session.
+The Flutter integration is available under **Perfil → Anticonceptivos**, with
+separate current/history and selection screens. It loads this catalog, preserves
+selection drafts on recoverable errors and refreshes current/history after save.
+
+```bash
+./mvnw -pl persistence -am test
+./mvnw -pl services -am test
+./mvnw test
+```
+
 ## Symptoms API (HU04.1, HU04.4, HU04.5)
 
 Symptoms require the same authenticated patient identity as periods. Each record stores a date
