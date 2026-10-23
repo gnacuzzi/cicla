@@ -652,6 +652,7 @@ class CiclaApiClient {
         headers: headers,
       ),
     );
+    if (response.statusCode == 404) throw const OtherStudyNotFoundException();
     if (response.statusCode != 200) {
       throw CiclaApiException(
         'Other study document failed with status ${response.statusCode}',
