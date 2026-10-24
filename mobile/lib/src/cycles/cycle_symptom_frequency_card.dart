@@ -4,8 +4,13 @@ import '../api/cicla_api_client.dart';
 import '../theme/cicla_theme.dart';
 
 class CycleSymptomFrequencyCard extends StatefulWidget {
-  const CycleSymptomFrequencyCard({super.key, required this.frequencies});
+  const CycleSymptomFrequencyCard({
+    super.key,
+    required this.frequencies,
+    this.emptyMessage = 'No registraste síntomas en este ciclo.',
+  });
   final List<SymptomFrequency> frequencies;
+  final String emptyMessage;
 
   @override
   State<CycleSymptomFrequencyCard> createState() =>
@@ -33,9 +38,9 @@ class _CycleSymptomFrequencyCardState extends State<CycleSymptomFrequencyCard> {
         ),
         const SizedBox(height: 16),
         if (widget.frequencies.isEmpty)
-          const Text(
-            'No registraste síntomas en este ciclo.',
-            style: TextStyle(color: CiclaColors.muted, height: 1.6),
+          Text(
+            widget.emptyMessage,
+            style: const TextStyle(color: CiclaColors.muted, height: 1.6),
           ),
         for (final frequency
             in _expanded ? widget.frequencies : widget.frequencies.take(3))

@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/history/medical_history_screen.dart';
+import 'package:cicla_mobile/src/history/medical_history_summary.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +34,118 @@ Future<void> _showHistory(
 }
 
 void main() {
+  for (final textScale in [1.0, 2.0]) {
+    testWidgets(
+      'shows current method and three menstruations with their own symptoms at scale $textScale',
+      (tester) async {
+        await _showHistory(tester, api: _populatedApi(), textScale: textScale);
+        expect(find.text('Pastillas'), findsOneWidget);
+        expect(find.text('Marca A'), findsOneWidget);
+        expect(
+          find.text('Todavía no registraste un método anticonceptivo.'),
+          findsNothing,
+        );
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('medical-history-menstruations')),
+          180,
+        );
+        expect(
+          tester
+              .widgetList<MedicalHistoryMenstruationSummary>(
+                find.byType(MedicalHistoryMenstruationSummary),
+              )
+              .map((summary) => summary.menstruation.period.id),
+          [4, 3, 2],
+        );
+        expect(find.text('Inicio: 30 may 2026'), findsNothing);
+        expect(find.text('Síntoma fuera de menstruación'), findsNothing);
+
+        final latest = find.byKey(const Key('medical-history-menstruation-4'));
+        expect(
+          find.descendant(
+            of: latest,
+            matching: find.text('Inicio: 30 ago 2026'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: latest, matching: find.text('Fin: 3 sep 2026')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: latest, matching: find.text('Cansancio')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: latest, matching: find.text('2 días')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: latest, matching: find.text('Dolor abdominal')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: latest, matching: find.text('1 día')),
+          findsOneWidget,
+        );
+
+        for (final id in [4, 3, 2]) {
+          final summary = find.byKey(Key('medical-history-menstruation-$id'));
+          await tester.ensureVisible(summary);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+        final oldest = find.byKey(const Key('medical-history-menstruation-2'));
+        expect(
+          find.descendant(
+            of: oldest,
+            matching: find.text(
+              'No registraste síntomas durante esta menstruación.',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text('No registraste síntomas en este ciclo.'),
+          findsNothing,
+        );
+        expect(find.byType(Scrollable), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'shows absence of registrations without inferring no contraceptive use',
+    (tester) async {
+      await _showHistory(tester);
+      expect(
+        find.text('Todavía no registraste un método anticonceptivo.'),
+        findsOneWidget,
+      );
+      expect(find.text('Sin método anticonceptivo'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Todavía no registraste menstruaciones.'),
+        150,
+      );
+      expect(find.byType(MedicalHistoryMenstruationSummary), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('shows explicit NONE as the current registered method', (
+    tester,
+  ) async {
+    await _showHistory(tester, api: _populatedApi(noMethod: true));
+    expect(find.text('Sin método anticonceptivo'), findsOneWidget);
+    expect(
+      find.text('Todavía no registraste un método anticonceptivo.'),
+      findsNothing,
+    );
+    expect(find.text('Marca A'), findsNothing);
+  });
+
   testWidgets('waits for all sources before showing loaded sections', (
     tester,
   ) async {
@@ -155,3 +269,70 @@ http.Response _emptyResponse(http.Request request) =>
     request.url.path == '/api/contraception/current'
     ? http.Response('', 204)
     : http.Response('[]', 200);
+
+CiclaApiClient _populatedApi({bool noMethod = false}) => _emptyApi(
+  respond: (request) {
+    final Object body;
+    switch (request.url.path) {
+      case '/api/contraception/current':
+        body = {
+          'id': 1,
+          'patientId': 1,
+          'methodCode': noMethod ? 'NONE' : 'PILL',
+          'methodDisplayName': noMethod
+              ? 'Sin método anticonceptivo'
+              : 'Pastillas',
+          'methodName': noMethod ? null : 'Marca A',
+          'methodActive': true,
+          'selectedAt': '2026-10-01T10:00:00Z',
+          'endedAt': null,
+          'current': true,
+        };
+      case '/api/periods':
+        body = [
+          for (var id = 1; id <= 4; id++)
+            {
+              'id': id,
+              'patientId': 1,
+              'startDate': '2026-0${id + 4}-30',
+              'durationDays': 5,
+            },
+        ];
+      case '/api/symptoms':
+        body = [
+          {
+            'id': 1,
+            'patientId': 1,
+            'date': '2026-08-30',
+            'symptom': 'Cansancio',
+          },
+          {
+            'id': 2,
+            'patientId': 1,
+            'date': '2026-08-31',
+            'symptom': 'Cansancio',
+          },
+          {
+            'id': 3,
+            'patientId': 1,
+            'date': '2026-09-03',
+            'symptom': 'Dolor abdominal',
+          },
+          {
+            'id': 4,
+            'patientId': 1,
+            'date': '2026-09-04',
+            'symptom': 'Síntoma fuera de menstruación',
+          },
+          {'id': 5, 'patientId': 1, 'date': '2026-07-30', 'symptom': 'Náuseas'},
+        ];
+      default:
+        return _emptyResponse(request);
+    }
+    return http.Response(
+      jsonEncode(body),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+  },
+);
