@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../analysis/biomarker_evolution_card.dart';
 import '../analysis/biomarker_evolution_screen.dart';
+import '../analysis/blood_analysis_detail_screen.dart';
 import '../analysis/blood_analysis_document_screen.dart';
 import '../api/cicla_api_client.dart';
 import '../theme/cicla_feedback_panel.dart';
@@ -77,7 +78,19 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
     if (mounted) await _controller.load();
   }
 
-  void _openDocument(MedicalHistoryStudy study) {
+  Future<void> _openStudy(MedicalHistoryStudy study) async {
+    if (study is MedicalHistoryBloodAnalysis) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => BloodAnalysisDetailScreen(
+            apiClient: widget.apiClient,
+            analysisId: study.analysis.id,
+          ),
+        ),
+      );
+      if (mounted) await _controller.load();
+      return;
+    }
     Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => BloodAnalysisDocumentScreen(
@@ -251,7 +264,7 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                       description: 'Los análisis de sangre confirmados y los otros estudios que cargaste.',
                       child: MedicalHistoryDocuments(
                         studies: view.studies,
-                        onOpen: _openDocument,
+                        onOpen: _openStudy,
                       ),
                     ),
                   ],

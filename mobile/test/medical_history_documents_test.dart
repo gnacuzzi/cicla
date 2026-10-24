@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
+import 'package:cicla_mobile/src/analysis/blood_analysis_detail_screen.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/history/medical_history_screen.dart';
@@ -121,7 +122,7 @@ void main() {
   }
 
   testWidgets(
-    'same numeric ID opens each original PDF from the correct source',
+    'blood study opens its full detail before the original PDF and preserves source identity',
     (tester) async {
       final backend = _Backend();
       await _show(tester, backend);
@@ -144,6 +145,29 @@ void main() {
         final tile = find.byKey(Key(source.key));
         await tester.ensureVisible(tile);
         await tester.tap(tile);
+        if (!source.other) {
+          await tester.pumpAndSettle();
+          expect(find.byType(BloodAnalysisDetailScreen), findsOneWidget);
+          expect(find.text('Detalle del estudio'), findsOneWidget);
+          expect(backend.requests.last, '/api/analyses/7');
+          expect(
+            backend.requests.where((path) => path == source.path),
+            isEmpty,
+          );
+          for (final label in [
+            'Resultado sin asociación',
+            'Resultado con rango ambiguo',
+            'Resultado con límite',
+          ]) {
+            await tester.scrollUntilVisible(find.text(label), 200);
+            expect(find.text(label), findsOneWidget);
+          }
+          expect(find.text('< 5 mg/dL'), findsOneWidget);
+          final original = find.byKey(const Key('open-analysis-document'));
+          await tester.scrollUntilVisible(original, -200);
+          await tester.ensureVisible(original);
+          await tester.tap(original);
+        }
         await _waitFor(tester, find.text('Página 1 de 1'));
         final screen = tester.widget<BloodAnalysisDocumentScreen>(
           find.byType(BloodAnalysisDocumentScreen),
@@ -169,6 +193,16 @@ void main() {
 
         await tester.pageBack();
         await tester.pumpAndSettle();
+        if (!source.other) {
+          expect(find.byType(BloodAnalysisDetailScreen), findsOneWidget);
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('medical-history-documents')),
+            200,
+          );
+          await tester.ensureVisible(tile);
+        }
         expect(find.byType(MedicalHistoryScreen), findsOneWidget);
         expect(tile.hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -247,6 +281,7 @@ class _Backend {
       );
     }
     final Object body = switch (path) {
+      '/api/analyses/7' => _analysis(7, '2026-10-01', 'sangre.pdf'),
       '/api/periods' || '/api/symptoms' => [],
       '/api/analyses' => [
         if (!empty) ...[
@@ -288,7 +323,44 @@ Map<String, dynamic> _analysis(
     'contentType': 'application/pdf',
     'sizeBytes': 1024,
   },
-  'results': [],
+  'results': id == 7
+      ? [
+          {
+            'id': 701,
+            'originalName': 'Resultado sin asociación',
+            'value': 'Negativo',
+            'valueType': 'QUALITATIVE',
+            'classification': 'UNCLASSIFIED',
+            'classificationReason': 'NON_NUMERIC_VALUE',
+          },
+          {
+            'id': 702,
+            'originalName': 'Resultado con rango ambiguo',
+            'value': '32',
+            'valueType': 'NUMERIC',
+            'unit': 'ng/mL',
+            'referenceRange': {
+              'originalText': 'Rango según condición informada en el PDF',
+            },
+            'classification': 'UNCLASSIFIED',
+            'classificationReason': 'AMBIGUOUS_REFERENCE_RANGE',
+            'association': {
+              'status': 'AMBIGUOUS',
+              'reason': 'MULTIPLE_MATCHES',
+              'biomarkerCode': null,
+            },
+          },
+          {
+            'id': 703,
+            'originalName': 'Resultado con límite',
+            'value': '< 5',
+            'valueType': 'NUMERIC_BOUND',
+            'unit': 'mg/dL',
+            'classification': 'UNCLASSIFIED',
+            'classificationReason': 'BOUNDED_VALUE',
+          },
+        ]
+      : [],
 };
 
 Map<String, dynamic> _study(
