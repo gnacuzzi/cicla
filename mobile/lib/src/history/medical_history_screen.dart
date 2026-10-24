@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 
 import '../analysis/biomarker_evolution_card.dart';
 import '../analysis/biomarker_evolution_screen.dart';
+import '../analysis/blood_analysis_document_screen.dart';
 import '../api/cicla_api_client.dart';
 import '../theme/cicla_feedback_panel.dart';
 import '../theme/cicla_theme.dart';
 import 'medical_history_controller.dart';
+import 'medical_history_documents.dart';
 import 'medical_history_state.dart';
 import 'medical_history_summary.dart';
 
@@ -73,6 +75,22 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
       ),
     );
     if (mounted) await _controller.load();
+  }
+
+  void _openDocument(MedicalHistoryStudy study) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => BloodAnalysisDocumentScreen(
+          apiClient: widget.apiClient,
+          analysisId: study.identity.id,
+          fileName: study.document.fileName,
+          isOtherStudy: study is MedicalHistoryOtherStudy,
+          displayName: study is MedicalHistoryOtherStudy
+              ? study.study.name
+              : null,
+        ),
+      ),
+    );
   }
 
   @override
@@ -226,11 +244,15 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                             ),
                     ),
                     const SizedBox(height: 20),
-                    const MedicalHistorySection(
-                      key: Key('medical-history-documents'),
+                    MedicalHistorySection(
+                      key: const Key('medical-history-documents'),
                       icon: Icons.picture_as_pdf_outlined,
                       title: 'PDFs cargados',
                       description: 'Los análisis de sangre confirmados y los otros estudios que cargaste.',
+                      child: MedicalHistoryDocuments(
+                        studies: view.studies,
+                        onOpen: _openDocument,
+                      ),
                     ),
                   ],
                 ],
