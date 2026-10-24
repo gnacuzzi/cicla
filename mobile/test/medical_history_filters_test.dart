@@ -1,0 +1,477 @@
+import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
+import 'package:cicla_mobile/src/api/cicla_api_client.dart';
+import 'package:cicla_mobile/src/calendar/calendar_dates.dart';
+import 'package:cicla_mobile/src/config/app_config.dart';
+import 'package:cicla_mobile/src/history/medical_history_screen.dart';
+import 'package:cicla_mobile/src/history/medical_history_summary.dart';
+import 'package:cicla_mobile/src/theme/cicla_theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final _month = DateTime(DateTime.now().year, DateTime.now().month);
+DateTime _day(int day) => DateTime(_month.year, _month.month, day);
+String _date(int day) => dateKey(_day(day));
+
+Future<void> _show(WidgetTester tester, _Api api, {double scale = 1}) async {
+  await tester.binding.setSurfaceSize(const Size(390, 844));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildCiclaTheme(),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(scale)),
+        child: child!,
+      ),
+      home: MedicalHistoryScreen(apiClient: api),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tap(WidgetTester tester, String key) async {
+  final target = find.byKey(Key(key));
+  if (target.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(target, -200);
+  }
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pick(WidgetTester tester, String field, int day) async {
+  await _tap(tester, 'history-filter-$field');
+  await tester.tap(find.byKey(Key('picker-day-${_date(day)}')));
+  await tester.tap(find.text('Aceptar'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _section(WidgetTester tester, String section) async {
+  await tester.scrollUntilVisible(
+    find.byKey(Key('medical-history-$section')),
+    200,
+  );
+  await tester.pumpAndSettle();
+}
+
+List<int> _periodIds(WidgetTester tester) => tester
+    .widgetList<MedicalHistoryMenstruationSummary>(
+      find.byType(MedicalHistoryMenstruationSummary),
+    )
+    .map((summary) => summary.menstruation.period.id)
+    .toList();
+
+List<int> _chartIds(WidgetTester tester) => tester
+    .widget<BiomarkerEvolutionChart>(
+      find.byKey(const ValueKey('evolution-chart-HGB-HGB|g/dL')),
+    )
+    .measurements
+    .map((measurement) => measurement.resultId)
+    .toList();
+
+void main() {
+  testWidgets(
+    'date interval selects older menstruations and restricts PDFs and chart sources',
+    (tester) async {
+      final api = _Api();
+      await _show(tester, api);
+      await _pick(tester, 'from', 1);
+      await _pick(tester, 'to', 14);
+      await _tap(tester, 'history-apply-filters');
+      await _section(tester, 'contraceptive');
+      expect(find.text('Pastillas'), findsOneWidget);
+      await _section(tester, 'menstruations');
+      expect(_periodIds(tester), [3, 2, 1]);
+      final menstruation = tester.widget<MedicalHistoryMenstruationSummary>(
+        find.byKey(const Key('medical-history-menstruation-3')),
+      );
+      expect(menstruation.menstruation.frequencies.single.days, 2);
+      await _section(tester, 'biomarkers');
+      expect(_chartIds(tester), [11, 12]);
+      await _section(tester, 'documents');
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-2')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('history-document-otherStudy-7')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-3')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('history-document-otherStudy-8')),
+        findsNothing,
+      );
+      expect(api.periodCalls, 1);
+    },
+  );
+
+  testWidgets(
+    'multiple study types affect documents and biomarkers while preserving menstruations',
+    (tester) async {
+      final api = _Api();
+      await _show(tester, api);
+      await _tap(tester, 'history-filter-type-ultrasound');
+      await _tap(tester, 'history-apply-filters');
+      await _section(tester, 'menstruations');
+      expect(_periodIds(tester), [4, 3, 2]);
+      await _section(tester, 'biomarkers');
+      expect(
+        find.text('No hay biomarcadores asociados a los PDFs seleccionados.'),
+        findsOneWidget,
+      );
+      expect(find.byType(BiomarkerEvolutionChart), findsNothing);
+      await _section(tester, 'documents');
+      expect(
+        find.byKey(const Key('history-document-otherStudy-7')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-1')),
+        findsNothing,
+      );
+
+      await _tap(tester, 'history-filter-type-bloodAnalysis');
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.byKey(const Key('history-filter-type-ultrasound')),
+            )
+            .selected,
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.byKey(const Key('history-filter-type-bloodAnalysis')),
+            )
+            .selected,
+        isTrue,
+      );
+      await _tap(tester, 'history-apply-filters');
+      await _section(tester, 'biomarkers');
+      expect(_chartIds(tester), [11, 12, 13]);
+      await _section(tester, 'documents');
+      expect(
+        find.byKey(const Key('history-document-otherStudy-7')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-3')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('history-document-otherStudy-8')),
+        findsNothing,
+      );
+      expect(api.periodCalls, 1);
+    },
+  );
+
+  testWidgets(
+    'combined filters survive table refresh and return from a study detail',
+    (tester) async {
+      final api = _Api();
+      await _show(tester, api);
+      await _pick(tester, 'from', 1);
+      await _pick(tester, 'to', 14);
+      await _tap(tester, 'history-filter-type-bloodAnalysis');
+      await _tap(tester, 'history-filter-type-ultrasound');
+      await _tap(tester, 'history-apply-filters');
+      await _section(tester, 'biomarkers');
+      await _tap(tester, 'open-measurements-HGB');
+      expect(find.byKey(const Key('evolution-measurement-11')), findsOneWidget);
+      expect(find.byKey(const Key('evolution-measurement-13')), findsNothing);
+      await tester.tap(find.byTooltip('Actualizar mediciones'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('evolution-measurement-12')), findsOneWidget);
+      expect(find.byKey(const Key('evolution-measurement-13')), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await _section(tester, 'documents');
+      await _tap(tester, 'history-document-bloodAnalysis-1');
+      expect(find.text('Detalle del estudio'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await _section(tester, 'documents');
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-3')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('history-document-otherStudy-7')),
+        findsOneWidget,
+      );
+      await _tap(tester, 'history-filter-from');
+      expect(find.text('DESDE'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Desde\n${shortDateLabel(_day(1))}'), findsOneWidget);
+      expect(find.text('Hasta\n${shortDateLabel(_day(14))}'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.byKey(const Key('history-filter-type-ultrasound')),
+            )
+            .selected,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'incomplete or reversed dates do not apply, and inclusive same-day filtering works',
+    (tester) async {
+      final api = _Api();
+      await _show(tester, api);
+      await _pick(tester, 'from', 20);
+      await _tap(tester, 'history-apply-filters');
+      expect(
+        find.text('Elegí ambas fechas para filtrar por intervalo.'),
+        findsOneWidget,
+      );
+      await _pick(tester, 'to', 10);
+      await _tap(tester, 'history-apply-filters');
+      expect(
+        find.text('La fecha Desde debe ser anterior o igual a Hasta.'),
+        findsOneWidget,
+      );
+      await _pick(tester, 'to', 20);
+      await _tap(tester, 'history-apply-filters');
+      expect(find.byKey(const Key('history-filter-error')), findsNothing);
+      await _section(tester, 'biomarkers');
+      expect(_chartIds(tester), [13]);
+      await _section(tester, 'documents');
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-3')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-1')),
+        findsNothing,
+      );
+      expect(api.periodCalls, 1);
+    },
+  );
+
+  testWidgets(
+    'empty filter results are distinguished from missing registrations and can be cleared',
+    (tester) async {
+      final api = _Api();
+      await _show(tester, api);
+      await _pick(tester, 'from', 25);
+      await _pick(tester, 'to', 26);
+      await _tap(tester, 'history-filter-type-papSmear');
+      await _tap(tester, 'history-apply-filters');
+      await _section(tester, 'contraceptive');
+      expect(find.text('Pastillas'), findsOneWidget);
+      await _section(tester, 'menstruations');
+      expect(
+        find.text('No hay menstruaciones para el intervalo elegido.'),
+        findsOneWidget,
+      );
+      await _section(tester, 'documents');
+      expect(
+        find.text('No hay PDFs para los filtros elegidos.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Todavía no tenés PDFs en tu historia médica.'),
+        findsNothing,
+      );
+      await _tap(tester, 'history-clear-filters');
+      expect(find.text('Desde'), findsOneWidget);
+      expect(find.text('Hasta'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.byKey(const Key('history-filter-all-types')),
+            )
+            .selected,
+        isTrue,
+      );
+      await _section(tester, 'menstruations');
+      expect(_periodIds(tester), [4, 3, 2]);
+      await _section(tester, 'documents');
+      expect(
+        find.byKey(const Key('history-document-otherStudy-8')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-1')),
+        findsOneWidget,
+      );
+      expect(api.periodCalls, 1);
+    },
+  );
+
+  testWidgets('filter controls and multiple selection fit with enlarged text', (
+    tester,
+  ) async {
+    await _show(tester, _Api(), scale: 2);
+    expect(find.text('Filtrar historia'), findsOneWidget);
+    await _tap(tester, 'history-filter-type-bloodAnalysis');
+    await _tap(tester, 'history-filter-type-ultrasound');
+    await _tap(tester, 'history-apply-filters');
+    await _section(tester, 'contraceptive');
+    expect(find.text('Pastillas'), findsOneWidget);
+    expect(find.byType(Scrollable), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _Api extends CiclaApiClient {
+  _Api() : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
+  int periodCalls = 0;
+
+  @override
+  Future<ContraceptiveSelection?> getCurrentContraceptive() async =>
+      ContraceptiveSelection(
+        id: 1,
+        patientId: 1,
+        methodCode: 'PILL',
+        methodDisplayName: 'Pastillas',
+        methodName: 'Marca A',
+        methodActive: true,
+        selectedAt: _day(28),
+        endedAt: null,
+        current: true,
+      );
+
+  @override
+  Future<List<PeriodRegistration>> getPeriods() async {
+    periodCalls++;
+    return [
+      for (final (index, day) in [2, 8, 14, 20].indexed)
+        PeriodRegistration(id: index + 1, patientId: 1, startDate: _date(day)),
+    ];
+  }
+
+  @override
+  Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async => [
+    SymptomRegistration(
+      id: 1,
+      patientId: 1,
+      date: _date(14),
+      symptom: 'Cansancio',
+    ),
+    SymptomRegistration(
+      id: 2,
+      patientId: 1,
+      date: _date(18),
+      symptom: 'Cansancio',
+    ),
+  ];
+
+  @override
+  Future<List<BloodAnalysis>> getBloodAnalyses() async => [
+    for (var id = 1; id <= 3; id++) _analysis(id),
+  ];
+
+  @override
+  Future<BloodAnalysis> getBloodAnalysis(int id) async => _analysis(id);
+
+  @override
+  Future<List<OtherStudy>> getOtherStudies() async => [
+    OtherStudy(
+      id: 7,
+      name: 'Ecografía',
+      document: _document(7),
+      createdAt: _day(28),
+      studyDate: _day(12),
+      category: OtherStudyCategory.ultrasound,
+    ),
+    OtherStudy(
+      id: 8,
+      name: 'PAP',
+      document: _document(8),
+      createdAt: _day(28),
+      studyDate: _day(22),
+      category: OtherStudyCategory.papSmear,
+    ),
+  ];
+
+  @override
+  Future<BiomarkerEvolution> getBiomarkerEvolution(String code) async =>
+      BiomarkerEvolution.fromJson({
+        'biomarker': {'code': 'HGB', 'displayName': 'Hemoglobina'},
+        'measurements': [
+          for (var id = 1; id <= 3; id++)
+            {
+              'resultId': id + 10,
+              'analysisId': id,
+              'analysisDate': _analysis(id).analysisDate,
+              'originalName': 'Hemoglobina',
+              'value': '12',
+              'valueType': 'NUMERIC',
+              'unit': 'g/dL',
+              'classification': 'UNCLASSIFIED',
+              'classificationReason': 'MISSING_REFERENCE_RANGE',
+              'document': {'fileName': 'blood-$id.pdf'},
+              'plot': {
+                'eligibility': 'ELIGIBLE',
+                'seriesKey': 'HGB|g/dL',
+                'exclusionReason': null,
+              },
+            },
+        ],
+        'series': [
+          {
+            'key': 'HGB|g/dL',
+            'unit': 'g/dL',
+            'points': [
+              for (var id = 1; id <= 3; id++)
+                {
+                  'resultId': id + 10,
+                  'analysisDate': _analysis(id).analysisDate,
+                  'numericValue': 12,
+                },
+            ],
+          },
+        ],
+      });
+}
+
+BloodAnalysisDocument _document(int id) => BloodAnalysisDocument(
+  id: id,
+  fileName: 'study-$id.pdf',
+  contentType: 'application/pdf',
+  sizeBytes: 100,
+);
+
+BloodAnalysis _analysis(int id) => BloodAnalysis(
+  id: id,
+  status: 'CONFIRMED',
+  extractionStatus: 'COMPLETED',
+  analysisDate: _date([1, 10, 20][id - 1]),
+  document: _document(id),
+  results: [
+    BloodAnalysisResult(
+      id: id + 10,
+      originalName: 'Hemoglobina',
+      value: '12',
+      valueType: 'NUMERIC',
+      unit: 'g/dL',
+      referenceRange: null,
+      classification: 'UNCLASSIFIED',
+      association: const BloodAnalysisAssociation(
+        status: 'MATCHED',
+        reason: 'EXACT_MATCH',
+        biomarkerCode: 'HGB',
+      ),
+    ),
+  ],
+);

@@ -11,6 +11,7 @@ import '../theme/cicla_feedback_panel.dart';
 import '../theme/cicla_theme.dart';
 import 'medical_history_controller.dart';
 import 'medical_history_documents.dart';
+import 'medical_history_filters.dart';
 import 'medical_history_state.dart';
 import 'medical_history_summary.dart';
 
@@ -163,8 +164,16 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                       description: 'Revisá tu conexión e intentá de nuevo.',
                       actionLabel: 'Reintentar',
                       onAction: _controller.load,
-                    )
-                  else if (view != null) ...[
+                    ),
+                  if (state.status != MedicalHistoryLoadStatus.ready)
+                    const SizedBox(height: 20),
+                  MedicalHistoryFilterControls(
+                    key: const Key('medical-history-filters'),
+                    filters: state.filters,
+                    onApply: _controller.setFilters,
+                  ),
+                  const SizedBox(height: 20),
+                  if (view != null) ...[
                     MedicalHistorySection(
                       key: const Key('medical-history-contraceptive'),
                       icon: Icons.medication_outlined,
@@ -183,9 +192,11 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                       description:
                           'Sus fechas y los síntomas más comunes de sus días.',
                       child: view.menstruations.isEmpty
-                          ? const Text(
-                              'Todavía no registraste menstruaciones.',
-                              style: TextStyle(
+                          ? Text(
+                              state.filters.dateRange != null
+                                  ? 'No hay menstruaciones para el intervalo elegido.'
+                                  : 'Todavía no registraste menstruaciones.',
+                              style: const TextStyle(
                                 color: CiclaColors.muted,
                                 height: 1.6,
                               ),
@@ -225,9 +236,11 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                       title: 'Biomarcadores',
                       description: 'La evolución de tus mediciones y su estudio de origen.',
                       child: view.biomarkers.isEmpty
-                          ? const Text(
-                              'Todavía no hay biomarcadores asociados a tus análisis confirmados.',
-                              style: TextStyle(
+                          ? Text(
+                              state.filters.isActive
+                                  ? 'No hay biomarcadores asociados a los PDFs seleccionados.'
+                                  : 'Todavía no hay biomarcadores asociados a tus análisis confirmados.',
+                              style: const TextStyle(
                                 color: CiclaColors.muted,
                                 height: 1.6,
                               ),
@@ -265,6 +278,7 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                       child: MedicalHistoryDocuments(
                         studies: view.studies,
                         onOpen: _openStudy,
+                        filtered: state.filters.isActive,
                       ),
                     ),
                   ],

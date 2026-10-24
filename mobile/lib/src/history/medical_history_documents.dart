@@ -11,17 +11,21 @@ class MedicalHistoryDocuments extends StatelessWidget {
     super.key,
     required this.studies,
     required this.onOpen,
+    this.filtered = false,
   });
 
   final List<MedicalHistoryStudy> studies;
   final ValueChanged<MedicalHistoryStudy> onOpen;
+  final bool filtered;
 
   @override
   Widget build(BuildContext context) {
     if (studies.isEmpty) {
-      return const Text(
-        'Todavía no tenés PDFs en tu historia médica.',
-        style: TextStyle(color: CiclaColors.muted, height: 1.6),
+      return Text(
+        filtered
+            ? 'No hay PDFs para los filtros elegidos.'
+            : 'Todavía no tenés PDFs en tu historia médica.',
+        style: const TextStyle(color: CiclaColors.muted, height: 1.6),
       );
     }
     return Column(

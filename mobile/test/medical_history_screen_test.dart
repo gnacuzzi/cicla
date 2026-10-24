@@ -30,7 +30,19 @@ Future<void> _showHistory(
       home: MedicalHistoryScreen(apiClient: api ?? _emptyApi()),
     ),
   );
-  if (settle) await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+    if (find
+        .byKey(const Key('medical-history-load-error'))
+        .evaluate()
+        .isEmpty) {
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('medical-history-contraceptive')),
+        200,
+      );
+      await tester.pumpAndSettle();
+    }
+  }
 }
 
 void main() {
@@ -169,6 +181,10 @@ void main() {
     symptoms.complete(http.Response('[]', 200));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('medical-history-loading')), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('medical-history-contraceptive')),
+      200,
+    );
     expect(
       find.byKey(const Key('medical-history-contraceptive')),
       findsOneWidget,
@@ -196,6 +212,10 @@ void main() {
       await tester.tap(find.text('Reintentar'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('medical-history-load-error')), findsNothing);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('medical-history-contraceptive')),
+        200,
+      );
       expect(
         find.byKey(const Key('medical-history-contraceptive')),
         findsOneWidget,

@@ -18,6 +18,87 @@ const _paths = {
 };
 
 void main() {
+  test(
+    'combines filters locally and retains them across source reloads',
+    () async {
+      var calls = 0;
+      final controller = MedicalHistoryController(
+        apiClient: _api((request) {
+          calls++;
+          return _response(request.url.path);
+        }),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      final filters = MedicalHistoryFilters(
+        dateRange: MedicalHistoryDateRange(
+          from: DateTime(2026, 9, 1),
+          to: DateTime(2026, 9, 30),
+        ),
+        studyCategories: {MedicalHistoryStudyCategory.ultrasound},
+      );
+      controller.setFilters(filters);
+      expect(calls, 5);
+      expect(
+        controller.state.view!.studies.single,
+        isA<MedicalHistoryOtherStudy>(),
+      );
+      expect(controller.state.view!.biomarkers, isEmpty);
+      expect(controller.state.view!.menstruations.single.period.id, 7);
+      expect(controller.state.view!.currentContraceptive, isNotNull);
+
+      await controller.load();
+      expect(controller.state.filters, same(filters));
+      expect(
+        controller.state.view!.studies.single,
+        isA<MedicalHistoryOtherStudy>(),
+      );
+      controller.setFilters(const MedicalHistoryFilters.none());
+      expect(controller.state.view!.studies, hasLength(2));
+      expect(controller.state.view!.biomarkers.keys, ['HGB']);
+      expect(calls, 10);
+    },
+  );
+
+  for (final failing in [false, true]) {
+    test(
+      'keeps filters changed during a pending ${failing ? 'failed' : 'successful'} load',
+      () async {
+        final pending = <String, Completer<http.Response>>{};
+        final controller = MedicalHistoryController(
+          apiClient: _api((request) {
+            final response = Completer<http.Response>();
+            pending[request.url.path] = response;
+            return response.future;
+          }),
+        );
+        addTearDown(controller.dispose);
+        final loading = controller.load();
+        await _flush();
+        final filters = MedicalHistoryFilters(
+          studyCategories: {MedicalHistoryStudyCategory.papSmear},
+        );
+        controller.setFilters(filters);
+        for (final entry in pending.entries) {
+          entry.value.complete(
+            failing && entry.key == '/api/symptoms'
+                ? http.Response('', 500)
+                : _response(entry.key),
+          );
+        }
+        await loading;
+        expect(controller.state.filters, same(filters));
+        expect(
+          controller.state.status,
+          failing
+              ? MedicalHistoryLoadStatus.failure
+              : MedicalHistoryLoadStatus.ready,
+        );
+        if (!failing) expect(controller.state.view!.studies, isEmpty);
+      },
+    );
+  }
+
   test('loads all five authenticated sources before publishing a complete snapshot', () async {
     final pending = <String, Completer<http.Response>>{};
     final requests = <http.Request>[];

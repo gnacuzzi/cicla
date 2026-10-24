@@ -55,6 +55,8 @@ class MedicalHistoryFilters {
   /// Empty means all PDF categories. This filter never excludes menstruations.
   final Set<MedicalHistoryStudyCategory> studyCategories;
 
+  bool get isActive => dateRange != null || studyCategories.isNotEmpty;
+
   bool includesStudy(MedicalHistoryStudy study) =>
       (dateRange == null || dateRange!.contains(study.date)) &&
       (studyCategories.isEmpty || studyCategories.contains(study.category));
@@ -298,10 +300,10 @@ class MedicalHistoryView {
 enum MedicalHistoryLoadStatus { initial, loading, ready, failure }
 
 class MedicalHistoryState {
-  const MedicalHistoryState.initial()
-    : status = MedicalHistoryLoadStatus.initial,
-      filters = const MedicalHistoryFilters.none(),
-      snapshot = null;
+  const MedicalHistoryState.initial({
+    this.filters = const MedicalHistoryFilters.none(),
+  }) : status = MedicalHistoryLoadStatus.initial,
+       snapshot = null;
 
   const MedicalHistoryState.loading({required this.filters})
     : status = MedicalHistoryLoadStatus.loading,

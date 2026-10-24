@@ -117,6 +117,10 @@ void main() {
       await tester.tap(find.byTooltip('Historia médica'));
       await tester.pumpAndSettle();
       expect(find.byType(MedicalHistoryScreen), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('medical-history-contraceptive')),
+        200,
+      );
       expect(find.text('Anticonceptivo actual'), findsOneWidget);
 
       await tester.pageBack();

@@ -15,6 +15,26 @@ class MedicalHistoryController extends ChangeNotifier {
 
   MedicalHistoryState get state => _state;
 
+  void setFilters(MedicalHistoryFilters filters) {
+    if (_disposed) return;
+    _state = switch (_state.status) {
+      MedicalHistoryLoadStatus.initial => MedicalHistoryState.initial(
+        filters: filters,
+      ),
+      MedicalHistoryLoadStatus.loading => MedicalHistoryState.loading(
+        filters: filters,
+      ),
+      MedicalHistoryLoadStatus.failure => MedicalHistoryState.failure(
+        filters: filters,
+      ),
+      MedicalHistoryLoadStatus.ready => MedicalHistoryState.ready(
+        filters: filters,
+        data: _state.snapshot!,
+      ),
+    };
+    notifyListeners();
+  }
+
   Future<void> load() async {
     if (_disposed) return;
     final version = ++_loadVersion;
@@ -38,10 +58,13 @@ class MedicalHistoryController extends ChangeNotifier {
         analyses: analyses,
         otherStudies: otherStudies,
       );
-      _state = MedicalHistoryState.ready(filters: filters, data: snapshot);
+      _state = MedicalHistoryState.ready(
+        filters: _state.filters,
+        data: snapshot,
+      );
     } catch (_) {
       if (_disposed || version != _loadVersion) return;
-      _state = MedicalHistoryState.failure(filters: filters);
+      _state = MedicalHistoryState.failure(filters: _state.filters);
     }
     notifyListeners();
   }
