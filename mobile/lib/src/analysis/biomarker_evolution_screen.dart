@@ -7,6 +7,8 @@ import '../theme/cicla_feedback_panel.dart';
 import 'biomarker_evolution_chart.dart';
 import 'blood_analysis_detail_screen.dart';
 import 'blood_analysis_document_screen.dart';
+import 'result_classification_badge.dart';
+import 'result_classification_explanation.dart';
 
 class BiomarkerEvolutionScreen extends StatefulWidget {
   const BiomarkerEvolutionScreen({super.key, required this.apiClient});
@@ -331,6 +333,7 @@ class _BiomarkerCardState extends State<_BiomarkerCard>
                 BiomarkerEvolutionChart(
                   key: ValueKey('evolution-chart-${widget.code}-${series.key}'),
                   series: series,
+                  measurements: evolution.measurements,
                   onOpen: () => widget.onOpen(evolution),
                 ),
                 const SizedBox(height: 12),
@@ -517,8 +520,7 @@ class _BiomarkerMeasurementsScreenState
                 DataColumn(label: Text('Valor')),
                 DataColumn(label: Text('Unidad')),
                 DataColumn(label: Text('Rango de referencia')),
-                DataColumn(label: Text('Resultado')),
-                DataColumn(label: Text('Gráfico')),
+                DataColumn(label: Text('Clasificación')),
               ],
               rows: [
                 for (final measurement in measurements)
@@ -557,23 +559,26 @@ class _BiomarkerMeasurementsScreenState
                         ),
                       ),
                       DataCell(
-                        SizedBox(
-                          width: 150,
-                          child: Text(
-                            _text(measurement.originalName, 'Sin nombre'),
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                      DataCell(
-                        SizedBox(
-                          width: 170,
-                          child: Text(
-                            measurement.plotEligibility == 'ELIGIBLE'
-                                ? 'Incluida'
-                                : _exclusion(measurement.exclusionReason),
-                            style: const TextStyle(fontSize: 12),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: SizedBox(
+                            width: 220,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                ResultClassificationBadge(
+                                  key: ValueKey(
+                                    'evolution-classification-${measurement.resultId}',
+                                  ),
+                                  classification: measurement.classification,
+                                ),
+                                ResultClassificationExplanation(
+                                  classification: measurement.classification,
+                                  reason: measurement.classificationReason,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -614,6 +619,18 @@ class _MeasurementDetail extends StatelessWidget {
         Text(
           _value(measurement.value, measurement.unit),
           style: editorialStyle.copyWith(fontSize: 30),
+        ),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ResultClassificationBadge(
+            key: const Key('measurement-classification'),
+            classification: measurement.classification,
+          ),
+        ),
+        ResultClassificationExplanation(
+          classification: measurement.classification,
+          reason: measurement.classificationReason,
         ),
         const SizedBox(height: 12),
         Text(_date(measurement.date)),

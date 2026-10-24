@@ -6,6 +6,8 @@ import '../theme/cicla_theme.dart';
 import 'blood_analysis_document_screen.dart';
 import 'blood_analysis_review_screen.dart';
 import 'file_size_label.dart';
+import 'result_classification_badge.dart';
+import 'result_classification_explanation.dart';
 
 class BloodAnalysisDetailScreen extends StatefulWidget {
   const BloodAnalysisDetailScreen({
@@ -366,7 +368,6 @@ class _ResultCard extends StatelessWidget {
     final name = result.originalName?.trim();
     final value = result.value?.trim();
     final unit = result.unit?.trim();
-    final classification = _classification(result.classification);
     final range = _rangeLabel(result.referenceRange);
     return Container(
       key: Key('analysis-result-${result.id}'),
@@ -401,22 +402,12 @@ class _ResultCard extends StatelessWidget {
                       ].join(' '),
                 style: editorialStyle.copyWith(fontSize: 24),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                decoration: BoxDecoration(
-                  color: classification.background,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  classification.label,
-                  style: TextStyle(
-                    color: classification.foreground,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
+              ResultClassificationBadge(classification: result.classification),
             ],
+          ),
+          ResultClassificationExplanation(
+            classification: result.classification,
+            reason: result.classificationReason,
           ),
           if (range != null) ...[
             const SizedBox(height: 10),
@@ -454,31 +445,6 @@ class _DetailError extends StatelessWidget {
     ),
   );
 }
-
-({String label, Color foreground, Color background}) _classification(
-  String value,
-) => switch (value) {
-  'WITHIN_RANGE' => (
-    label: 'Dentro del rango',
-    foreground: CiclaColors.success,
-    background: const Color(0xFFE4F1ED),
-  ),
-  'BELOW_RANGE' => (
-    label: 'Bajo',
-    foreground: CiclaColors.primary,
-    background: CiclaColors.softRose,
-  ),
-  'ABOVE_RANGE' => (
-    label: 'Alto',
-    foreground: CiclaColors.error,
-    background: CiclaColors.softRose,
-  ),
-  _ => (
-    label: 'Sin clasificar',
-    foreground: CiclaColors.muted,
-    background: CiclaColors.background,
-  ),
-};
 
 String? _rangeLabel(BloodAnalysisReferenceRange? range) {
   if (range == null) return null;

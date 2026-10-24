@@ -4,16 +4,19 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../theme/cicla_theme.dart';
+import 'result_classification.dart';
 
 /// Each chart renders one backend series; incompatible units never share axes.
 class BiomarkerEvolutionChart extends StatelessWidget {
   const BiomarkerEvolutionChart({
     super.key,
     required this.series,
+    required this.measurements,
     required this.onOpen,
   });
 
   final BiomarkerSeries series;
+  final List<BiomarkerMeasurement> measurements;
   final VoidCallback onOpen;
 
   @override
@@ -28,6 +31,9 @@ class BiomarkerEvolutionChart extends StatelessWidget {
         'Esta serie no tiene valores disponibles para graficar.',
       );
     }
+    final byResultId = {
+      for (final measurement in measurements) measurement.resultId: measurement,
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -42,6 +48,7 @@ class BiomarkerEvolutionChart extends StatelessWidget {
             key: ValueKey('open-chart-${series.key}'),
             onTap: onOpen,
             child: Semantics(
+              explicitChildNodes: true,
               label:
                   'Gráfico en ${series.unit}. ${points.length} mediciones. Abrir tabla por fecha.',
               child: LayoutBuilder(
@@ -50,32 +57,140 @@ class BiomarkerEvolutionChart extends StatelessWidget {
                     points,
                     Size(constraints.maxWidth, 200),
                   );
-                  return CustomPaint(
-                    size: Size(constraints.maxWidth, 200),
-                    painter: _EvolutionPainter(
-                      geometry,
-                      Theme.of(context).textTheme.bodySmall!
-                          .copyWith(color: CiclaColors.muted, fontSize: 10),
-                    ),
+                  return Stack(
+                    children: [
+                      CustomPaint(
+                        size: Size(constraints.maxWidth, 200),
+                        painter: _EvolutionPainter(
+                          geometry,
+                          Theme.of(context).textTheme.bodySmall!
+                              .copyWith(color: CiclaColors.muted, fontSize: 10),
+                        ),
+                      ),
+                      for (final point in points)
+                        Positioned(
+                          left: geometry.position(point).dx - 9,
+                          top: geometry.position(point).dy - 9,
+                          child: _pointMarker(
+                            point,
+                            byResultId[point.resultId],
+                          ),
+                        ),
+                    ],
                   );
                 },
               ),
             ),
           ),
         ),
-        Text(
-          points.length == 1
-              ? 'Hay una sola medición en esta unidad'
-              : '',
-          style: const TextStyle(
-            fontSize: 12,
-            color: CiclaColors.muted,
-            height: 1.5,
-          ),
+        const SizedBox(height: 8),
+        Wrap(
+          key: ValueKey('chart-legend-${series.key}'),
+          spacing: 14,
+          runSpacing: 8,
+          children: [
+            for (final classification in ResultClassification.values)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _ClassificationMarker(classification: classification),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      classification.label,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+          ],
         ),
+        if (points.length == 1) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Hay una sola medición en esta unidad',
+            style: const TextStyle(
+              fontSize: 12,
+              color: CiclaColors.muted,
+              height: 1.5,
+            ),
+          ),
+        ],
       ],
     );
   }
+
+  Widget _pointMarker(BiomarkerPoint point, BiomarkerMeasurement? measurement) {
+    final classification = ResultClassification.fromApi(
+      measurement?.classification,
+    );
+    final explanation = classification.explanation(
+      measurement?.classificationReason,
+    );
+    final description =
+        '${_shortDate(point.date, fullYear: true)}: '
+        '${measurement?.value ?? _axisNumber(point.value)} '
+        '${series.unit}. ${classification.label}.'
+        '${explanation == null ? '' : ' $explanation'}';
+    return Semantics(
+      key: ValueKey('chart-point-${series.key}-${point.resultId}'),
+      container: true,
+      label: description,
+      child: Tooltip(
+        message: description,
+        excludeFromSemantics: true,
+        child: _ClassificationMarker(classification: classification),
+      ),
+    );
+  }
+}
+
+class _ClassificationMarker extends StatelessWidget {
+  const _ClassificationMarker({required this.classification});
+
+  final ResultClassification classification;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 18,
+    child: CustomPaint(painter: _MarkerPainter(classification)),
+  );
+}
+
+class _MarkerPainter extends CustomPainter {
+  const _MarkerPainter(this.classification);
+
+  final ResultClassification classification;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    const radius = 6.0;
+    final paint = Paint()..color = classification.foreground;
+    // Keep the connecting line from changing the appearance of the symbol.
+    canvas.drawCircle(center, 9, Paint()..color = CiclaColors.surface);
+    if (classification == ResultClassification.unclassified) {
+      canvas.drawCircle(center, 5, Paint()..color = const Color(0xFF757575));
+      return;
+    }
+    if (classification == ResultClassification.withinRange) {
+      canvas.drawCircle(center, radius, paint);
+      canvas.drawCircle(center, 2.5, Paint()..color = CiclaColors.surface);
+      return;
+    }
+    final direction = classification == ResultClassification.aboveRange
+        ? -1
+        : 1;
+    final path = Path()
+      ..moveTo(center.dx, center.dy + direction * radius)
+      ..lineTo(center.dx + radius, center.dy - direction * radius)
+      ..lineTo(center.dx - radius, center.dy - direction * radius);
+    canvas.drawPath(path..close(), paint);
+  }
+
+  @override
+  bool shouldRepaint(_MarkerPainter oldDelegate) =>
+      classification != oldDelegate.classification;
 }
 
 class _ChartGeometry {
@@ -194,11 +309,6 @@ class _EvolutionPainter extends CustomPainter {
       }
     }
     canvas.drawPath(path, line);
-    for (final point in geometry.points) {
-      final position = geometry.position(point);
-      canvas.drawCircle(position, 5, Paint()..color = CiclaColors.primary);
-      canvas.drawCircle(position, 2.5, Paint()..color = CiclaColors.surface);
-    }
   }
 
   void _text(
@@ -222,8 +332,8 @@ class _EvolutionPainter extends CustomPainter {
       geometry != oldDelegate.geometry || axisStyle != oldDelegate.axisStyle;
 }
 
-String _shortDate(DateTime date) =>
-    '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${(date.year % 100).toString().padLeft(2, '0')}';
+String _shortDate(DateTime date, {bool fullYear = false}) =>
+    '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${fullYear ? date.year : (date.year % 100).toString().padLeft(2, '0')}';
 
 String _axisNumber(double value) {
   if (value == 0) return '0';

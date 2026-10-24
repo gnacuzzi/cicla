@@ -3,7 +3,9 @@ import 'dart:convert';
 
 import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
 import 'package:cicla_mobile/src/analysis/biomarker_evolution_screen.dart';
+import 'package:cicla_mobile/src/analysis/blood_analysis_detail_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
+import 'package:cicla_mobile/src/analysis/result_classification_badge.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/calendar/cycle_calendar_screen.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
@@ -12,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:pdfrx/pdfrx.dart';
 
 const _config = AppConfig(apiBaseUrl: 'http://localhost:8080');
 
@@ -35,6 +38,460 @@ Future<void> _show(
 }
 
 void main() {
+  registerCombinedEvolutionFlowTest();
+
+  for (final scenario in [
+    (
+      reason: 'AMBIGUOUS_REFERENCE_RANGE',
+      value: '120',
+      type: 'NUMERIC',
+      message: 'El rango informado es ambiguo o depende de condiciones.',
+    ),
+    (
+      reason: 'MISSING_REFERENCE_RANGE',
+      value: '120',
+      type: 'NUMERIC',
+      message: 'El estudio no informa un rango de referencia.',
+    ),
+    (
+      reason: 'NON_NUMERIC_VALUE',
+      value: 'Negativo',
+      type: 'QUALITATIVE',
+      message: 'El resultado no es numérico.',
+    ),
+    (
+      reason: 'BOUNDED_VALUE',
+      value: '< 5',
+      type: 'NUMERIC_BOUND',
+      message: 'El resultado expresa un límite.',
+    ),
+    (
+      reason: 'UNPARSABLE_VALUE',
+      value: '12?',
+      type: 'NUMERIC',
+      message: 'No se pudo interpretar el valor del resultado.',
+    ),
+    (
+      reason: 'UNPARSABLE_REFERENCE_RANGE',
+      value: '120',
+      type: 'NUMERIC',
+      message: 'No se pudieron interpretar los límites del rango de referencia para comparar este resultado.',
+    ),
+    (
+      reason: 'FUTURE_REASON',
+      value: '120',
+      type: 'NUMERIC',
+      message:
+          'No se pudo clasificar este resultado con la información disponible.',
+    ),
+    (
+      reason: '',
+      value: '120',
+      type: 'NUMERIC',
+      message:
+          'No se pudo clasificar este resultado con la información disponible.',
+    ),
+  ]) {
+    testWidgets(
+      'explains unclassified ${scenario.reason.isEmpty ? 'missing reason' : scenario.reason} across evolution and analysis',
+      (tester) async {
+        final backend = _Backend();
+        const ambiguousRange = 'Condición A: 70 a 100\nCondición B: 100 a 140';
+        final numericValue = num.tryParse(scenario.value);
+        final measurement =
+            _measurement(
+                501,
+                '2026-08-01',
+                numericValue,
+                value: scenario.value,
+                exclusion: numericValue == null
+                    ? switch (scenario.reason) {
+                        'NON_NUMERIC_VALUE' => 'NON_NUMERIC_VALUE',
+                        'BOUNDED_VALUE' => 'BOUNDED_VALUE',
+                        _ => 'INVALID_NUMERIC_VALUE',
+                      }
+                    : null,
+              )
+              ..['valueType'] = scenario.type
+              ..['classificationReason'] = scenario.reason;
+        if (scenario.reason == 'MISSING_REFERENCE_RANGE') {
+          measurement['referenceRange'] = null;
+        } else if (scenario.reason == 'AMBIGUOUS_REFERENCE_RANGE') {
+          measurement['referenceRange'] = {
+            'minimum': '70',
+            'maximum': '100',
+            'originalText': ambiguousRange,
+          };
+        } else if (scenario.reason == 'UNPARSABLE_REFERENCE_RANGE') {
+          measurement['referenceRange'] = {
+            'minimum': '?',
+            'maximum': null,
+            'originalText': 'Intervalo no interpretable',
+          };
+        }
+        backend.evolutions['glucose'] = _evolution(
+          'glucose',
+          'Glucosa plasmática',
+          [measurement],
+        );
+        backend.analyses = [
+          _analysis(
+            results: [
+              _result(501, 'Glucosa', 'glucose')
+                ..['value'] = scenario.value
+                ..['valueType'] = scenario.type
+                ..['referenceRange'] = measurement['referenceRange']
+                ..['classificationReason'] = scenario.reason.isEmpty
+                    ? null
+                    : scenario.reason,
+            ],
+          ),
+        ];
+        await _show(tester, backend.client, width: 320);
+        final point = find.byKey(
+          const ValueKey('chart-point-glucose|mg/dL-501'),
+        );
+        if (numericValue != null) {
+          expect(
+            tester.widget<Semantics>(point).properties.label,
+            contains(scenario.message),
+          );
+        } else {
+          expect(point, findsNothing);
+        }
+        final openTable = find.byKey(
+          const ValueKey('open-measurements-glucose'),
+        );
+        await tester.scrollUntilVisible(
+          openTable,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(openTable);
+        await tester.pumpAndSettle();
+        await tester.tap(openTable);
+        await tester.pumpAndSettle();
+        final tableReason = find.descendant(
+          of: find.byType(DataTable),
+          matching: find.text(scenario.message),
+        );
+        await tester.ensureVisible(tableReason);
+        await tester.pumpAndSettle();
+        await tester.tap(tableReason);
+        await tester.pumpAndSettle();
+        final sheet = find.byType(BottomSheet);
+        final sheetReason = find.descendant(
+          of: sheet,
+          matching: find.text(scenario.message),
+        );
+        expect(sheetReason, findsOneWidget);
+        expect(tester.widget<Text>(sheetReason).maxLines, isNull);
+        expect(
+          find.descendant(of: sheet, matching: find.text('Sin clasificar')),
+          findsOneWidget,
+        );
+        if (scenario.reason == 'AMBIGUOUS_REFERENCE_RANGE') {
+          expect(
+            find.descendant(
+              of: sheet,
+              matching: find.text('Rango de referencia: $ambiguousRange'),
+            ),
+            findsOneWidget,
+          );
+        }
+        final openAnalysis = find.byKey(const Key('evolution-open-analysis'));
+        await tester.ensureVisible(openAnalysis);
+        await tester.tap(openAnalysis);
+        await tester.pumpAndSettle();
+        final result = find.byKey(const Key('analysis-result-501'));
+        await tester.scrollUntilVisible(result, 200);
+        expect(
+          find.descendant(of: result, matching: find.text(scenario.message)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: result, matching: find.text('Sin clasificar')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'chart joins classifications by result ID and exposes its legend and point descriptions',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final backend = _Backend();
+      final evolution = _evolution('glucose', 'Glucosa plasmática', [
+        _measurement(504, '2026-10-02', 120)
+          ..['classification'] = 'UNCLASSIFIED'
+          ..['classificationReason'] = 'AMBIGUOUS_REFERENCE_RANGE',
+        _measurement(502, '2026-10-01', 60)..['classification'] = 'BELOW_RANGE',
+        _measurement(505, '2026-10-05', 120)
+          ..['classification'] = 'FUTURE_STATUS',
+        _measurement(501, '2026-10-04', 120)
+          ..['classification'] = 'ABOVE_RANGE',
+        _measurement(503, '2026-10-03', 92)
+          ..['classification'] = 'WITHIN_RANGE',
+        _measurement(
+          506,
+          '2026-10-06',
+          null,
+          value: '< 5',
+          exclusion: 'BOUNDED_VALUE',
+        ),
+      ]);
+      // A series point without matching context must not acquire another result's status.
+      ((evolution['series'] as List).single['points'] as List).add({
+        'resultId': 507,
+        'analysisId': 47,
+        'analysisDate': '2026-10-06',
+        'numericValue': 88,
+      });
+      backend.evolutions['glucose'] = evolution;
+      await _show(tester, backend.client, width: 320);
+      const descriptions = {
+        501: '04/10/2026: 120 mg/dL. Alto.',
+        502: '01/10/2026: 60 mg/dL. Bajo.',
+        503: '03/10/2026: 92 mg/dL. Dentro del rango.',
+        504: '02/10/2026: 120 mg/dL. Sin clasificar. El rango informado es ambiguo o depende de condiciones.',
+        505: '05/10/2026: 120 mg/dL. Sin clasificar. El estudio no informa un rango de referencia.',
+        507: '06/10/2026: 88 mg/dL. Sin clasificar. No se pudo clasificar este resultado con la información disponible.',
+      };
+      for (final entry in descriptions.entries) {
+        final point = find.byKey(
+          ValueKey('chart-point-glucose|mg/dL-${entry.key}'),
+        );
+        expect(tester.getSemantics(point).label, entry.value);
+        expect(
+          find.descendant(of: point, matching: find.byTooltip(entry.value)),
+          findsOneWidget,
+        );
+      }
+      expect(
+        find.byKey(const ValueKey('chart-point-glucose|mg/dL-506')),
+        findsNothing,
+      );
+      final legend = find.byKey(const ValueKey('chart-legend-glucose|mg/dL'));
+      for (final label in [
+        'Alto',
+        'Bajo',
+        'Dentro del rango',
+        'Sin clasificar',
+      ]) {
+        expect(
+          find.descendant(of: legend, matching: find.text(label)),
+          findsOneWidget,
+        );
+      }
+      // A tap on a symbol retains the existing chart-to-table navigation.
+      await tester.tap(
+        find.byKey(const ValueKey('chart-point-glucose|mg/dL-503')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(BiomarkerMeasurementsScreen), findsOneWidget);
+      expect(tester.widget<DataTable>(find.byType(DataTable)).rows.length, 6);
+      semantics.dispose();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'refresh updates chart classification for the same value and result',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final backend = _Backend();
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        [
+          _measurement(501, '2026-08-01', 120)
+            ..['classification'] = 'ABOVE_RANGE',
+        ],
+      );
+      await _show(tester, backend.client);
+      final point = find.byKey(const ValueKey('chart-point-glucose|mg/dL-501'));
+      expect(tester.getSemantics(point).label, '01/08/2026: 120 mg/dL. Alto.');
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        [
+          _measurement(501, '2026-08-01', 120)
+            ..['classification'] = 'UNCLASSIFIED'
+            ..['classificationReason'] = 'AMBIGUOUS_REFERENCE_RANGE',
+        ],
+      );
+      await tester.tap(find.byKey(const Key('refresh-evolution')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(point).label,
+        '01/08/2026: 120 mg/dL. Sin clasificar. El rango informado es ambiguo o depende de condiciones.',
+      );
+      expect(find.text('Hay una sola medición en esta unidad'), findsOneWidget);
+      semantics.dispose();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'single-point chart legend wraps at narrow widths with enlarged text',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final evolution = BiomarkerEvolution.fromJson(
+        _evolution('glucose', 'Glucosa', [
+          _measurement(501, '2026-08-01', 120)
+            ..['classification'] = 'ABOVE_RANGE',
+        ]),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildCiclaTheme(),
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.all(40),
+                  child: BiomarkerEvolutionChart(
+                    series: evolution.series.single,
+                    measurements: evolution.measurements,
+                    onOpen: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final label in [
+        'Alto',
+        'Bajo',
+        'Dentro del rango',
+        'Sin clasificar',
+      ]) {
+        expect(find.text(label), findsOneWidget);
+      }
+      final point = find.byKey(const ValueKey('chart-point-glucose|mg/dL-501'));
+      await tester.longPress(point);
+      await tester.pumpAndSettle();
+      expect(find.text('01/08/2026: 120 mg/dL. Alto.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final scenario in [
+    (
+      classification: 'ABOVE_RANGE',
+      value: 120,
+      label: 'Alto',
+      color: CiclaColors.error,
+    ),
+    (
+      classification: 'BELOW_RANGE',
+      value: 60,
+      label: 'Bajo',
+      color: CiclaColors.primary,
+    ),
+    (
+      classification: 'WITHIN_RANGE',
+      value: 92,
+      label: 'Dentro del rango',
+      color: CiclaColors.success,
+    ),
+    (
+      classification: 'UNCLASSIFIED',
+      value: 120,
+      label: 'Sin clasificar',
+      color: CiclaColors.muted,
+    ),
+    (
+      classification: 'FUTURE_STATUS',
+      value: 120,
+      label: 'Sin clasificar',
+      color: CiclaColors.muted,
+    ),
+  ]) {
+    testWidgets(
+      'keeps ${scenario.classification} consistent across table, measurement and analysis',
+      (tester) async {
+        final backend = _Backend();
+        final measurement = _measurement(501, '2026-08-01', scenario.value)
+          ..['classification'] = scenario.classification
+          ..['classificationReason'] = switch (scenario.classification) {
+            'ABOVE_RANGE' => 'VALUE_ABOVE_MAXIMUM',
+            'BELOW_RANGE' => 'VALUE_BELOW_MINIMUM',
+            'WITHIN_RANGE' => 'VALUE_WITHIN_RANGE',
+            _ => 'AMBIGUOUS_REFERENCE_RANGE',
+          };
+        if (scenario.classification == 'UNCLASSIFIED') {
+          // Even with parsed bounds and a value above them, the backend's
+          // ambiguous decision must be preserved rather than recalculated.
+          measurement['referenceRange'] = {
+            'minimum': '70',
+            'maximum': '100',
+            'originalText': 'Condición A: 70 a 100\nCondición B: 100 a 140',
+          };
+        }
+        backend.evolutions['glucose'] = _evolution(
+          'glucose',
+          'Glucosa plasmática',
+          [measurement],
+        );
+        backend.analyses = [
+          _analysis(
+            results: [
+              _result(501, 'Glucosa', 'glucose')
+                ..['value'] = measurement['value']
+                ..['referenceRange'] = measurement['referenceRange']
+                ..['classification'] = measurement['classification']
+                ..['classificationReason'] =
+                    measurement['classificationReason'],
+            ],
+          ),
+        ];
+        await _show(tester, backend.client, width: 320);
+        final chart = find.byKey(const ValueKey('open-chart-glucose|mg/dL'));
+        await tester.ensureVisible(chart);
+        await tester.pumpAndSettle();
+        await tester.tap(chart);
+        await tester.pumpAndSettle();
+
+        void checkBadge(Finder badge) {
+          final label = find.descendant(of: badge, matching: find.byType(Text));
+          expect(tester.widget<Text>(label).data, scenario.label);
+          expect(tester.widget<Text>(label).style?.color, scenario.color);
+        }
+
+        expect(find.text('Clasificación'), findsOneWidget);
+        final tableBadge = find.byKey(
+          const ValueKey('evolution-classification-501'),
+        );
+        checkBadge(tableBadge);
+        // The new classification cell also opens the selected measurement.
+        await tester.ensureVisible(tableBadge);
+        await tester.pumpAndSettle();
+        await tester.tap(tableBadge);
+        await tester.pumpAndSettle();
+        checkBadge(find.byKey(const Key('measurement-classification')));
+        expect(find.text('${scenario.value} mg/dL'), findsOneWidget);
+        final openAnalysis = find.byKey(const Key('evolution-open-analysis'));
+        await tester.ensureVisible(openAnalysis);
+        await tester.tap(openAnalysis);
+        await tester.pumpAndSettle();
+        final analysisBadge = find.descendant(
+          of: find.byKey(const Key('analysis-result-501')),
+          matching: find.byType(ResultClassificationBadge),
+        );
+        await tester.scrollUntilVisible(analysisBadge, 200);
+        checkBadge(analysisBadge);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'overview lists all stored biomarkers with their own graphs and no single selector',
     (tester) async {
@@ -121,6 +578,182 @@ void main() {
   );
 
   testWidgets(
+    'opens each selected study and PDF while preserving complete conditional and ambiguous ranges',
+    (tester) async {
+      const ranges = [
+        'Rangos según la condición informada:\n'
+            'Condición A: 70 a 100 mg/dL\n'
+            'Condición B: 75 a 110 mg/dL\n'
+            'Condición C: 80 a 115 mg/dL\n'
+            'Condición D: 85 a 120 mg/dL\n'
+            'Consultar la condición registrada en el estudio.',
+        'Rango ambiguo informado por el laboratorio:\n'
+            'Intervalo A: 60 a 90 mg/dL\n'
+            'Intervalo B: 80 a 110 mg/dL\n'
+            'Intervalo C: 90 a 130 mg/dL\n'
+            'No se identifica cuál corresponde al resultado.\n'
+            'Se conserva el texto completo sin elegir un intervalo.',
+      ];
+      final backend = _Backend();
+      final measurements = [
+        _measurement(501, '2026-08-01', 92),
+        _measurement(502, '2026-10-01', 105),
+      ];
+      for (var index = 0; index < measurements.length; index++) {
+        measurements[index]['referenceRange'] = {
+          'minimum': null,
+          'maximum': null,
+          'originalText': ranges[index],
+        };
+        measurements[index]['classificationReason'] =
+            'AMBIGUOUS_REFERENCE_RANGE';
+      }
+      backend.analyses = [
+        for (final measurement in measurements)
+          _analysis(
+              id: measurement['analysisId'] as int,
+              results: [
+                _result(measurement['resultId'] as int, 'Glucosa', 'glucose')
+                  ..['value'] = measurement['value']
+                  ..['referenceRange'] = measurement['referenceRange']
+                  ..['classificationReason'] =
+                      measurement['classificationReason'],
+              ],
+            )
+            ..['analysisDate'] = measurement['analysisDate']
+            ..['document'] = {
+              ...measurement['document'] as Map<String, dynamic>,
+              'contentType': 'application/pdf',
+              'sizeBytes': 300,
+            },
+      ];
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        measurements.reversed.toList(),
+      );
+      await _show(tester, backend.client, width: 320);
+      final chart = find.byKey(const ValueKey('open-chart-glucose|mg/dL'));
+      await tester.ensureVisible(chart);
+      await tester.pumpAndSettle();
+      await tester.tap(chart);
+      await tester.pumpAndSettle();
+
+      // Select the newer study first so the test cannot rely on list order.
+      for (final index in [1, 0]) {
+        final measurement = measurements[index];
+        final analysisId = measurement['analysisId'] as int;
+        final fileName = (measurement['document'] as Map)['fileName'] as String;
+        final row = find.byKey(
+          Key('evolution-measurement-${measurement['resultId']}'),
+        );
+
+        Future<void> openMeasurement() async {
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          expect(
+            find.text('Rango de referencia: ${ranges[index]}'),
+            findsOneWidget,
+          );
+        }
+
+        void checkDocument() {
+          final viewer = tester.widget<BloodAnalysisDocumentScreen>(
+            find.byType(BloodAnalysisDocumentScreen),
+          );
+          expect(viewer.analysisId, analysisId);
+          expect(viewer.fileName, fileName);
+          expect(backend.requests.last, '/api/analyses/$analysisId/document');
+        }
+
+        await openMeasurement();
+        await tester.ensureVisible(
+          find.byKey(const Key('evolution-open-document')),
+        );
+        await tester.tap(find.byKey(const Key('evolution-open-document')));
+        await tester.pumpAndSettle();
+        checkDocument();
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        await openMeasurement();
+        await tester.ensureVisible(
+          find.byKey(const Key('evolution-open-analysis')),
+        );
+        await tester.tap(find.byKey(const Key('evolution-open-analysis')));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<BloodAnalysisDetailScreen>(
+                find.byType(BloodAnalysisDetailScreen),
+              )
+              .analysisId,
+          analysisId,
+        );
+        expect(backend.requests.last, '/api/analyses/$analysisId');
+        final range = find.text('Rango de referencia: ${ranges[index]}');
+        await tester.scrollUntilVisible(range, 200);
+        expect(range, findsOneWidget);
+        final text = tester.widget<Text>(range);
+        expect(text.maxLines, isNull);
+        expect(text.overflow, isNot(TextOverflow.ellipsis));
+        expect(
+          find.text('Rango de referencia: ${ranges[1 - index]}'),
+          findsNothing,
+        );
+        expect(find.text('Sin clasificar'), findsOneWidget);
+        final pdf = find.byKey(const Key('open-analysis-document'));
+        await tester.ensureVisible(pdf);
+        await tester.pumpAndSettle();
+        await tester.tap(pdf);
+        await tester.pumpAndSettle();
+        checkDocument();
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'downloads the selected study bytes and passes them to its viewer',
+    (tester) async {
+      final backend = _Backend();
+      backend.documents[47] = utf8.encode('%PDF-1.7\nDocumento de agosto');
+      backend.documents[58] = utf8.encode('%PDF-1.7\nDocumento de octubre');
+      for (final study in [
+        (id: 58, file: 'octubre.pdf'),
+        (id: 47, file: 'agosto.pdf'),
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildCiclaTheme(),
+            home: BloodAnalysisDocumentScreen(
+              key: ValueKey(study.id),
+              apiClient: backend.client,
+              analysisId: study.id,
+              fileName: study.file,
+              viewerBuilder: (bytes, fileName) {
+                expect(bytes, orderedEquals(backend.documents[study.id]!));
+                expect(fileName, study.file);
+                return const Text('Documento recibido');
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Documento recibido'), findsOneWidget);
+        expect(backend.requests.last, '/api/analyses/${study.id}/document');
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'shows each laboratory range beside its measurement and uses the same range in the selected result',
     (tester) async {
       final ranges = <Map<String, dynamic>?>[
@@ -187,6 +820,103 @@ void main() {
   );
 
   testWidgets(
+    'preserves each study range through both measurement details and reloads',
+    (tester) async {
+      final backend = _Backend();
+      backend.analyses = [
+        _analysis(),
+        _analysis(id: 58, results: [_result(502, 'Glucosa', 'glucose')]),
+      ];
+      await _show(tester, backend.client);
+      final chart = find.byKey(const ValueKey('open-chart-glucose|mg/dL'));
+      await tester.ensureVisible(chart);
+      await tester.pumpAndSettle();
+      await tester.tap(chart);
+      await tester.pumpAndSettle();
+
+      Future<void> checkRanges(String octoberRange) async {
+        for (final study in [
+          (
+            id: 501,
+            range: '70 - 100',
+            value: '92 mg/dL',
+            file: 'agosto.pdf',
+            date: '1 de agosto de 2026',
+          ),
+          (
+            id: 502,
+            range: octoberRange,
+            value: '105 mg/dL',
+            file: 'octubre.pdf',
+            date: '1 de octubre de 2026',
+          ),
+        ]) {
+          expect(
+            tester
+                .widget<Text>(
+                  find.byKey(ValueKey('evolution-range-${study.id}')),
+                )
+                .data,
+            study.range,
+          );
+          final row = find.byKey(Key('evolution-measurement-${study.id}'));
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          expect(find.text(study.value), findsOneWidget);
+          expect(find.text(study.date), findsOneWidget);
+          expect(find.text(study.file), findsOneWidget);
+          expect(
+            find.text('Rango de referencia: ${study.range}'),
+            findsOneWidget,
+          );
+          expect(
+            find.text(
+              'Rango de referencia: ${study.id == 501 ? octoberRange : '70 - 100'}',
+            ),
+            findsNothing,
+          );
+          // Dismiss only the measurement sheet, keeping the table open.
+          Navigator.of(tester.element(find.text('Detalle de la medición')))
+              .pop();
+          await tester.pumpAndSettle();
+        }
+      }
+
+      await checkRanges('70 - 110');
+      await tester.tap(find.byTooltip('Actualizar mediciones'));
+      await tester.pumpAndSettle();
+      await checkRanges('70 - 110');
+
+      // Only October changes on the server; August must retain its own range.
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        [
+          _measurement(502, '2026-10-01', 105)
+            ..['referenceRange'] = {
+              'minimum': '75',
+              'maximum': '115',
+              'originalText': '75 - 115',
+            },
+          _measurement(501, '2026-08-01', 92),
+        ],
+      );
+      await tester.tap(find.byTooltip('Actualizar mediciones'));
+      await tester.pumpAndSettle();
+      await checkRanges('75 - 115');
+      expect(
+        backend.requests
+            .where((path) => path == '/api/biomarkers/glucose/evolution')
+            .length,
+        3,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'keeps the complete multiline laboratory range readable in a narrow table and its measurement detail',
     (tester) async {
       const original =
@@ -244,8 +974,10 @@ void main() {
         'glucose',
         'Glucosa plasmática',
         [
-          _measurement(501, '2026-08-01', 92),
-          _measurement(502, '2026-10-01', 5.2, unit: 'mmol/L'),
+          _measurement(501, '2026-08-01', 92)
+            ..['classification'] = 'WITHIN_RANGE',
+          _measurement(502, '2026-10-01', 5.2, unit: 'mmol/L')
+            ..['classification'] = 'BELOW_RANGE',
           _measurement(
             503,
             '2026-09-01',
@@ -264,6 +996,28 @@ void main() {
       expect(charts.map((chart) => chart.series.unit), ['mg/dL', 'mmol/L']);
       expect(charts.first.series.points.map((point) => point.resultId), [501]);
       expect(charts.last.series.points.map((point) => point.resultId), [502]);
+      expect(
+        tester
+            .widget<Semantics>(
+              find.byKey(const ValueKey('chart-point-glucose|mg/dL-501')),
+            )
+            .properties
+            .label,
+        '01/08/2026: 92 mg/dL. Dentro del rango.',
+      );
+      expect(
+        tester
+            .widget<Semantics>(
+              find.byKey(const ValueKey('chart-point-glucose|mmol/L-502')),
+            )
+            .properties
+            .label,
+        '01/10/2026: 5.2 mmol/L. Bajo.',
+      );
+      expect(
+        find.byKey(const ValueKey('chart-point-glucose|mg/dL-503')),
+        findsNothing,
+      );
       expect(find.byType(ChoiceChip), findsNothing);
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('open-measurements-glucose')),
@@ -571,6 +1325,351 @@ void main() {
   });
 }
 
+// Reused by the widget suite and the iOS integration test; all records are synthetic.
+void registerCombinedEvolutionFlowTest({bool nativePdf = false}) {
+  testWidgets(
+    'combined evolution flow preserves classifications, study ranges and original documents',
+    (tester) async {
+      const cases = [
+        (
+          value: 105,
+          classification: 'ABOVE_RANGE',
+          reason: 'VALUE_ABOVE_MAXIMUM',
+          minimum: '70',
+          maximum: '100',
+          original: '70 - 100 mg/dL',
+          label: 'Alto',
+          range: '70 - 100 mg/dL',
+        ),
+        (
+          value: 105,
+          classification: 'WITHIN_RANGE',
+          reason: 'VALUE_WITHIN_RANGE',
+          minimum: '70',
+          maximum: '110',
+          original: '70 - 110 mg/dL',
+          label: 'Dentro del rango',
+          range: '70 - 110 mg/dL',
+        ),
+        (
+          value: 65,
+          classification: 'BELOW_RANGE',
+          reason: 'VALUE_BELOW_MINIMUM',
+          minimum: '70',
+          maximum: '100',
+          original: '70 - 100 mg/dL',
+          label: 'Bajo',
+          range: '70 - 100 mg/dL',
+        ),
+        (
+          value: 85,
+          classification: 'BELOW_RANGE',
+          reason: 'VALUE_BELOW_MINIMUM',
+          minimum: '90',
+          maximum: null,
+          original: null,
+          label: 'Bajo',
+          range: 'Desde 90',
+        ),
+        (
+          value: 105,
+          classification: 'ABOVE_RANGE',
+          reason: 'VALUE_ABOVE_MAXIMUM',
+          minimum: null,
+          maximum: '100',
+          original: null,
+          label: 'Alto',
+          range: 'Hasta 100',
+        ),
+        (
+          value: 92,
+          classification: 'UNCLASSIFIED',
+          reason: 'MISSING_REFERENCE_RANGE',
+          minimum: null,
+          maximum: null,
+          original: null,
+          label: 'Sin clasificar',
+          range: 'No informado',
+        ),
+        (
+          value: 120,
+          classification: 'UNCLASSIFIED',
+          reason: 'AMBIGUOUS_REFERENCE_RANGE',
+          minimum: null,
+          maximum: null,
+          original: 'Condicion A: 70 a 100\nCondicion B: 100 a 140',
+          label: 'Sin clasificar',
+          range: 'Condicion A: 70 a 100\nCondicion B: 100 a 140',
+        ),
+      ];
+      final backend = _Backend()..analyses = [];
+      final measurements = <Map<String, dynamic>>[];
+      for (var index = 0; index < cases.length; index++) {
+        final item = cases[index];
+        final id = 501 + index;
+        final analysisId = 101 + index;
+        final date = '2026-10-0${index + 1}';
+        final range = item.range == 'No informado'
+            ? null
+            : {
+                'minimum': item.minimum,
+                'maximum': item.maximum,
+                'originalText': item.original,
+              };
+        final measurement = _measurement(id, date, item.value)
+          ..['analysisId'] = analysisId
+          ..['classification'] = item.classification
+          ..['classificationReason'] = item.reason
+          ..['referenceRange'] = range
+          ..['document'] = {
+            'id': analysisId,
+            'fileName': 'estudio-$analysisId.pdf',
+          };
+        measurements.add(measurement);
+        backend.analyses.add(
+          _analysis(
+              id: analysisId,
+              results: [
+                _result(id, 'Glucosa en sangre', 'glucose')
+                  ..['value'] = item.value.toString()
+                  ..['classification'] = item.classification
+                  ..['classificationReason'] = item.reason
+                  ..['referenceRange'] = range,
+              ],
+            )
+            ..['analysisDate'] = date
+            ..['document'] = {
+              'id': analysisId,
+              'fileName': 'estudio-$analysisId.pdf',
+              'contentType': 'application/pdf',
+              'sizeBytes': 1000,
+            },
+        );
+        if (nativePdf) {
+          backend.documents[analysisId] = _syntheticEvolutionPdf([
+            'Estudio sintetico $analysisId',
+            'Fecha: $date',
+            'Glucosa: ${item.value} mg/dL',
+            'Rango original:',
+            ...item.range.split('\n'),
+          ]);
+        }
+      }
+      // A pending draft must not leak into the confirmed evolution flow.
+      backend.analyses.add(
+        _analysis(
+          id: 999,
+          status: 'PENDING_REVIEW',
+          results: [_result(999, 'Borrador', 'draft')],
+        ),
+      );
+      backend.evolutions['glucose'] = _evolution(
+        'glucose',
+        'Glucosa plasmática',
+        measurements.reversed.toList(),
+      );
+      expect(
+        (await backend.client.getBiomarkerEvolution('glucose'))
+            .measurements
+            .length,
+        cases.length,
+      );
+      await _show(tester, backend.client);
+      expect(find.text('Borrador'), findsNothing);
+      final chart = find.byKey(const ValueKey('open-chart-glucose|mg/dL'));
+      await _waitForEvolutionFlowWidget(tester, chart);
+      await tester.ensureVisible(chart);
+      await tester.pumpAndSettle();
+      for (var index = 0; index < cases.length; index++) {
+        final point = find.byKey(
+          ValueKey('chart-point-glucose|mg/dL-${501 + index}'),
+        );
+        expect(
+          tester.widget<Semantics>(point).properties.label,
+          contains(cases[index].label),
+        );
+      }
+      await tester.tap(chart);
+      await _waitForEvolutionFlowWidget(tester, find.byType(DataTable));
+      final table = tester.widget<DataTable>(find.byType(DataTable));
+      expect(table.rows.length, cases.length);
+      expect(
+        table.rows.map((row) => (row.cells.first.child as TextButton).key),
+        [
+          for (var index = 0; index < cases.length; index++)
+            Key('evolution-measurement-${501 + index}'),
+        ],
+      );
+      for (var index = 0; index < cases.length; index++) {
+        final item = cases[index];
+        final id = 501 + index;
+        final analysisId = 101 + index;
+        expect(
+          tester.widget<Text>(find.byKey(ValueKey('evolution-range-$id'))).data,
+          item.range,
+        );
+        final badge = find.byKey(ValueKey('evolution-classification-$id'));
+        expect(
+          find.descendant(of: badge, matching: find.text(item.label)),
+          findsOneWidget,
+        );
+        final row = find.byKey(Key('evolution-measurement-$id'));
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        final sheet = find.byType(BottomSheet);
+        expect(
+          find.descendant(
+            of: sheet,
+            matching: find.text('${item.value} mg/dL'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: sheet, matching: find.text(item.label)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: sheet,
+            matching: find.text('Rango de referencia: ${item.range}'),
+          ),
+          findsOneWidget,
+        );
+        final openAnalysis = find.byKey(const Key('evolution-open-analysis'));
+        await tester.ensureVisible(openAnalysis);
+        await tester.tap(openAnalysis);
+        final result = find.byKey(Key('analysis-result-$id'));
+        await _waitForEvolutionFlowWidget(tester, result);
+        expect(backend.requests.last, '/api/analyses/$analysisId');
+        await tester.scrollUntilVisible(result, 200);
+        expect(
+          find.descendant(
+            of: result,
+            matching: find.text('${item.value} mg/dL'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: result, matching: find.text(item.label)),
+          findsOneWidget,
+        );
+        if (item.range != 'No informado') {
+          expect(
+            find.descendant(
+              of: result,
+              matching: find.text('Rango de referencia: ${item.range}'),
+            ),
+            findsOneWidget,
+          );
+        }
+        final pdfButton = find.byKey(const Key('open-analysis-document'));
+        await tester.ensureVisible(pdfButton);
+        await tester.pumpAndSettle();
+        await tester.tap(pdfButton);
+        if (nativePdf) {
+          // Wait for the real viewer's native document rather than replacing it.
+          PdfDocument? document;
+          final deadline = DateTime.now().add(const Duration(seconds: 30));
+          while (document == null && DateTime.now().isBefore(deadline)) {
+            await tester.pump(const Duration(milliseconds: 200));
+            final viewers = find.byType(PdfViewer);
+            if (viewers.evaluate().isNotEmpty) {
+              document = tester
+                  .widget<PdfViewer>(viewers)
+                  .documentRef
+                  .resolveListenable()
+                  .document;
+            }
+          }
+          expect(document, isNotNull);
+          final page = document!.pages.single;
+          final text = await page.loadText();
+          expect(text?.fullText, contains('Estudio sintetico $analysisId'));
+          expect(text?.fullText, contains('Glucosa: ${item.value} mg/dL'));
+          for (final line in item.range.split('\n')) {
+            expect(text?.fullText, contains(line));
+          }
+          final renderedPage = await page.render(
+            fullWidth: 300,
+            fullHeight: 400,
+          );
+          expect(renderedPage, isNotNull);
+          expect(renderedPage!.width, greaterThan(0));
+          renderedPage.dispose();
+        }
+        await tester.pumpAndSettle();
+        expect(find.byType(BloodAnalysisDocumentScreen), findsOneWidget);
+        expect(find.text('estudio-$analysisId.pdf'), findsOneWidget);
+        expect(backend.requests.last, '/api/analyses/$analysisId/document');
+        await tester.pageBack();
+        await _waitForEvolutionFlowWidget(tester, result);
+        await tester.pageBack();
+        await _waitForEvolutionFlowWidget(tester, find.byType(DataTable));
+      }
+      await tester.tap(find.byTooltip('Actualizar mediciones'));
+      await _waitForEvolutionFlowWidget(tester, find.byType(DataTable));
+      for (var index = 0; index < cases.length; index++) {
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(ValueKey('evolution-range-${501 + index}')),
+              )
+              .data,
+          cases[index].range,
+        );
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+Future<void> _waitForEvolutionFlowWidget(
+  WidgetTester tester,
+  Finder finder,
+) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 30));
+  while (finder.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  expect(finder, findsWidgets);
+  await tester.pumpAndSettle();
+}
+
+// Minimal valid, one-page PDF with ASCII-only synthetic data and a correct xref.
+List<int> _syntheticEvolutionPdf(List<String> lines) {
+  final stream = StringBuffer('BT /F1 14 Tf 40 740 Td 22 TL\n');
+  for (final line in lines) {
+    stream.writeln(
+      '(${line.replaceAll('\\', '\\\\').replaceAll('(', '\\(').replaceAll(')', '\\)')}) Tj T*',
+    );
+  }
+  stream.write('ET');
+  final objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Length ${ascii.encode(stream.toString()).length} >>\nstream\n$stream\nendstream',
+  ];
+  final pdf = StringBuffer('%PDF-1.4\n');
+  final offsets = <int>[0];
+  for (var index = 0; index < objects.length; index++) {
+    offsets.add(ascii.encode(pdf.toString()).length);
+    pdf.writeln('${index + 1} 0 obj\n${objects[index]}\nendobj');
+  }
+  final xref = ascii.encode(pdf.toString()).length;
+  pdf.writeln('xref\n0 ${objects.length + 1}\n0000000000 65535 f ');
+  for (final offset in offsets.skip(1)) {
+    pdf.writeln('${offset.toString().padLeft(10, '0')} 00000 n ');
+  }
+  pdf.write(
+    'trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n',
+  );
+  return ascii.encode(pdf.toString());
+}
+
 class _Backend {
   late final client = CiclaApiClient(
     config: _config,
@@ -581,6 +1680,7 @@ class _Backend {
   var failEvolution = false;
   final failedCodes = <String>{};
   var failDocument = false;
+  final documents = <int, List<int>>{};
   Completer<http.Response>? delayedGlucose;
   List<Map<String, dynamic>> analyses = [_analysis()];
   final evolutions = {
@@ -594,7 +1694,7 @@ class _Backend {
   };
 
   Future<http.Response> _respond(http.Request request) async {
-    expect(request.headers['Authorization'], 'Bearer test-token');
+    expectSync(request.headers['Authorization'], 'Bearer test-token');
     requests.add(request.url.path);
     if (request.url.path == '/api/periods') return http.Response('[]', 200);
     if (request.url.path == '/api/cycles/recent') {
@@ -603,11 +1703,28 @@ class _Backend {
     if (request.url.path == '/api/analyses') {
       return http.Response(jsonEncode(analyses), failSources ? 500 : 200);
     }
-    if (request.url.path == '/api/analyses/47') {
-      return http.Response(jsonEncode(_analysis()), 200);
+    if (request.url.pathSegments.length == 3 &&
+        request.url.pathSegments[1] == 'analyses') {
+      final analysisId = int.tryParse(request.url.pathSegments.last);
+      final analysis = analyses
+          .where((item) => item['id'] == analysisId)
+          .firstOrNull;
+      return http.Response(
+        jsonEncode(analysis),
+        analysis == null ? 404 : 200,
+        headers: const {'content-type': 'application/json; charset=utf-8'},
+      );
     }
     if (request.url.path.endsWith('/document')) {
-      return http.Response('', failDocument ? 500 : 404);
+      final bytes = documents[int.tryParse(request.url.pathSegments[2])];
+      if (failDocument || bytes == null) {
+        return http.Response('', failDocument ? 500 : 404);
+      }
+      return http.Response.bytes(
+        bytes,
+        200,
+        headers: const {'content-type': 'application/pdf'},
+      );
     }
     if (request.url.path == '/api/biomarkers/glucose/evolution' &&
         delayedGlucose != null) {
