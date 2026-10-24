@@ -5,6 +5,7 @@ import 'package:cicla_mobile/src/auth/session_store.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/calendar/cycle_calendar_screen.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
+import 'package:cicla_mobile/src/history/medical_history_screen.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,6 +99,28 @@ void main() {
     expect(find.text('Todavía no tenés estudios guardados.'), findsOneWidget);
   });
 
+  testWidgets(
+    'medical history replaces evolution access and returns to the same month',
+    (tester) async {
+      await showCalendar(tester, _CalendarApi());
+      await tester.tap(find.byKey(const Key('previous-month')));
+      await tester.pumpAndSettle();
+      expect(find.text('Septiembre'), findsOneWidget);
+      expect(find.byTooltip('Evolución de biomarcadores'), findsNothing);
+
+      await tester.tap(find.byTooltip('Historia médica'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MedicalHistoryScreen), findsOneWidget);
+      expect(find.text('Anticonceptivo actual'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(MedicalHistoryScreen), findsNothing);
+      expect(find.text('Septiembre'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('loads all five assigned days across a year boundary', (
     tester,
   ) async {
@@ -189,6 +212,7 @@ void main() {
     expect(find.byTooltip('Diagnóstico de desarrollo'), findsNothing);
     expect(find.byTooltip('Historial de períodos'), findsNothing);
     expect(find.byTooltip('Estudios médicos'), findsNothing);
+    expect(find.byTooltip('Historia médica'), findsNothing);
   });
 
   testWidgets('crosses year boundaries, swipes months, and returns to today', (

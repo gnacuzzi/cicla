@@ -7,7 +7,6 @@ import 'package:cicla_mobile/src/analysis/blood_analysis_detail_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
 import 'package:cicla_mobile/src/analysis/result_classification_badge.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
-import 'package:cicla_mobile/src/calendar/cycle_calendar_screen.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
@@ -21,7 +20,6 @@ const _config = AppConfig(apiBaseUrl: 'http://localhost:8080');
 Future<void> _show(
   WidgetTester tester,
   CiclaApiClient api, {
-  bool calendar = false,
   double width = 390,
 }) async {
   await tester.binding.setSurfaceSize(Size(width, 844));
@@ -29,9 +27,7 @@ Future<void> _show(
   await tester.pumpWidget(
     MaterialApp(
       theme: buildCiclaTheme(),
-      home: calendar
-          ? CycleCalendarScreen(config: _config, apiClient: api)
-          : BiomarkerEvolutionScreen(apiClient: api),
+      home: BiomarkerEvolutionScreen(apiClient: api),
     ),
   );
   await tester.pumpAndSettle();
@@ -504,9 +500,7 @@ void main() {
           ],
         ),
       ];
-      await _show(tester, backend.client, calendar: true);
-      await tester.tap(find.byKey(const Key('open-biomarker-evolution')));
-      await tester.pumpAndSettle();
+      await _show(tester, backend.client);
       expect(find.text('Tus biomarcadores'), findsOneWidget);
       expect(find.text('Glucosa plasmática'), findsOneWidget);
       expect(find.byType(DropdownButtonFormField<String>), findsNothing);
