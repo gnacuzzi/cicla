@@ -318,6 +318,34 @@ void main() {
     },
   );
 
+  for (final path in ['/api/periods', '/api/symptoms', '/api/analyses']) {
+    for (final invalidDate in ['', 'sin-fecha', '2026-02-30']) {
+      test(
+        'rejects invalid clinical date "$invalidDate" from $path before publishing',
+        () async {
+          final controller = MedicalHistoryController(
+            apiClient: _api((request) {
+              final response = _response(request.url.path);
+              if (request.url.path != path) return response;
+              final records = jsonDecode(response.body) as List<dynamic>;
+              final field = switch (path) {
+                '/api/periods' => 'startDate',
+                '/api/symptoms' => 'date',
+                _ => 'analysisDate',
+              };
+              (records.first as Map<String, dynamic>)[field] = invalidDate;
+              return http.Response(jsonEncode(records), 200);
+            }),
+          );
+          addTearDown(controller.dispose);
+          await controller.load();
+          expect(controller.state.status, MedicalHistoryLoadStatus.failure);
+          expect(controller.state.view, isNull);
+        },
+      );
+    }
+  }
+
   test(
     'a confirmed PDF without a study date fails instead of inventing one',
     () async {

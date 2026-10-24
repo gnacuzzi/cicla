@@ -73,11 +73,12 @@ sealed class MedicalHistoryStudy {
 
 class MedicalHistoryBloodAnalysis extends MedicalHistoryStudy {
   MedicalHistoryBloodAnalysis(this.analysis)
-    : date =
-          analysis.date ??
-          (throw const FormatException(
-            'El análisis confirmado no tiene fecha.',
-          ));
+    : date = _clinicalDate(
+        analysis.analysisDate ??
+            (throw const FormatException(
+              'El análisis confirmado no tiene fecha.',
+            )),
+      );
 
   final BloodAnalysis analysis;
 
@@ -179,7 +180,15 @@ class MedicalHistorySnapshot {
            if (analysis.status == 'CONFIRMED')
              MedicalHistoryBloodAnalysis(analysis),
          for (final study in otherStudies) MedicalHistoryOtherStudy(study),
-       ]);
+       ]) {
+    // Validate lazy date fields before a complete snapshot reaches the UI.
+    for (final period in this.periods) {
+      _clinicalDate(period.startDate);
+    }
+    for (final symptom in this.symptoms) {
+      _clinicalDate(symptom.date);
+    }
+  }
 
   final ContraceptiveSelection? currentContraceptive;
   final List<PeriodRegistration> periods;
@@ -341,3 +350,13 @@ String? _matchedCode(BloodAnalysisResult result) {
 }
 
 DateTime _dateOnly(DateTime date) => DateTime(date.year, date.month, date.day);
+
+// DateTime.parse normalizes impossible dates such as February 30. Clinical
+// dates must preserve the exact calendar day supplied by the source.
+DateTime _clinicalDate(String value) {
+  final date = DateTime.tryParse(value);
+  if (date == null || date.toIso8601String().split('T').first != value) {
+    throw const FormatException('La fecha clínica no es válida.');
+  }
+  return date;
+}
