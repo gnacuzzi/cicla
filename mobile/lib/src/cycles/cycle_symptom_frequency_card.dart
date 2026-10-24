@@ -7,10 +7,12 @@ class CycleSymptomFrequencyCard extends StatefulWidget {
   const CycleSymptomFrequencyCard({
     super.key,
     required this.frequencies,
+    this.compact = false,
     this.emptyMessage = 'No registraste síntomas en este ciclo.',
   });
   final List<SymptomFrequency> frequencies;
   final String emptyMessage;
+  final bool compact;
 
   @override
   State<CycleSymptomFrequencyCard> createState() =>
@@ -23,20 +25,22 @@ class _CycleSymptomFrequencyCardState extends State<CycleSymptomFrequencyCard> {
   @override
   Widget build(BuildContext context) => Container(
     key: const Key('cycle-symptom-frequencies'),
-    padding: const EdgeInsets.all(20),
-    decoration: BoxDecoration(
-      color: CiclaColors.surface,
-      borderRadius: BorderRadius.circular(24),
-      border: Border.all(color: CiclaColors.border),
-    ),
+    padding: EdgeInsets.all(widget.compact ? 0 : 20),
+    decoration: widget.compact
+        ? null
+        : BoxDecoration(
+            color: CiclaColors.surface,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: CiclaColors.border),
+          ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'Síntomas más frecuentes',
-          style: editorialStyle.copyWith(fontSize: 22),
+          style: editorialStyle.copyWith(fontSize: widget.compact ? 15 : 22),
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: widget.compact ? 4 : 16),
         if (widget.frequencies.isEmpty)
           Text(
             widget.emptyMessage,
@@ -45,7 +49,7 @@ class _CycleSymptomFrequencyCardState extends State<CycleSymptomFrequencyCard> {
         for (final frequency
             in _expanded ? widget.frequencies : widget.frequencies.take(3))
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: EdgeInsets.symmetric(vertical: widget.compact ? 2 : 8),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

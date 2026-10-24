@@ -239,10 +239,14 @@ class MedicalHistoryView {
 
   Map<String, String> get biomarkers {
     final names = <String, String>{};
+    final latest = <String, DateTime>{};
     for (final study in studies.whereType<MedicalHistoryBloodAnalysis>()) {
       for (final result in study.analysis.results) {
         final code = _matchedCode(result);
         if (code == null) continue;
+        if (latest[code] == null || study.date.isAfter(latest[code]!)) {
+          latest[code] = study.date;
+        }
         names.putIfAbsent(code, () {
           final name = result.originalName?.trim();
           return name == null || name.isEmpty ? code : name;
@@ -251,6 +255,8 @@ class MedicalHistoryView {
     }
     final sorted = names.entries.toList()
       ..sort((a, b) {
+        final byDate = latest[b.key]!.compareTo(latest[a.key]!);
+        if (byDate != 0) return byDate;
         final byName = a.value.toLowerCase().compareTo(b.value.toLowerCase());
         return byName != 0 ? byName : a.key.compareTo(b.key);
       });

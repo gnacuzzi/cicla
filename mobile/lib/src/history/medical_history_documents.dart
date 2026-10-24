@@ -12,11 +12,13 @@ class MedicalHistoryDocuments extends StatelessWidget {
     required this.studies,
     required this.onOpen,
     this.filtered = false,
+    this.compact = false,
   });
 
   final List<MedicalHistoryStudy> studies;
   final ValueChanged<MedicalHistoryStudy> onOpen;
   final bool filtered;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +40,7 @@ class MedicalHistoryDocuments extends StatelessWidget {
               'history-document-${studies[index].identity.type.name}-${studies[index].identity.id}',
             ),
             study: studies[index],
+            compact: compact,
             onOpen: () => onOpen(studies[index]),
           ),
         ],
@@ -47,10 +50,16 @@ class MedicalHistoryDocuments extends StatelessWidget {
 }
 
 class _DocumentTile extends StatelessWidget {
-  const _DocumentTile({super.key, required this.study, required this.onOpen});
+  const _DocumentTile({
+    super.key,
+    required this.study,
+    required this.onOpen,
+    required this.compact,
+  });
 
   final MedicalHistoryStudy study;
   final VoidCallback onOpen;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +85,7 @@ class _DocumentTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         onTap: onOpen,
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.all(compact ? 12 : 16),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -94,7 +103,7 @@ class _DocumentTile extends StatelessWidget {
                         height: 1.5,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    SizedBox(height: compact ? 2 : 6),
                     Text(
                       category,
                       style: const TextStyle(
@@ -109,7 +118,7 @@ class _DocumentTile extends StatelessWidget {
                         height: 1.5,
                       ),
                     ),
-                    if (study.document.fileName != name)
+                    if (!compact && study.document.fileName != name)
                       Text(
                         study.document.fileName,
                         style: const TextStyle(
@@ -117,14 +126,16 @@ class _DocumentTile extends StatelessWidget {
                           height: 1.5,
                         ),
                       ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'PDF · ${fileSizeLabel(study.document.sizeBytes)}',
-                      style: const TextStyle(
-                        color: CiclaColors.muted,
-                        height: 1.5,
+                    if (!compact) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'PDF · ${fileSizeLabel(study.document.sizeBytes)}',
+                        style: const TextStyle(
+                          color: CiclaColors.muted,
+                          height: 1.5,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),

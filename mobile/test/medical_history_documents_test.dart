@@ -66,6 +66,15 @@ void main() {
       (tester) async {
         final backend = _Backend();
         await _show(tester, backend, scale: scale);
+        expect(
+          find.byKey(const Key('history-document-bloodAnalysis-9')),
+          findsNothing,
+        );
+        final all = find.byKey(const Key('history-all-documents'));
+        await tester.ensureVisible(all);
+        await tester.pumpAndSettle();
+        await tester.tap(all);
+        await tester.pumpAndSettle();
         const keys = [
           'history-document-otherStudy-7',
           'history-document-bloodAnalysis-7',

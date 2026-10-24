@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../analysis/biomarker_evolution_card.dart';
 import '../analysis/biomarker_evolution_screen.dart';
 import '../analysis/blood_analysis_detail_screen.dart';
 import '../analysis/blood_analysis_document_screen.dart';
@@ -10,6 +9,7 @@ import '../api/cicla_api_client.dart';
 import '../theme/cicla_feedback_panel.dart';
 import '../theme/cicla_theme.dart';
 import 'medical_history_controller.dart';
+import 'medical_history_collection_screen.dart';
 import 'medical_history_documents.dart';
 import 'medical_history_filters.dart';
 import 'medical_history_state.dart';
@@ -107,6 +107,20 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
     );
   }
 
+  void _openCollection(MedicalHistoryCollection collection) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => MedicalHistoryCollectionScreen(
+          collection: collection,
+          controller: _controller,
+          apiClient: widget.apiClient,
+          onOpenStudy: _openStudy,
+          onOpenMeasurements: _openMeasurements,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _controller,
@@ -137,13 +151,8 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
               constraints: const BoxConstraints(maxWidth: 680),
               child: ListView(
                 key: const PageStorageKey('medical-history'),
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                 children: [
-                  const Text(
-                    'Tu información de salud, en un solo lugar.',
-                    style: TextStyle(color: CiclaColors.muted, height: 1.6),
-                  ),
-                  const SizedBox(height: 26),
                   if (_controller.state.status ==
                       MedicalHistoryLoadStatus.loading)
                     const Padding(
@@ -161,36 +170,31 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                       key: const Key('medical-history-load-error'),
                       icon: Icons.cloud_off_outlined,
                       title: 'No pudimos cargar tu historia médica.',
-                      description: 'Revisá tu conexión e intentá de nuevo.',
                       actionLabel: 'Reintentar',
                       onAction: _controller.load,
                     ),
                   if (state.status != MedicalHistoryLoadStatus.ready)
-                    const SizedBox(height: 20),
-                  MedicalHistoryFilterControls(
+                    const SizedBox(height: 12),
+                  MedicalHistoryFilterBar(
                     key: const Key('medical-history-filters'),
                     filters: state.filters,
                     onApply: _controller.setFilters,
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 12),
                   if (view != null) ...[
                     MedicalHistorySection(
                       key: const Key('medical-history-contraceptive'),
                       icon: Icons.medication_outlined,
                       title: 'Anticonceptivo actual',
-                      description:
-                          'El método anticonceptivo que usás actualmente.',
                       child: MedicalHistoryContraceptiveSummary(
                         selection: view.currentContraceptive,
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 12),
                     MedicalHistorySection(
                       key: const Key('medical-history-menstruations'),
                       icon: Icons.water_drop_outlined,
                       title: 'Últimas tres menstruaciones',
-                      description:
-                          'Sus fechas y los síntomas más comunes de sus días.',
                       child: view.menstruations.isEmpty
                           ? Text(
                               state.filters.dateRange != null
@@ -212,7 +216,7 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                                   if (index > 0)
                                     const Padding(
                                       padding: EdgeInsets.symmetric(
-                                        vertical: 20,
+                                        vertical: 12,
                                       ),
                                       child: Divider(
                                         height: 1,
@@ -229,56 +233,57 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                               ],
                             ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 12),
                     MedicalHistorySection(
                       key: const Key('medical-history-biomarkers'),
                       icon: Icons.show_chart_rounded,
                       title: 'Biomarcadores',
-                      description: 'La evolución de tus mediciones y su estudio de origen.',
-                      child: view.biomarkers.isEmpty
-                          ? Text(
-                              state.filters.isActive
-                                  ? 'No hay biomarcadores asociados a los PDFs seleccionados.'
-                                  : 'Todavía no hay biomarcadores asociados a tus análisis confirmados.',
-                              style: const TextStyle(
-                                color: CiclaColors.muted,
-                                height: 1.6,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          MedicalHistoryBiomarkers(
+                            view: view,
+                            apiClient: widget.apiClient,
+                            filtered: state.filters.isActive,
+                            onOpen: _openMeasurements,
+                            limit: 3,
+                          ),
+                          if (view.biomarkers.length > 3)
+                            TextButton(
+                              key: const Key('history-all-biomarkers'),
+                              onPressed: () => _openCollection(
+                                MedicalHistoryCollection.biomarkers,
                               ),
-                            )
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                for (final biomarker
-                                    in view.biomarkers.entries) ...[
-                                  BiomarkerEvolutionCard(
-                                    key: ValueKey(
-                                      'history-biomarker-${biomarker.key}',
-                                    ),
-                                    apiClient: widget.apiClient,
-                                    code: biomarker.key,
-                                    name: biomarker.value,
-                                    loadEvolution: () async {
-                                      final evolution = await widget.apiClient
-                                          .getBiomarkerEvolution(biomarker.key);
-                                      return view.restrictEvolution(evolution);
-                                    },
-                                    onOpen: _openMeasurements,
-                                  ),
-                                  const SizedBox(height: 20),
-                                ],
-                              ],
+                              child: Text(
+                                'Ver todos (${view.biomarkers.length})',
+                              ),
                             ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 12),
                     MedicalHistorySection(
                       key: const Key('medical-history-documents'),
                       icon: Icons.picture_as_pdf_outlined,
                       title: 'PDFs cargados',
-                      description: 'Los análisis de sangre confirmados y los otros estudios que cargaste.',
-                      child: MedicalHistoryDocuments(
-                        studies: view.studies,
-                        onOpen: _openStudy,
-                        filtered: state.filters.isActive,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          MedicalHistoryDocuments(
+                            studies: view.studies.take(3).toList(),
+                            onOpen: _openStudy,
+                            compact: true,
+                            filtered: state.filters.isActive,
+                          ),
+                          if (view.studies.length > 3)
+                            TextButton(
+                              key: const Key('history-all-documents'),
+                              onPressed: () => _openCollection(
+                                MedicalHistoryCollection.documents,
+                              ),
+                              child: Text('Ver todos (${view.studies.length})'),
+                            ),
+                        ],
                       ),
                     ),
                   ],
@@ -298,18 +303,18 @@ class MedicalHistorySection extends StatelessWidget {
     super.key,
     required this.icon,
     required this.title,
-    required this.description,
+    this.description,
     this.child,
   });
 
   final IconData icon;
   final String title;
-  final String description;
+  final String? description;
   final Widget? child;
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(20),
+    padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
       color: CiclaColors.surface,
       borderRadius: BorderRadius.circular(24),
@@ -323,7 +328,7 @@ class MedicalHistorySection extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 3),
-              child: Icon(icon, color: CiclaColors.primary, size: 24),
+              child: Icon(icon, color: CiclaColors.primary, size: 22),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -331,18 +336,20 @@ class MedicalHistorySection extends StatelessWidget {
                 header: true,
                 child: Text(
                   title,
-                  style: editorialStyle.copyWith(fontSize: 25),
+                  style: editorialStyle.copyWith(fontSize: 21),
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        Text(
-          description,
-          style: const TextStyle(color: CiclaColors.muted, height: 1.6),
-        ),
-        if (child != null) ...[const SizedBox(height: 20), child!],
+        if (description != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            description!,
+            style: const TextStyle(color: CiclaColors.muted, height: 1.5),
+          ),
+        ],
+        if (child != null) ...[const SizedBox(height: 12), child!],
       ],
     ),
   );

@@ -1,3 +1,4 @@
+import 'package:cicla_mobile/src/analysis/biomarker_evolution_card.dart';
 import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/calendar/calendar_dates.dart';
@@ -30,11 +31,20 @@ Future<void> _show(WidgetTester tester, _Api api, {double scale = 1}) async {
 }
 
 Future<void> _tap(WidgetTester tester, String key) async {
+  if ((key.startsWith('history-filter-') || key == 'history-clear-filters') &&
+      find.byKey(const Key('history-filter-from')).evaluate().isEmpty) {
+    final open = find.byKey(const Key('history-open-filters'));
+    await tester.scrollUntilVisible(open, -300);
+    await Scrollable.ensureVisible(tester.element(open), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+  }
   final target = find.byKey(Key(key));
   if (target.evaluate().isEmpty) {
     await tester.scrollUntilVisible(target, -200);
   }
-  await tester.ensureVisible(target);
+  await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
   await tester.pumpAndSettle();
   await tester.tap(target);
   await tester.pumpAndSettle();
@@ -71,6 +81,125 @@ List<int> _chartIds(WidgetTester tester) => tester
     .toList();
 
 void main() {
+  testWidgets(
+    'summary limits recent graphs and PDFs; full screens keep filters and source navigation',
+    (tester) async {
+      await _show(tester, _ManyApi());
+      await _section(tester, 'biomarkers');
+      expect(_visibleCodes(tester), ['E', 'D', 'C']);
+      expect(find.byKey(const Key('history-biomarker-A')), findsNothing);
+      await _pick(tester, 'from', 1);
+      await _pick(tester, 'to', 22);
+      await _tap(tester, 'history-filter-type-bloodAnalysis');
+      await _tap(tester, 'history-apply-filters');
+      await _section(tester, 'biomarkers');
+      expect(_visibleCodes(tester), ['D', 'C', 'B']);
+      await _tap(tester, 'history-all-biomarkers');
+      expect(_visibleCodes(tester), ['D', 'C', 'B', 'A']);
+      expect(find.byKey(const Key('history-active-filters')), findsOneWidget);
+      await _tap(tester, 'open-measurements-A');
+      expect(
+        find.byKey(const Key('evolution-measurement-101')),
+        findsOneWidget,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(_visibleCodes(tester), ['D', 'C', 'B', 'A']);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(_visibleCodes(tester), ['D', 'C', 'B']);
+      await _section(tester, 'documents');
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-1')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-4')),
+        findsOneWidget,
+      );
+      await _tap(tester, 'history-all-documents');
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-5')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('history-document-otherStudy-7')),
+        findsNothing,
+      );
+      await _tap(tester, 'history-document-bloodAnalysis-1');
+      expect(find.text('Detalle del estudio'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('history-active-filters')), findsOneWidget);
+      await _pick(tester, 'to', 10);
+      await _tap(tester, 'history-apply-filters');
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-4')),
+        findsNothing,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await _section(tester, 'biomarkers');
+      expect(_visibleCodes(tester), ['B', 'A']);
+      expect(find.byKey(const Key('history-all-biomarkers')), findsNothing);
+      await _section(tester, 'documents');
+      expect(find.byKey(const Key('history-all-documents')), findsNothing);
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-1')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('closing the filter panel discards uncommitted changes', (
+    tester,
+  ) async {
+    await _show(tester, _Api());
+    await _pick(tester, 'from', 1);
+    await _pick(tester, 'to', 14);
+    await _tap(tester, 'history-filter-type-bloodAnalysis');
+    await _tap(tester, 'history-apply-filters');
+    final applied = tester
+        .widget<Text>(find.byKey(const Key('history-active-filters')))
+        .data;
+    await _tap(tester, 'history-filter-type-ultrasound');
+    await Scrollable.ensureVisible(
+      tester.element(find.byTooltip('Cerrar filtros')),
+      alignment: 0.5,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Cerrar filtros'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('history-active-filters'))).data,
+      applied,
+    );
+    await _tap(tester, 'history-open-filters');
+    expect(
+      tester
+          .widget<FilterChip>(
+            find.byKey(const Key('history-filter-type-ultrasound')),
+          )
+          .selected,
+      isFalse,
+    );
+    expect(
+      tester
+          .widget<FilterChip>(
+            find.byKey(const Key('history-filter-type-bloodAnalysis')),
+          )
+          .selected,
+      isTrue,
+    );
+    expect(find.text('Desde\n${shortDateLabel(_day(1))}'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'date interval selects older menstruations and restricts PDFs and chart sources',
     (tester) async {
@@ -160,6 +289,7 @@ void main() {
       await _section(tester, 'biomarkers');
       expect(_chartIds(tester), [11, 12, 13]);
       await _section(tester, 'documents');
+      await _tap(tester, 'history-all-documents');
       expect(
         find.byKey(const Key('history-document-otherStudy-7')),
         findsOneWidget,
@@ -293,6 +423,8 @@ void main() {
         findsNothing,
       );
       await _tap(tester, 'history-clear-filters');
+      expect(find.byKey(const Key('history-active-filters')), findsNothing);
+      await _tap(tester, 'history-open-filters');
       expect(find.text('Desde'), findsOneWidget);
       expect(find.text('Hasta'), findsOneWidget);
       expect(
@@ -303,9 +435,17 @@ void main() {
             .selected,
         isTrue,
       );
+      await Scrollable.ensureVisible(
+        tester.element(find.byTooltip('Cerrar filtros')),
+        alignment: 0.5,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Cerrar filtros'));
+      await tester.pumpAndSettle();
       await _section(tester, 'menstruations');
       expect(_periodIds(tester), [4, 3, 2]);
       await _section(tester, 'documents');
+      await _tap(tester, 'history-all-documents');
       expect(
         find.byKey(const Key('history-document-otherStudy-8')),
         findsOneWidget,
@@ -322,6 +462,8 @@ void main() {
     tester,
   ) async {
     await _show(tester, _Api(), scale: 2);
+    expect(find.text('Filtrar historia'), findsNothing);
+    await _tap(tester, 'history-open-filters');
     expect(find.text('Filtrar historia'), findsOneWidget);
     await _tap(tester, 'history-filter-type-bloodAnalysis');
     await _tap(tester, 'history-filter-type-ultrasound');
@@ -471,6 +613,86 @@ BloodAnalysis _analysis(int id) => BloodAnalysis(
         status: 'MATCHED',
         reason: 'EXACT_MATCH',
         biomarkerCode: 'HGB',
+      ),
+    ),
+  ],
+);
+
+List<String> _visibleCodes(WidgetTester tester) => tester
+    .widgetList<BiomarkerEvolutionCard>(find.byType(BiomarkerEvolutionCard))
+    .map((card) => card.code)
+    .toList();
+
+class _ManyApi extends _Api {
+  @override
+  Future<List<BloodAnalysis>> getBloodAnalyses() async => [
+    for (var id = 1; id <= 5; id++) _manyAnalysis(id),
+  ];
+
+  @override
+  Future<BloodAnalysis> getBloodAnalysis(int id) async => _manyAnalysis(id);
+
+  @override
+  Future<BiomarkerEvolution> getBiomarkerEvolution(String code) async {
+    final id = code.codeUnitAt(0) - 'A'.codeUnitAt(0) + 1;
+    final analysis = _manyAnalysis(id);
+    return BiomarkerEvolution.fromJson({
+      'biomarker': {'code': code, 'displayName': code},
+      'measurements': [
+        {
+          'resultId': 100 + id,
+          'analysisId': id,
+          'analysisDate': analysis.analysisDate,
+          'originalName': code,
+          'value': '12',
+          'valueType': 'NUMERIC',
+          'unit': 'g/dL',
+          'classification': 'UNCLASSIFIED',
+          'classificationReason': 'MISSING_REFERENCE_RANGE',
+          'document': {'fileName': analysis.document.fileName},
+          'plot': {
+            'eligibility': 'ELIGIBLE',
+            'seriesKey': '$code|g/dL',
+            'exclusionReason': null,
+          },
+        },
+      ],
+      'series': [
+        {
+          'key': '$code|g/dL',
+          'unit': 'g/dL',
+          'points': [
+            {
+              'resultId': 100 + id,
+              'analysisDate': analysis.analysisDate,
+              'numericValue': 12,
+            },
+          ],
+        },
+      ],
+    });
+  }
+}
+
+BloodAnalysis _manyAnalysis(int id) => BloodAnalysis(
+  id: id,
+  status: 'CONFIRMED',
+  extractionStatus: 'COMPLETED',
+  analysisDate: _date([1, 10, 20, 22, 24][id - 1]),
+  document: _document(id),
+  results: [
+    BloodAnalysisResult(
+      id: 100 + id,
+      originalName: String.fromCharCode('A'.codeUnitAt(0) + id - 1),
+      value: '12',
+      valueType: 'NUMERIC',
+      unit: 'g/dL',
+      referenceRange: null,
+      classification: 'UNCLASSIFIED',
+      association: BloodAnalysisAssociation(
+        status: 'MATCHED',
+        reason: 'EXACT_MATCH',
+        biomarkerCode: String.fromCharCode('A'.codeUnitAt(0) + id - 1),
       ),
     ),
   ],

@@ -219,3 +219,80 @@ class _MedicalHistoryFilterControlsState
     );
   }
 }
+
+/// The panel edits a draft; dismissing it leaves applied filters unchanged.
+class MedicalHistoryFilterBar extends StatelessWidget {
+  const MedicalHistoryFilterBar({
+    super.key,
+    required this.filters,
+    required this.onApply,
+  });
+  final MedicalHistoryFilters filters;
+  final ValueChanged<MedicalHistoryFilters> onApply;
+
+  Future<void> _open(BuildContext context) async {
+    final selected = await showModalBottomSheet<MedicalHistoryFilters>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              IconButton(
+                tooltip: 'Cerrar filtros',
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close_rounded),
+              ),
+              MedicalHistoryFilterControls(
+                filters: filters,
+                onApply: (value) => Navigator.of(context).pop(value),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (context.mounted && selected != null) onApply(selected);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final range = filters.dateRange;
+    final summary = [
+      if (range != null)
+        '${shortDateLabel(range.from)} – ${shortDateLabel(range.to)}',
+      for (final category in MedicalHistoryStudyCategory.values)
+        if (filters.studyCategories.contains(category))
+          category.otherStudyCategory?.label ?? 'Análisis de sangre',
+    ].join(' · ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: OutlinedButton.icon(
+            key: const Key('history-open-filters'),
+            onPressed: () => _open(context),
+            icon: Icon(
+              filters.isActive ? Icons.filter_alt : Icons.filter_alt_outlined,
+            ),
+            label: const Text('Filtros'),
+          ),
+        ),
+        if (filters.isActive) ...[
+          const SizedBox(height: 4),
+          Text(
+            summary,
+            key: const Key('history-active-filters'),
+            style: const TextStyle(color: CiclaColors.muted, height: 1.5),
+          ),
+        ],
+      ],
+    );
+  }
+}

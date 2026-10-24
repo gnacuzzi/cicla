@@ -23,24 +23,17 @@ class MedicalHistoryContraceptiveSummary extends StatelessWidget {
         style: TextStyle(color: CiclaColors.muted, height: 1.6),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Wrap(
+      spacing: 8,
+      runSpacing: 2,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text(
           current.methodDisplayName,
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            height: 1.5,
-          ),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
-        if (current.methodName case final name?) ...[
-          const SizedBox(height: 4),
-          Text(
-            name,
-            style: const TextStyle(color: CiclaColors.muted, height: 1.6),
-          ),
-        ],
+        if (current.methodName case final name?)
+          Text(name, style: const TextStyle(color: CiclaColors.muted)),
       ],
     );
   }
@@ -60,27 +53,29 @@ class MedicalHistoryMenstruationSummary extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Inicio: ${shortDateLabel(period.start)}',
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            height: 1.6,
-          ),
+        Wrap(
+          spacing: 12,
+          runSpacing: 2,
+          children: [
+            Text(
+              'Inicio: ${shortDateLabel(period.start)}',
+              style: const TextStyle(fontWeight: FontWeight.w600, height: 1.5),
+            ),
+            Text(
+              'Fin: ${shortDateLabel(period.end)}',
+              style: const TextStyle(height: 1.5),
+            ),
+            Text(
+              '${period.durationDays} ${period.durationDays == 1 ? 'día' : 'días'}',
+              style: const TextStyle(color: CiclaColors.muted, height: 1.5),
+            ),
+          ],
         ),
-        Text(
-          'Fin: ${shortDateLabel(period.end)}',
-          style: const TextStyle(height: 1.6),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '${period.durationDays} ${period.durationDays == 1 ? 'día' : 'días'}',
-          style: const TextStyle(color: CiclaColors.muted, height: 1.6),
-        ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         CycleSymptomFrequencyCard(
           key: ValueKey('menstruation-symptoms-${period.id}'),
           frequencies: menstruation.frequencies,
+          compact: true,
           emptyMessage: 'No registraste síntomas durante esta menstruación.',
         ),
       ],
