@@ -119,7 +119,9 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
 
   void _openMedicalHistory() {
     Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => const MedicalHistoryScreen()),
+      MaterialPageRoute(
+        builder: (_) => MedicalHistoryScreen(apiClient: widget.apiClient),
+      ),
     );
   }
 

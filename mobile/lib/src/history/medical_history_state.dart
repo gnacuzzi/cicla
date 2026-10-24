@@ -162,7 +162,7 @@ class MedicalHistoryMenstruation {
   }
 }
 
-/// A complete set of source data. Queries are connected in a later item.
+/// A complete set of source data for the authenticated patient.
 class MedicalHistorySnapshot {
   MedicalHistorySnapshot({
     required this.currentContraceptive,

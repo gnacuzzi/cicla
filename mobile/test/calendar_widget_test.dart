@@ -609,6 +609,9 @@ class _CalendarApi extends CiclaApiClient {
   int saveCalls = 0;
   Completer<void>? pendingSave;
 
+  @override
+  Future<ContraceptiveSelection?> getCurrentContraceptive() async => null;
+
   int updateCalls = 0;
   bool updateFails = false;
   Completer<void>? pendingUpdate;
