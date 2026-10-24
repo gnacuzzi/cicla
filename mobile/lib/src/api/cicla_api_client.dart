@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
 import '../config/app_config.dart';
+import 'clinical_date.dart';
 
 class CiclaApiClient {
   CiclaApiClient({required this.config, http.Client? httpClient})
@@ -1095,7 +1096,7 @@ class OtherStudy {
     createdAt: DateTime.parse(json['createdAt'] as String),
     studyDate: json['studyDate'] == null
         ? null
-        : DateTime.parse(json['studyDate'] as String),
+        : parseClinicalDate(json['studyDate'] as String),
     category: json['category'] == null
         ? null
         : OtherStudyCategory.values.firstWhere(

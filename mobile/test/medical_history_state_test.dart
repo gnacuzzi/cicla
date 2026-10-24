@@ -221,6 +221,77 @@ void main() {
     expect(empty.series, isEmpty);
   });
 
+  test('legacy category stays absent and clinical dates remain distinct from upload and contraceptive registration', () {
+    final registeredAt = DateTime.utc(2026, 10, 1, 10);
+    final current = ContraceptiveSelection(
+      id: 1,
+      patientId: 1,
+      methodCode: 'PILL',
+      methodDisplayName: 'Pastillas',
+      methodName: 'Marca A',
+      methodActive: true,
+      selectedAt: registeredAt,
+      endedAt: null,
+      current: true,
+    );
+    final legacy = OtherStudy(
+      id: 1,
+      name: 'Estudio anterior',
+      document: _document(1),
+      createdAt: DateTime.utc(2026, 10, 5, 12),
+      studyDate: DateTime(2026, 9, 15),
+      category: null,
+    );
+    final snapshot = _snapshot(
+      current: current,
+      analyses: [_analysis(3, '2026-09-10')],
+      otherStudies: [legacy, _study(2, '2026-08-15')],
+    );
+    final september = MedicalHistoryDateRange(
+      from: DateTime(2026, 9, 1),
+      to: DateTime(2026, 9, 30),
+    );
+    final view = snapshot.filter(MedicalHistoryFilters(dateRange: september));
+    expect(view.studies.map((study) => study.identity), [
+      (type: MedicalHistoryRecordType.otherStudy, id: 1),
+      (type: MedicalHistoryRecordType.bloodAnalysis, id: 3),
+    ]);
+    final preserved = view.studies.first as MedicalHistoryOtherStudy;
+    expect(preserved.study, same(legacy));
+    expect(preserved.document, same(legacy.document));
+    expect(preserved.category, isNull);
+    expect(preserved.date, DateTime(2026, 9, 15));
+    expect(view.currentContraceptive, same(current));
+    expect(view.currentContraceptive!.selectedAt, registeredAt);
+
+    // Missing metadata must not become the real, selectable category "Otro".
+    expect(
+      snapshot
+          .filter(
+            MedicalHistoryFilters(
+              dateRange: september,
+              studyCategories: {MedicalHistoryStudyCategory.other},
+            ),
+          )
+          .studies,
+      isEmpty,
+    );
+    final october = snapshot.filter(
+      MedicalHistoryFilters(
+        dateRange: MedicalHistoryDateRange(
+          from: DateTime(2026, 10, 1),
+          to: DateTime(2026, 10, 31),
+        ),
+      ),
+    );
+    expect(october.studies, isEmpty);
+    expect(october.currentContraceptive, same(current));
+    expect(
+      snapshot.filter(const MedicalHistoryFilters.none()).studies,
+      hasLength(3),
+    );
+  });
+
   test('rejects invalid date ranges and published studies without dates', () {
     expect(
       () => MedicalHistoryDateRange(

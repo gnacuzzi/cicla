@@ -1,4 +1,5 @@
 import '../api/cicla_api_client.dart';
+import '../api/clinical_date.dart';
 
 enum MedicalHistoryRecordType { period, bloodAnalysis, otherStudy }
 
@@ -73,7 +74,7 @@ sealed class MedicalHistoryStudy {
 
 class MedicalHistoryBloodAnalysis extends MedicalHistoryStudy {
   MedicalHistoryBloodAnalysis(this.analysis)
-    : date = _clinicalDate(
+    : date = parseClinicalDate(
         analysis.analysisDate ??
             (throw const FormatException(
               'El análisis confirmado no tiene fecha.',
@@ -183,10 +184,10 @@ class MedicalHistorySnapshot {
        ]) {
     // Validate lazy date fields before a complete snapshot reaches the UI.
     for (final period in this.periods) {
-      _clinicalDate(period.startDate);
+      parseClinicalDate(period.startDate);
     }
     for (final symptom in this.symptoms) {
-      _clinicalDate(symptom.date);
+      parseClinicalDate(symptom.date);
     }
   }
 
@@ -350,13 +351,3 @@ String? _matchedCode(BloodAnalysisResult result) {
 }
 
 DateTime _dateOnly(DateTime date) => DateTime(date.year, date.month, date.day);
-
-// DateTime.parse normalizes impossible dates such as February 30. Clinical
-// dates must preserve the exact calendar day supplied by the source.
-DateTime _clinicalDate(String value) {
-  final date = DateTime.tryParse(value);
-  if (date == null || date.toIso8601String().split('T').first != value) {
-    throw const FormatException('La fecha clínica no es válida.');
-  }
-  return date;
-}

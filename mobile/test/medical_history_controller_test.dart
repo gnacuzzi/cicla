@@ -318,7 +318,58 @@ void main() {
     },
   );
 
-  for (final path in ['/api/periods', '/api/symptoms', '/api/analyses']) {
+  for (final hasStudyDate in [false, true]) {
+    test(
+      'legacy study without category ${hasStudyDate ? 'retains its clinical date' : 'cannot borrow its upload date'}',
+      () async {
+        final controller = MedicalHistoryController(
+          apiClient: _api((request) {
+            final response = _response(request.url.path);
+            if (request.url.path != '/api/other-studies') return response;
+            final records = jsonDecode(response.body) as List<dynamic>;
+            final legacy = records.single as Map<String, dynamic>;
+            legacy.remove('category');
+            if (!hasStudyDate) legacy.remove('studyDate');
+            return http.Response(
+              jsonEncode(records),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }),
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+        if (!hasStudyDate) {
+          expect(controller.state.status, MedicalHistoryLoadStatus.failure);
+          expect(controller.state.snapshot, isNull);
+          return;
+        }
+        expect(controller.state.status, MedicalHistoryLoadStatus.ready);
+        final legacy = controller.state.view!.studies
+            .whereType<MedicalHistoryOtherStudy>()
+            .single;
+        expect(legacy.category, isNull);
+        expect(legacy.study.category, isNull);
+        expect(legacy.date, DateTime(2026, 9, 21));
+        expect(legacy.study.createdAt, DateTime.utc(2026, 10, 1, 10));
+        controller.setFilters(
+          MedicalHistoryFilters(
+            studyCategories: {MedicalHistoryStudyCategory.other},
+          ),
+        );
+        expect(controller.state.view!.studies, isEmpty);
+        controller.setFilters(const MedicalHistoryFilters.none());
+        expect(controller.state.view!.studies, hasLength(2));
+      },
+    );
+  }
+
+  for (final path in [
+    '/api/periods',
+    '/api/symptoms',
+    '/api/analyses',
+    '/api/other-studies',
+  ]) {
     for (final invalidDate in ['', 'sin-fecha', '2026-02-30']) {
       test(
         'rejects invalid clinical date "$invalidDate" from $path before publishing',
@@ -331,10 +382,15 @@ void main() {
               final field = switch (path) {
                 '/api/periods' => 'startDate',
                 '/api/symptoms' => 'date',
+                '/api/other-studies' => 'studyDate',
                 _ => 'analysisDate',
               };
               (records.first as Map<String, dynamic>)[field] = invalidDate;
-              return http.Response(jsonEncode(records), 200);
+              return http.Response(
+                jsonEncode(records),
+                200,
+                headers: {'content-type': 'application/json; charset=utf-8'},
+              );
             }),
           );
           addTearDown(controller.dispose);
