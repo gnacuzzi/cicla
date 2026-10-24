@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../analysis/biomarker_evolution_card.dart';
+import '../analysis/biomarker_evolution_screen.dart';
 import '../api/cicla_api_client.dart';
 import '../theme/cicla_feedback_panel.dart';
 import '../theme/cicla_theme.dart';
@@ -45,6 +47,32 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<BiomarkerEvolution> _reloadEvolution(String code) async {
+    await _controller.load();
+    final view = _controller.state.view;
+    if (view == null) {
+      throw const CiclaApiException(
+        'No pudimos actualizar tu historia médica.',
+      );
+    }
+    final evolution = await widget.apiClient.getBiomarkerEvolution(code);
+    return view.restrictEvolution(evolution);
+  }
+
+  Future<void> _openMeasurements(BiomarkerEvolution evolution) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => BiomarkerMeasurementsScreen(
+          apiClient: widget.apiClient,
+          biomarkerCode: evolution.code,
+          initialEvolution: evolution,
+          loadEvolution: () => _reloadEvolution(evolution.code),
+        ),
+      ),
+    );
+    if (mounted) await _controller.load();
   }
 
   @override
@@ -160,11 +188,42 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                             ),
                     ),
                     const SizedBox(height: 20),
-                    const MedicalHistorySection(
-                      key: Key('medical-history-biomarkers'),
+                    MedicalHistorySection(
+                      key: const Key('medical-history-biomarkers'),
                       icon: Icons.show_chart_rounded,
                       title: 'Biomarcadores',
                       description: 'La evolución de tus mediciones y su estudio de origen.',
+                      child: view.biomarkers.isEmpty
+                          ? const Text(
+                              'Todavía no hay biomarcadores asociados a tus análisis confirmados.',
+                              style: TextStyle(
+                                color: CiclaColors.muted,
+                                height: 1.6,
+                              ),
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final biomarker
+                                    in view.biomarkers.entries) ...[
+                                  BiomarkerEvolutionCard(
+                                    key: ValueKey(
+                                      'history-biomarker-${biomarker.key}',
+                                    ),
+                                    apiClient: widget.apiClient,
+                                    code: biomarker.key,
+                                    name: biomarker.value,
+                                    loadEvolution: () async {
+                                      final evolution = await widget.apiClient
+                                          .getBiomarkerEvolution(biomarker.key);
+                                      return view.restrictEvolution(evolution);
+                                    },
+                                    onOpen: _openMeasurements,
+                                  ),
+                                  const SizedBox(height: 20),
+                                ],
+                              ],
+                            ),
                     ),
                     const SizedBox(height: 20),
                     const MedicalHistorySection(

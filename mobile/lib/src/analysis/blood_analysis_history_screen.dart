@@ -11,7 +11,7 @@ import 'blood_analysis_upload_screen.dart';
 import 'file_size_label.dart';
 import 'study_category_style.dart';
 import 'other_study_edit_screen.dart';
-import 'biomarker_evolution_screen.dart';
+import '../history/medical_history_screen.dart';
 
 class BloodAnalysisHistoryScreen extends StatefulWidget {
   const BloodAnalysisHistoryScreen({super.key, required this.apiClient});
@@ -186,15 +186,14 @@ class _BloodAnalysisHistoryScreenState
       ),
       actions: [
         IconButton(
-          key: const Key('open-biomarker-evolution'),
-          tooltip: 'Evolución de biomarcadores',
+          key: const Key('open-medical-history'),
+          tooltip: 'Historia médica',
           onPressed: () => Navigator.of(context).push<void>(
             MaterialPageRoute(
-              builder: (_) =>
-                  BiomarkerEvolutionScreen(apiClient: widget.apiClient),
+              builder: (_) => MedicalHistoryScreen(apiClient: widget.apiClient),
             ),
           ),
-          icon: const Icon(Icons.show_chart_rounded),
+          icon: const Icon(Icons.medical_information_outlined),
         ),
         IconButton(
           key: const Key('open-analysis-upload'),

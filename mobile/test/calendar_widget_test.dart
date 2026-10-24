@@ -86,18 +86,24 @@ void main() {
     expect(api.savedDates, isEmpty);
   });
 
-  testWidgets('opens blood analysis history from calendar header', (
-    tester,
-  ) async {
-    final api = _CalendarApi();
-    await showCalendar(tester, api);
+  testWidgets(
+    'opens study history and reaches unified medical history from its header',
+    (tester) async {
+      final api = _CalendarApi();
+      await showCalendar(tester, api);
 
-    await tester.tap(find.byTooltip('Estudios médicos'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Estudios médicos'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Estudios médicos'), findsOneWidget);
-    expect(find.text('Todavía no tenés estudios guardados.'), findsOneWidget);
-  });
+      expect(find.text('Estudios médicos'), findsOneWidget);
+      expect(find.text('Todavía no tenés estudios guardados.'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Historia médica'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MedicalHistoryScreen), findsOneWidget);
+      expect(find.text('Historia médica'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'medical history replaces evolution access and returns to the same month',
