@@ -343,6 +343,18 @@ class _Backend {
                         ? 'Síntoma fuera de menstruación'
                         : 'Cansancio',
                   },
+                {
+                  'id': 4,
+                  'patientId': 1,
+                  'date': _flowDate(13),
+                  'symptom': 'Síntoma anterior a la menstruación',
+                },
+                {
+                  'id': 5,
+                  'patientId': 2,
+                  'date': _flowDate(14),
+                  'symptom': 'Síntoma de otra paciente',
+                },
               ]
             : [],
       '/api/analyses' =>
@@ -636,6 +648,8 @@ void registerCombinedMedicalHistoryFlowTest() {
         required bool other,
       }) async {
         await _waitFor(tester, find.text('Página 1 de 1'));
+        // Native PDF loading may finish before the route transition does.
+        await tester.pumpAndSettle();
         final screen = tester.widget<BloodAnalysisDocumentScreen>(
           find.byType(BloodAnalysisDocumentScreen),
         );
@@ -699,6 +713,57 @@ void registerCombinedMedicalHistoryFlowTest() {
             .period
             .id,
         3,
+      );
+      expect(find.text('Día a día'), findsOneWidget);
+      for (final day in [14, 15, 16, 17, 18]) {
+        expect(
+          find.byKey(Key('period-detail-day-${_flowDate(day)}')),
+          findsOneWidget,
+        );
+      }
+      for (final day in [13, 19]) {
+        expect(
+          find.byKey(Key('period-detail-day-${_flowDate(day)}')),
+          findsNothing,
+        );
+      }
+      for (final (day, symptomId) in [(14, 1), (18, 2)]) {
+        expect(
+          find.descendant(
+            of: find.byKey(Key('period-detail-day-${_flowDate(day)}')),
+            matching: find.byKey(Key('period-detail-symptom-$symptomId')),
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(
+        find.descendant(
+          of: find.byKey(Key('period-detail-day-${_flowDate(15)}')),
+          matching: find.text('No registraste síntomas este día.'),
+        ),
+        findsOneWidget,
+      );
+      for (final id in [3, 4, 5]) {
+        expect(find.byKey(Key('period-detail-symptom-$id')), findsNothing);
+      }
+      // The last day remains available even though the history filter ends on 14.
+      await tap(find.byKey(const Key('edit-summary-symptom-2')));
+      expect(find.text('Editar síntoma'), findsOneWidget);
+      expect(
+        find.text('Fecha · ${dateLabel(DateTime.parse(_flowDate(18)))}'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('edit-symptom-selection')),
+          matching: find.text('Cansancio'),
+        ),
+        findsOneWidget,
+      );
+      await tap(find.text('Cancelar'));
+      expect(
+        find.byKey(Key('period-detail-day-${_flowDate(18)}')).hitTestable(),
+        findsOneWidget,
       );
       await tester.pageBack();
       await tester.pumpAndSettle();
