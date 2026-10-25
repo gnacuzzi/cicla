@@ -399,6 +399,20 @@ instances, saved clinical data and a second account's empty history. It preserve
 any earlier simulator credential. Without `MAILPIT_URL`, the integration check is skipped.
 Stop the test backend and run `docker stop cicla-login-mailpit` when finished.
 
+## Medical history integration check
+
+From `mobile/`, with a booted iPhone simulator:
+
+```bash
+flutter test --no-pub integration_test/medical_history_flow_test.dart -d <simulator-uuid>
+```
+
+This runs the combined history scenario with synthetic API responses and PDFs,
+using the native document viewer. It checks the four sections, combined date/type
+filters, measurement and study navigation, source PDF contents and rendering,
+filter persistence, and the exclusion of drafts. Saved accounts and clinical
+records are not read or changed. The same scenario runs in the widget suite.
+
 ## Editing periods
 
 The pencil beside the duration opens a single editor for the start date, end date,

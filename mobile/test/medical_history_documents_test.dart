@@ -3,6 +3,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
+import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
+import 'package:cicla_mobile/src/calendar/calendar_dates.dart';
+import 'package:cicla_mobile/src/history/medical_history_summary.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_detail_screen.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
@@ -59,6 +62,8 @@ void main() {
     }
     await pdfrxInitialize();
   });
+
+  registerCombinedMedicalHistoryFlowTest();
 
   for (final scale in [1.0, 2.0]) {
     testWidgets(
@@ -272,6 +277,7 @@ class _Backend {
     '/api/analyses/7/document': _pdf('BLOOD ORIGINAL'),
     '/api/other-studies/7/document': _pdf('ULTRASOUND ORIGINAL'),
   };
+  bool completeHistory = false;
   bool empty = false;
   bool failDownload = false;
 
@@ -280,7 +286,9 @@ class _Backend {
     expectSync(request.headers['Authorization'], 'Bearer document-session');
     final path = request.url.path;
     requests.add(path);
-    if (path == '/api/contraception/current') return http.Response('', 204);
+    if (path == '/api/contraception/current' && !completeHistory) {
+      return http.Response('', 204);
+    }
     if (path.endsWith('/document')) {
       if (failDownload) return http.Response('', 500);
       return http.Response.bytes(
@@ -290,17 +298,71 @@ class _Backend {
       );
     }
     final Object body = switch (path) {
-      '/api/analyses/7' => _analysis(7, '2026-10-01', 'sangre.pdf'),
-      '/api/periods' || '/api/symptoms' => [],
-      '/api/analyses' => [
-        if (!empty) ...[
-          _analysis(9, '2026-01-05', 'enero.pdf'),
-          _analysis(7, '2026-10-01', 'sangre.pdf'),
-        ],
-        _analysis(8, null, 'borrador.pdf', confirmed: false),
-      ],
+      '/api/contraception/current' => {
+        'id': 1,
+        'patientId': 1,
+        'methodCode': 'PILL',
+        'methodDisplayName': 'Pastillas',
+        'methodName': 'Marca de prueba',
+        'methodActive': true,
+        'selectedAt': DateTime(
+          _flowMonth.year,
+          _flowMonth.month - 1,
+          1,
+        ).toUtc().toIso8601String(),
+        'endedAt': null,
+        'current': true,
+      },
+      '/api/analyses/7' =>
+        completeHistory
+            ? _flowAnalysis(7)
+            : _analysis(7, '2026-10-01', 'sangre.pdf'),
+      '/api/biomarkers/HGB/evolution' => _flowEvolution(),
+      '/api/periods' =>
+        completeHistory
+            ? [
+                for (final (index, day) in [2, 8, 14, 20].indexed)
+                  {
+                    'id': index + 1,
+                    'patientId': 1,
+                    'startDate': _flowDate(day),
+                    'durationDays': 5,
+                  },
+              ]
+            : [],
+      '/api/symptoms' =>
+        completeHistory
+            ? [
+                for (final (index, day) in [14, 18, 19].indexed)
+                  {
+                    'id': index + 1,
+                    'patientId': 1,
+                    'date': _flowDate(day),
+                    'symptom': day == 19
+                        ? 'Síntoma fuera de menstruación'
+                        : 'Cansancio',
+                  },
+              ]
+            : [],
+      '/api/analyses' =>
+        completeHistory
+            ? [
+                for (final id in [9, 7, 8, 10]) _flowAnalysis(id),
+              ]
+            : [
+                if (!empty) ...[
+                  _analysis(9, '2026-01-05', 'enero.pdf'),
+                  _analysis(7, '2026-10-01', 'sangre.pdf'),
+                ],
+                _analysis(8, null, 'borrador.pdf', confirmed: false),
+              ],
       '/api/other-studies' =>
-        empty
+        completeHistory
+            ? [
+                _study(7, _flowDate(12)),
+                _study(8, _flowDate(22), category: 'PAP_SMEAR'),
+              ]
+            : empty
             ? []
             : [
                 _study(8, '2026-09-15', category: null),
@@ -414,4 +476,338 @@ Uint8List _pdf(String marker) {
     'trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n',
   );
   return Uint8List.fromList(ascii.encode(pdf.toString()));
+}
+
+final _flowMonth = DateTime(DateTime.now().year, DateTime.now().month);
+String _flowDate(int day) =>
+    dateKey(DateTime(_flowMonth.year, _flowMonth.month, day));
+
+Map<String, dynamic> _flowAnalysis(int id) {
+  final day = {9: 1, 7: 10, 8: 11, 10: 20}[id]!;
+  final source = _analysis(
+    id,
+    id == 8 ? null : _flowDate(day),
+    id == 7
+        ? 'sangre.pdf'
+        : id == 8
+        ? 'borrador.pdf'
+        : 'sangre-$id.pdf',
+    confirmed: id != 8,
+  );
+  (source['results'] as List).add({
+    'id': id * 100 + 4,
+    'originalName': 'Hemoglobina',
+    'value': '12',
+    'valueType': 'NUMERIC',
+    'unit': 'g/dL',
+    'referenceRange': {
+      'minimum': id == 9 ? '11' : '10',
+      'maximum': '16',
+      'originalText': id == 9 ? '11 - 16 g/dL' : '10 - 16 g/dL',
+    },
+    'classification': 'WITHIN_RANGE',
+    'classificationReason': 'VALUE_WITHIN_RANGE',
+    'association': {
+      'status': 'MATCHED',
+      'reason': 'EXACT_MATCH',
+      'biomarkerCode': 'HGB',
+    },
+  });
+  return source;
+}
+
+Map<String, dynamic> _flowEvolution() => {
+  'biomarker': {'code': 'HGB', 'displayName': 'Hemoglobina'},
+  'measurements': [
+    for (final id in [9, 7, 8, 10])
+      {
+        ...((_flowAnalysis(id)['results'] as List).last
+            as Map<String, dynamic>),
+        'resultId': id * 100 + 4,
+        'analysisId': id,
+        'analysisDate': id == 8
+            ? _flowDate(11)
+            : _flowAnalysis(id)['analysisDate'],
+        'document': {
+          'fileName': (_flowAnalysis(id)['document'] as Map)['fileName'],
+        },
+        'plot': {
+          'eligibility': 'ELIGIBLE',
+          'seriesKey': 'HGB|g/dL',
+          'exclusionReason': null,
+        },
+      },
+  ],
+  'series': [
+    {
+      'key': 'HGB|g/dL',
+      'unit': 'g/dL',
+      'points': [
+        for (final id in [9, 7, 8, 10])
+          {
+            'resultId': id * 100 + 4,
+            'analysisDate': id == 8
+                ? _flowDate(11)
+                : _flowAnalysis(id)['analysisDate'],
+            'numericValue': 12,
+          },
+      ],
+    },
+  ],
+};
+
+// Shared by the widget suite and iOS integration runner; all data is synthetic.
+void registerCombinedMedicalHistoryFlowTest() {
+  testWidgets(
+    'combined medical history flow preserves filters, menstrual symptoms and original PDF sources',
+    (tester) async {
+      final backend = _Backend()..completeHistory = true;
+      Future<void> tap(Finder target, {bool settle = true}) async {
+        if (target.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            target,
+            -200,
+            scrollable: find.byType(Scrollable).first,
+          );
+        }
+        await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        if (settle) await tester.pumpAndSettle();
+      }
+
+      Future<void> section(String name, {bool upwards = false}) async {
+        await tester.scrollUntilVisible(
+          find.byKey(Key('medical-history-$name')),
+          upwards ? -250 : 250,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> openFilters() async {
+        final button = find.byKey(const Key('history-open-filters'));
+        await tester.scrollUntilVisible(button, -250);
+        await tap(button);
+      }
+
+      Future<void> pick(String field, int day) async {
+        await tap(find.byKey(Key('history-filter-$field')));
+        await tap(find.byKey(Key('picker-day-${_flowDate(day)}')));
+        await tap(find.text('Aceptar'));
+      }
+
+      void checkMenstruations(List<int> ids) {
+        expect(
+          tester
+              .widgetList<MedicalHistoryMenstruationSummary>(
+                find.byType(MedicalHistoryMenstruationSummary),
+              )
+              .map((summary) => summary.menstruation.period.id),
+          ids,
+        );
+        final summary = tester.widget<MedicalHistoryMenstruationSummary>(
+          find.byKey(const Key('medical-history-menstruation-3')),
+        );
+        expect(
+          summary.menstruation.frequencies.map(
+            (item) => (item.symptom, item.days),
+          ),
+          [('Cansancio', 2)],
+        );
+        expect(find.text('Síntoma fuera de menstruación'), findsNothing);
+      }
+
+      void checkChart(List<int> ids) {
+        final chart = tester.widget<BiomarkerEvolutionChart>(
+          find.byKey(const Key('evolution-chart-HGB-HGB|g/dL')),
+        );
+        expect(chart.measurements.map((item) => item.resultId), ids);
+        expect(chart.series.points.map((item) => item.resultId), ids);
+        expect(
+          chart.measurements.first.referenceRange!.originalText,
+          '11 - 16 g/dL',
+        );
+      }
+
+      Future<void> checkPdf(
+        String path,
+        String marker, {
+        required bool other,
+      }) async {
+        await _waitFor(tester, find.text('Página 1 de 1'));
+        final screen = tester.widget<BloodAnalysisDocumentScreen>(
+          find.byType(BloodAnalysisDocumentScreen),
+        );
+        expect(screen.analysisId, 7);
+        expect(screen.isOtherStudy, other);
+        expect(backend.requests.last, path);
+        expect(
+          tester.widget<StudyPdfViewer>(find.byType(StudyPdfViewer)).bytes,
+          orderedEquals(backend.pdfs[path]!),
+        );
+        final document = tester
+            .widget<PdfViewer>(find.byType(PdfViewer))
+            .documentRef
+            .resolveListenable()
+            .document;
+        expect(document, isNotNull);
+        await tester.runAsync(() async {
+          expect(
+            (await document!.pages.single.loadText())?.fullText,
+            contains(marker),
+          );
+          final rendered = await document.pages.single.render(
+            fullWidth: 300,
+            fullHeight: 400,
+          );
+          expect(rendered, isNotNull);
+          expect(rendered!.width, 300);
+          rendered.dispose();
+        });
+      }
+
+      await _show(tester, backend);
+      expect(find.text('Otros resultados'), findsNothing);
+      expect(find.text('borrador.pdf'), findsNothing);
+      expect(find.text('Resultado sin asociación'), findsNothing);
+      await openFilters();
+      await pick('from', 1);
+      await pick('to', 14);
+      await tap(find.byKey(const Key('history-filter-type-bloodAnalysis')));
+      await tap(find.byKey(const Key('history-filter-type-ultrasound')));
+      await tap(find.byKey(const Key('history-apply-filters')));
+      await section('contraceptive', upwards: true);
+      expect(find.text('Pastillas'), findsOneWidget);
+      expect(find.text('Marca de prueba'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('history-active-filters')),
+        -250,
+      );
+      await tester.pumpAndSettle();
+      final filterSummary = tester
+          .widget<Text>(find.byKey(const Key('history-active-filters')))
+          .data;
+      expect(filterSummary, contains('Análisis de sangre'));
+      expect(filterSummary, contains('Ecografía'));
+      await section('menstruations');
+      checkMenstruations([3, 2, 1]);
+      await section('biomarkers');
+      checkChart([904, 704]);
+      expect(find.text('Otros resultados'), findsNothing);
+      await tap(find.byKey(const Key('open-measurements-HGB')));
+      expect(
+        find.byKey(const Key('evolution-measurement-904')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('evolution-measurement-804')), findsNothing);
+      expect(find.byKey(const Key('evolution-measurement-1004')), findsNothing);
+      await tap(find.byKey(const Key('evolution-measurement-704')));
+      expect(find.text('Rango de referencia: 10 - 16 g/dL'), findsOneWidget);
+      await tap(find.byKey(const Key('evolution-open-analysis')));
+      expect(find.text('Detalle del estudio'), findsOneWidget);
+      for (final result in [
+        'Resultado sin asociación',
+        'Resultado con rango ambiguo',
+        'Resultado con límite',
+      ]) {
+        await tester.scrollUntilVisible(find.text(result), 200);
+        expect(find.text(result), findsOneWidget);
+      }
+      await tap(find.byKey(const Key('open-analysis-document')), settle: false);
+      await checkPdf(
+        '/api/analyses/7/document',
+        'BLOOD ORIGINAL',
+        other: false,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('evolution-measurement-1004')), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await section('documents');
+      expect(
+        find.byKey(const Key('history-document-otherStudy-8')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-10')),
+        findsNothing,
+      );
+      expect(find.text('borrador.pdf'), findsNothing);
+      await tap(find.byKey(const Key('history-document-bloodAnalysis-7')));
+      expect(find.text('Detalle del estudio'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await section('documents');
+      await tap(
+        find.byKey(const Key('history-document-otherStudy-7')),
+        settle: false,
+      );
+      await checkPdf(
+        '/api/other-studies/7/document',
+        'ULTRASOUND ORIGINAL',
+        other: true,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await section('contraceptive', upwards: true);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('history-active-filters')),
+        -250,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('history-active-filters')))
+            .data,
+        filterSummary,
+      );
+      await tap(find.byKey(const Key('refresh-medical-history')));
+      expect(find.text('Pastillas'), findsOneWidget);
+      await section('menstruations');
+      checkMenstruations([3, 2, 1]);
+      await section('biomarkers');
+      checkChart([904, 704]);
+      await openFilters();
+      await tap(find.byKey(const Key('history-filter-type-bloodAnalysis')));
+      await tap(find.byKey(const Key('history-apply-filters')));
+      await section('menstruations');
+      checkMenstruations([3, 2, 1]);
+      await section('biomarkers');
+      expect(
+        find.text('No hay biomarcadores asociados a los PDFs seleccionados.'),
+        findsOneWidget,
+      );
+      await section('documents');
+      expect(
+        find.byKey(const Key('history-document-otherStudy-7')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-7')),
+        findsNothing,
+      );
+      await openFilters();
+      await tap(find.byKey(const Key('history-clear-filters')));
+      await section('menstruations');
+      checkMenstruations([4, 3, 2]);
+      await section('biomarkers');
+      checkChart([904, 704, 1004]);
+      await section('documents');
+      await tap(find.byKey(const Key('history-all-documents')));
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-7')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-9')),
+        findsOneWidget,
+      );
+      expect(find.text('borrador.pdf'), findsNothing);
+      expect(find.text('Otros resultados'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
