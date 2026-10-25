@@ -43,6 +43,7 @@ void main() {
                 controller: controller,
                 apiClient: api,
                 onOpenStudy: (_) {},
+                onEditOtherStudy: (_) {},
                 onOpenMeasurements: (_) {},
               ),
             ),

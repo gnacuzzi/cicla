@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
 import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
+import 'package:cicla_mobile/src/analysis/other_study_edit_screen.dart';
 import 'package:cicla_mobile/src/calendar/calendar_dates.dart';
 import 'package:cicla_mobile/src/history/medical_history_summary.dart';
 import 'package:cicla_mobile/src/history/period_detail_screen.dart';
@@ -55,6 +56,20 @@ Future<void> _waitFor(WidgetTester tester, Finder finder) async {
   expect(finder, findsOneWidget);
 }
 
+Future<void> _tapVisible(
+  WidgetTester tester,
+  Finder target, {
+  bool settle = true,
+}) async {
+  if (target.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(target, 200);
+  }
+  await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  if (settle) await tester.pumpAndSettle();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -66,6 +81,150 @@ void main() {
   });
 
   registerCombinedMedicalHistoryFlowTest();
+
+  for (final fullList in [false, true]) {
+    testWidgets(
+      'other study metadata, original PDF and actions work from ${fullList ? 'all documents' : 'the summary'}',
+      (tester) async {
+        final backend = _Backend();
+        await _show(tester, backend);
+        if (fullList) {
+          await _tapVisible(
+            tester,
+            find.byKey(const Key('history-all-documents')),
+          );
+        }
+        final edit = find.byKey(const Key('history-edit-other-study-7'));
+        await _tapVisible(tester, edit);
+        final original = tester
+            .widget<OtherStudyEditScreen>(find.byType(OtherStudyEditScreen))
+            .study;
+        expect(original.id, 7);
+        expect(original.name, 'Ecografía de control');
+        expect(original.studyDate, DateTime(2026, 10, 10));
+        expect(original.category, OtherStudyCategory.ultrasound);
+        expect(original.document.fileName, 'ecografia_original.pdf');
+        expect(
+          backend.requests.where((path) => path.endsWith('/document')),
+          isEmpty,
+        );
+        await tester.enterText(
+          find.byKey(const Key('edit-study-name')),
+          'Borrador',
+        );
+        await _tapVisible(tester, find.text('Cancelar'));
+        expect(backend.studyEditRequests, isEmpty);
+        await _tapVisible(tester, edit);
+        await tester.enterText(
+          find.byKey(const Key('edit-study-name')),
+          'Control actualizado',
+        );
+        await _tapVisible(tester, find.byKey(const Key('edit-study-date')));
+        await _tapVisible(
+          tester,
+          find.byKey(const Key('picker-day-2026-10-08')),
+        );
+        await _tapVisible(tester, find.text('Aceptar'));
+        await _tapVisible(tester, find.byKey(const Key('edit-study-category')));
+        await _tapVisible(tester, find.text('Mamografía').last);
+        if (!fullList) backend.editFailures = 1;
+        await _tapVisible(tester, find.byKey(const Key('save-study-changes')));
+        if (!fullList) {
+          expect(find.byKey(const Key('edit-study-error')), findsOneWidget);
+          expect(find.text('Control actualizado'), findsOneWidget);
+          await _tapVisible(
+            tester,
+            find.byKey(const Key('save-study-changes')),
+          );
+        }
+        expect(backend.studyEditRequests, everyElement(7));
+        final tile = find.byKey(const Key('history-document-otherStudy-7'));
+        if (tile.evaluate().isEmpty) await tester.scrollUntilVisible(tile, 200);
+        await tester.ensureVisible(tile);
+        await tester.pumpAndSettle();
+        for (final text in [
+          'Control actualizado',
+          '8 oct 2026',
+          'Mamografía',
+        ]) {
+          expect(
+            find.descendant(of: tile, matching: find.text(text)),
+            findsOneWidget,
+          );
+        }
+        expect(
+          backend.studyUpdates[7]!['document'],
+          _study(7, '2026-10-10')['document'],
+        );
+        await _tapVisible(
+          tester,
+          find.text('Control actualizado'),
+          settle: false,
+        );
+        await _waitFor(tester, find.text('Página 1 de 1'));
+        await tester.pumpAndSettle();
+        final viewer = tester.widget<BloodAnalysisDocumentScreen>(
+          find.byType(BloodAnalysisDocumentScreen),
+        );
+        expect(viewer.allowDeletion, isTrue);
+        expect(viewer.isOtherStudy, isTrue);
+        expect(viewer.analysisId, 7);
+        expect(viewer.displayName, 'Control actualizado');
+        expect(viewer.fileName, 'ecografia_original.pdf');
+        expect(
+          tester.widget<StudyPdfViewer>(find.byType(StudyPdfViewer)).bytes,
+          orderedEquals(backend.pdfs['/api/other-studies/7/document']!),
+        );
+        await _tapVisible(tester, find.byKey(const Key('delete-other-study')));
+        expect(find.textContaining('«Control actualizado»'), findsOneWidget);
+        await _tapVisible(
+          tester,
+          find.byKey(const Key('cancel-delete-other-study')),
+        );
+        expect(backend.studyDeleteRequests, isEmpty);
+        if (!fullList) backend.deleteFailures = 1;
+        await _tapVisible(tester, find.byKey(const Key('delete-other-study')));
+        await _tapVisible(
+          tester,
+          find.byKey(const Key('confirm-delete-other-study')),
+        );
+        if (!fullList) {
+          expect(find.byType(BloodAnalysisDocumentScreen), findsOneWidget);
+          expect(
+            find.text('No pudimos eliminar el estudio. Intentá de nuevo.'),
+            findsOneWidget,
+          );
+          await _tapVisible(
+            tester,
+            find.byKey(const Key('delete-other-study')),
+          );
+          await _tapVisible(
+            tester,
+            find.byKey(const Key('confirm-delete-other-study')),
+          );
+        }
+        expect(backend.studyDeleteRequests, everyElement(7));
+        expect(find.byType(BloodAnalysisDocumentScreen), findsNothing);
+        expect(find.text('Eliminamos el estudio.'), findsOneWidget);
+        expect(tile, findsNothing);
+        final blood = find.byKey(const Key('history-document-bloodAnalysis-7'));
+        if (blood.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(blood, 200);
+        }
+        expect(blood, findsOneWidget);
+        if (fullList) {
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('medical-history-documents')),
+            200,
+          );
+          expect(tile, findsNothing);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   for (final scale in [1.0, 2.0]) {
     testWidgets(
@@ -284,6 +443,29 @@ class _Backend {
   bool failDownload = false;
   int contraceptiveWrites = 0;
   String contraceptiveName = 'Marca de prueba';
+  final studyUpdates = <int, Map<String, dynamic>>{};
+  final deletedStudies = <int>{};
+  final studyEditRequests = <int>[];
+  final studyDeleteRequests = <int>[];
+  int editFailures = 0;
+  int deleteFailures = 0;
+
+  List<Map<String, dynamic>> get studies => [
+    for (final study
+        in completeHistory
+            ? [
+                _study(7, _flowDate(12)),
+                _study(8, _flowDate(22), category: 'PAP_SMEAR'),
+              ]
+            : empty
+            ? <Map<String, dynamic>>[]
+            : [
+                _study(8, '2026-09-15', category: null),
+                _study(7, '2026-10-10'),
+              ])
+      if (!deletedStudies.contains(study['id']))
+        studyUpdates[study['id']] ?? study,
+  ];
 
   Map<String, dynamic> get currentContraceptive => {
     'id': 1 + contraceptiveWrites,
@@ -305,6 +487,36 @@ class _Backend {
     expectSync(request.headers['Authorization'], 'Bearer document-session');
     final path = request.url.path;
     requests.add(path);
+    if (request.method == 'PATCH' || request.method == 'DELETE') {
+      expectSync(path, matches(r'^/api/other-studies/\d+$'));
+      final id = int.parse(path.split('/').last);
+      if (request.method == 'DELETE') {
+        studyDeleteRequests.add(id);
+        if (deleteFailures > 0) {
+          deleteFailures--;
+          return http.Response('', 500);
+        }
+        deletedStudies.add(id);
+        return http.Response('', 204);
+      }
+      studyEditRequests.add(id);
+      if (editFailures > 0) {
+        editFailures--;
+        return http.Response('', 500);
+      }
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expectSync(body.keys, unorderedEquals(['name', 'studyDate', 'category']));
+      final updated = {
+        ...studies.singleWhere((study) => study['id'] == id),
+        ...body,
+      };
+      studyUpdates[id] = updated;
+      return http.Response(
+        jsonEncode(updated),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    }
     if (request.method == 'PUT') {
       expectSync(completeHistory, isTrue);
       expectSync(path, '/api/contraception/current');
@@ -321,6 +533,10 @@ class _Backend {
       return http.Response('', 204);
     }
     if (path.endsWith('/document')) {
+      if (path.startsWith('/api/other-studies/') &&
+          deletedStudies.contains(int.parse(path.split('/')[3]))) {
+        return http.Response('', 404);
+      }
       if (failDownload) return http.Response('', 500);
       return http.Response.bytes(
         pdfs[path]!,
@@ -389,18 +605,7 @@ class _Backend {
                 ],
                 _analysis(8, null, 'borrador.pdf', confirmed: false),
               ],
-      '/api/other-studies' =>
-        completeHistory
-            ? [
-                _study(7, _flowDate(12)),
-                _study(8, _flowDate(22), category: 'PAP_SMEAR'),
-              ]
-            : empty
-            ? []
-            : [
-                _study(8, '2026-09-15', category: null),
-                _study(7, '2026-10-10'),
-              ],
+      '/api/other-studies' => studies,
       _ => throw StateError('Unexpected request: $path'),
     };
     return http.Response(
@@ -675,6 +880,7 @@ void registerCombinedMedicalHistoryFlowTest() {
         );
         expect(screen.analysisId, 7);
         expect(screen.isOtherStudy, other);
+        expect(screen.allowDeletion, other);
         expect(backend.requests.last, path);
         expect(
           tester.widget<StudyPdfViewer>(find.byType(StudyPdfViewer)).bytes,
@@ -932,6 +1138,58 @@ void registerCombinedMedicalHistoryFlowTest() {
       );
       expect(find.text('borrador.pdf'), findsNothing);
       expect(find.text('Otros resultados'), findsNothing);
+
+      await openFilters();
+      await pick('from', 1);
+      await pick('to', 14);
+      await tap(find.byKey(const Key('history-filter-type-ultrasound')));
+      await tap(find.byKey(const Key('history-apply-filters')));
+      final studyFilters = tester
+          .widget<Text>(find.byKey(const Key('history-active-filters')))
+          .data;
+      await tap(find.byKey(const Key('history-edit-other-study-7')));
+      expect(find.byType(OtherStudyEditScreen), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('edit-study-name')),
+        'Ecografía de seguimiento',
+      );
+      await tap(find.byKey(const Key('save-study-changes')));
+      expect(backend.studyEditRequests, [7]);
+      await tap(find.text('Ecografía de seguimiento'), settle: false);
+      await checkPdf(
+        '/api/other-studies/7/document',
+        'ULTRASOUND ORIGINAL',
+        other: true,
+      );
+      await tap(find.byKey(const Key('delete-other-study')));
+      expect(find.textContaining('«Ecografía de seguimiento»'), findsOneWidget);
+      await tap(find.byKey(const Key('cancel-delete-other-study')));
+      expect(backend.studyDeleteRequests, isEmpty);
+      await tap(find.byKey(const Key('delete-other-study')));
+      await tap(find.byKey(const Key('confirm-delete-other-study')));
+      expect(backend.studyDeleteRequests, [7]);
+      expect(find.byType(BloodAnalysisDocumentScreen), findsNothing);
+      expect(
+        find.text('No hay PDFs para los filtros elegidos.'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('history-active-filters')))
+            .data,
+        studyFilters,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await section('documents');
+      expect(
+        find.byKey(const Key('history-document-otherStudy-7')),
+        findsNothing,
+      );
+      expect(
+        find.text('No hay PDFs para los filtros elegidos.'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );

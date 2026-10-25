@@ -19,12 +19,14 @@ class MedicalHistoryCollectionScreen extends StatelessWidget {
     required this.controller,
     required this.apiClient,
     required this.onOpenStudy,
+    required this.onEditOtherStudy,
     required this.onOpenMeasurements,
   });
   final MedicalHistoryCollection collection;
   final MedicalHistoryController controller;
   final CiclaApiClient apiClient;
   final ValueChanged<MedicalHistoryStudy> onOpenStudy;
+  final ValueChanged<OtherStudy> onEditOtherStudy;
   final ValueChanged<BiomarkerEvolution> onOpenMeasurements;
 
   @override
@@ -86,6 +88,7 @@ class MedicalHistoryCollectionScreen extends StatelessWidget {
                       MedicalHistoryDocuments(
                         studies: view.studies,
                         onOpen: onOpenStudy,
+                        onEditOtherStudy: onEditOtherStudy,
                         filtered: state.filters.isActive,
                       ),
                 ],

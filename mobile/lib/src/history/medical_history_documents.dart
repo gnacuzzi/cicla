@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../analysis/file_size_label.dart';
 import '../analysis/study_category_style.dart';
+import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
 import 'medical_history_state.dart';
@@ -11,12 +12,14 @@ class MedicalHistoryDocuments extends StatelessWidget {
     super.key,
     required this.studies,
     required this.onOpen,
+    required this.onEditOtherStudy,
     this.filtered = false,
     this.compact = false,
   });
 
   final List<MedicalHistoryStudy> studies;
   final ValueChanged<MedicalHistoryStudy> onOpen;
+  final ValueChanged<OtherStudy> onEditOtherStudy;
   final bool filtered;
   final bool compact;
 
@@ -42,6 +45,7 @@ class MedicalHistoryDocuments extends StatelessWidget {
             study: studies[index],
             compact: compact,
             onOpen: () => onOpen(studies[index]),
+            onEditOtherStudy: onEditOtherStudy,
           ),
         ],
       ],
@@ -55,11 +59,13 @@ class _DocumentTile extends StatelessWidget {
     required this.study,
     required this.onOpen,
     required this.compact,
+    required this.onEditOtherStudy,
   });
 
   final MedicalHistoryStudy study;
   final VoidCallback onOpen;
   final bool compact;
+  final ValueChanged<OtherStudy> onEditOtherStudy;
 
   @override
   Widget build(BuildContext context) {
@@ -140,7 +146,15 @@ class _DocumentTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              const Icon(Icons.chevron_right_rounded, size: 20),
+              if (study case MedicalHistoryOtherStudy(study: final otherStudy))
+                IconButton(
+                  key: ValueKey('history-edit-other-study-${otherStudy.id}'),
+                  tooltip: 'Editar estudio',
+                  onPressed: () => onEditOtherStudy(otherStudy),
+                  icon: const Icon(Icons.edit_outlined, size: 20),
+                )
+              else
+                const Icon(Icons.chevron_right_rounded, size: 20),
             ],
           ),
         ),

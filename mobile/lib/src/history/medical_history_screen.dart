@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../analysis/biomarker_evolution_screen.dart';
 import '../analysis/blood_analysis_detail_screen.dart';
 import '../analysis/blood_analysis_document_screen.dart';
+import '../analysis/other_study_edit_screen.dart';
 import '../api/cicla_api_client.dart';
 import '../contraception/contraceptive_editor.dart';
 import '../theme/cicla_feedback_panel.dart';
@@ -127,19 +128,44 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
       if (mounted) await _controller.load();
       return;
     }
-    Navigator.of(context).push<void>(
+    final otherStudy = (study as MedicalHistoryOtherStudy).study;
+    final deleted = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => BloodAnalysisDocumentScreen(
           apiClient: widget.apiClient,
-          analysisId: study.identity.id,
-          fileName: study.document.fileName,
-          isOtherStudy: study is MedicalHistoryOtherStudy,
-          displayName: study is MedicalHistoryOtherStudy
-              ? study.study.name
-              : null,
+          analysisId: otherStudy.id,
+          fileName: otherStudy.document.fileName,
+          isOtherStudy: true,
+          displayName: otherStudy.name,
+          allowDeletion: true,
         ),
       ),
     );
+    if (!mounted || deleted != true) return;
+    await _controller.load();
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(const SnackBar(content: Text('Eliminamos el estudio.')));
+    }
+  }
+
+  Future<void> _editOtherStudy(OtherStudy study) async {
+    final updated = await Navigator.of(context).push<OtherStudy>(
+      MaterialPageRoute(
+        builder: (_) =>
+            OtherStudyEditScreen(apiClient: widget.apiClient, study: study),
+      ),
+    );
+    if (!mounted) return;
+    await _controller.load();
+    if (mounted && updated != null) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          const SnackBar(content: Text('Actualizamos el estudio.')),
+        );
+    }
   }
 
   void _openCollection(MedicalHistoryCollection collection) {
@@ -150,6 +176,7 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
           controller: _controller,
           apiClient: widget.apiClient,
           onOpenStudy: _openStudy,
+          onEditOtherStudy: _editOtherStudy,
           onOpenMeasurements: _openMeasurements,
         ),
       ),
@@ -314,6 +341,7 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                           MedicalHistoryDocuments(
                             studies: view.studies.take(3).toList(),
                             onOpen: _openStudy,
+                            onEditOtherStudy: _editOtherStudy,
                             compact: true,
                             filtered: state.filters.isActive,
                           ),
