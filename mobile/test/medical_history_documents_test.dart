@@ -6,6 +6,7 @@ import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
 import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
 import 'package:cicla_mobile/src/calendar/calendar_dates.dart';
 import 'package:cicla_mobile/src/history/medical_history_summary.dart';
+import 'package:cicla_mobile/src/history/period_detail_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_detail_screen.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
@@ -689,6 +690,18 @@ void registerCombinedMedicalHistoryFlowTest() {
           .data;
       expect(filterSummary, contains('Análisis de sangre'));
       expect(filterSummary, contains('Ecografía'));
+      await section('menstruations');
+      checkMenstruations([3, 2, 1]);
+      await tap(find.byKey(const Key('medical-history-menstruation-3')));
+      expect(
+        tester
+            .widget<PeriodDetailScreen>(find.byType(PeriodDetailScreen))
+            .period
+            .id,
+        3,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await section('menstruations');
       checkMenstruations([3, 2, 1]);
       await section('biomarkers');

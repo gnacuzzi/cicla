@@ -5,6 +5,7 @@ import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/history/medical_history_screen.dart';
 import 'package:cicla_mobile/src/history/medical_history_summary.dart';
+import 'package:cicla_mobile/src/history/period_detail_screen.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +48,40 @@ Future<void> _showHistory(
 
 void main() {
   for (final textScale in [1.0, 2.0]) {
+    testWidgets(
+      'each menstruation opens its own period and returns to history at scale $textScale',
+      (tester) async {
+        final api = _populatedApi();
+        await _showHistory(tester, api: api, textScale: textScale);
+
+        for (final id in [4, 3, 2]) {
+          final summary = find.byKey(Key('medical-history-menstruation-$id'));
+          await tester.scrollUntilVisible(summary, 180);
+          final start = find.descendant(
+            of: summary,
+            matching: find.textContaining('Inicio:'),
+          );
+          await tester.ensureVisible(start);
+          await tester.pumpAndSettle();
+          await tester.tap(start);
+          await tester.pumpAndSettle();
+
+          final detail = tester.widget<PeriodDetailScreen>(
+            find.byType(PeriodDetailScreen),
+          );
+          expect(detail.period.id, id);
+          expect(detail.period.startDate, '2026-0${id + 4}-30');
+          expect(detail.period.durationDays, 5);
+          expect(detail.apiClient, same(api));
+
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+          expect(find.byType(MedicalHistoryScreen), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
     testWidgets(
       'shows current method and three menstruations with their own symptoms at scale $textScale',
       (tester) async {

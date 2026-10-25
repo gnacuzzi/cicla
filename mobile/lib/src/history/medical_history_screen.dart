@@ -14,6 +14,7 @@ import 'medical_history_documents.dart';
 import 'medical_history_filters.dart';
 import 'medical_history_state.dart';
 import 'medical_history_summary.dart';
+import 'period_detail_screen.dart';
 
 class MedicalHistoryScreen extends StatefulWidget {
   const MedicalHistoryScreen({super.key, required this.apiClient});
@@ -74,6 +75,16 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
           initialEvolution: evolution,
           loadEvolution: () => _reloadEvolution(evolution.code),
         ),
+      ),
+    );
+    if (mounted) await _controller.load();
+  }
+
+  Future<void> _openPeriod(PeriodRegistration period) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            PeriodDetailScreen(period: period, apiClient: widget.apiClient),
       ),
     );
     if (mounted) await _controller.load();
@@ -228,6 +239,9 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                                       'medical-history-menstruation-${view.menstruations[index].period.id}',
                                     ),
                                     menstruation: view.menstruations[index],
+                                    onOpen: () => _openPeriod(
+                                      view.menstruations[index].period,
+                                    ),
                                   ),
                                 ],
                               ],

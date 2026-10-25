@@ -43,42 +43,67 @@ class MedicalHistoryMenstruationSummary extends StatelessWidget {
   const MedicalHistoryMenstruationSummary({
     super.key,
     required this.menstruation,
+    required this.onOpen,
   });
 
   final MedicalHistoryMenstruation menstruation;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final period = menstruation.period;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 2,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onOpen,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Inicio: ${shortDateLabel(period.start)}',
-              style: const TextStyle(fontWeight: FontWeight.w600, height: 1.5),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 2,
+                    children: [
+                      Text(
+                        'Inicio: ${shortDateLabel(period.start)}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          height: 1.5,
+                        ),
+                      ),
+                      Text(
+                        'Fin: ${shortDateLabel(period.end)}',
+                        style: const TextStyle(height: 1.5),
+                      ),
+                      Text(
+                        '${period.durationDays} ${period.durationDays == 1 ? 'día' : 'días'}',
+                        style: const TextStyle(
+                          color: CiclaColors.muted,
+                          height: 1.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(Icons.chevron_right_rounded, size: 20),
+              ],
             ),
-            Text(
-              'Fin: ${shortDateLabel(period.end)}',
-              style: const TextStyle(height: 1.5),
-            ),
-            Text(
-              '${period.durationDays} ${period.durationDays == 1 ? 'día' : 'días'}',
-              style: const TextStyle(color: CiclaColors.muted, height: 1.5),
+            const SizedBox(height: 8),
+            CycleSymptomFrequencyCard(
+              key: ValueKey('menstruation-symptoms-${period.id}'),
+              frequencies: menstruation.frequencies,
+              compact: true,
+              emptyMessage:
+                  'No registraste síntomas durante esta menstruación.',
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        CycleSymptomFrequencyCard(
-          key: ValueKey('menstruation-symptoms-${period.id}'),
-          frequencies: menstruation.frequencies,
-          compact: true,
-          emptyMessage: 'No registraste síntomas durante esta menstruación.',
-        ),
-      ],
+      ),
     );
   }
 }
