@@ -419,6 +419,17 @@ measurement, and returning to the calendar and existing study lists.
 Saved accounts and clinical records are
 not read or changed. The same scenarios run in the widget suite.
 
+History reuses each record's existing actions:
+
+| Record | Available actions |
+| --- | --- |
+| Current contraceptive | Choose or change through the existing editor. Previous selections are read-only in Anticonceptivos. |
+| Period | Edit dates or delete from its detail, with confirmation when symptoms may be removed. |
+| Symptom | Edit from the daily summary; edit or delete in that day's registration screen. |
+| Measurement | Consult its value and source analysis/PDF; changes belong to the source analysis. |
+| Confirmed blood analysis | Edit or delete from Detalle del estudio. Its PDF viewer only consults the original document. |
+| Other study | Edit metadata from its card; delete with confirmation from the original PDF viewer. |
+
 ## Editing periods
 
 The pencil beside the duration opens a single editor for the start date, end date,

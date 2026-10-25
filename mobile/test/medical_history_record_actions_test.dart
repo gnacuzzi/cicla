@@ -297,8 +297,25 @@ void registerMedicalHistoryDeletionTests() {
             );
         await tester.pumpAndSettle();
         await _tap(tester, find.byKey(const Key('open-measurements-glucose')));
+        expect(find.byKey(const Key('edit-confirmed-analysis')), findsNothing);
+        expect(find.byKey(const Key('delete-analysis')), findsNothing);
         await _tap(tester, find.byKey(const Key('evolution-measurement-701')));
+        expect(
+          find.byKey(const Key('evolution-open-analysis')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('evolution-open-document')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('edit-confirmed-analysis')), findsNothing);
+        expect(find.byKey(const Key('delete-analysis')), findsNothing);
         await _tap(tester, find.byKey(const Key('evolution-open-analysis')));
+        expect(
+          find.byKey(const Key('edit-confirmed-analysis')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('delete-analysis')), findsOneWidget);
         await _tap(tester, find.byKey(const Key('delete-analysis')));
         await _tap(tester, find.byKey(const Key('confirm-delete-analysis')));
         expect(

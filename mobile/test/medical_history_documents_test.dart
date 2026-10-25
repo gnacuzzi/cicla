@@ -423,6 +423,13 @@ void main() {
         );
         expect(screen.analysisId, 7);
         expect(screen.isOtherStudy, source.other);
+        expect(screen.allowDeletion, source.other);
+        expect(
+          find.byKey(const Key('delete-other-study')),
+          source.other ? findsOneWidget : findsNothing,
+        );
+        expect(find.byKey(const Key('delete-analysis')), findsNothing);
+        expect(find.byKey(const Key('edit-confirmed-analysis')), findsNothing);
         expect(screen.fileName, source.file);
         expect(backend.requests.last, source.path);
         final viewer = tester.widget<StudyPdfViewer>(

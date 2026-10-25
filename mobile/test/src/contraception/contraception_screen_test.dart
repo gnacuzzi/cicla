@@ -40,6 +40,54 @@ Future<void> choose(WidgetTester tester, String label) async {
 
 void main() {
   testWidgets(
+    'previous contraceptive selections are read-only while the current method can change',
+    (tester) async {
+      final current = selectionJson();
+      final previous = selectionJson(
+        id: 2,
+        name: 'Marca anterior',
+        current: false,
+      );
+      final api = client((request) async {
+        expect(request.method, 'GET');
+        return switch (request.url.path) {
+          '/api/contraception/current' => http.Response(
+            jsonEncode(current),
+            200,
+          ),
+          '/api/contraception/history' => http.Response(
+            jsonEncode([
+              current,
+              previous,
+              selectionJson(id: 3, code: 'NONE', name: null, current: false),
+            ]),
+            200,
+          ),
+          _ => throw StateError('Unexpected request: ${request.url.path}'),
+        };
+      });
+      await showScreen(tester, ContraceptionScreen(apiClient: api));
+      expect(find.byTooltip('Cambiar método'), findsOneWidget);
+      expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.delete_outline), findsNothing);
+      expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
+      for (final label in [
+        'Pastillas - Marca anterior',
+        'Sin método anticonceptivo',
+      ]) {
+        await tester.scrollUntilVisible(find.text(label), 150);
+        await tester.ensureVisible(find.text(label));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(find.byType(ContraceptiveEditor), findsNothing);
+        expect(find.text('Anticonceptivos'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'empty state lets patient choose NONE and reloads persisted selection',
     (tester) async {
       Map<String, dynamic>? saved;
