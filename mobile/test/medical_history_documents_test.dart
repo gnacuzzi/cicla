@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
+import 'package:cicla_mobile/src/analysis/blood_analysis_history_screen.dart';
 import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
 import 'package:cicla_mobile/src/analysis/other_study_edit_screen.dart';
 import 'package:cicla_mobile/src/calendar/calendar_dates.dart';
@@ -27,6 +28,7 @@ Future<void> _show(
   WidgetTester tester,
   _Backend backend, {
   double scale = 1,
+  bool fromStudies = false,
 }) async {
   await tester.binding.setSurfaceSize(const Size(390, 844));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -38,10 +40,15 @@ Future<void> _show(
             .copyWith(textScaler: TextScaler.linear(scale)),
         child: child!,
       ),
-      home: MedicalHistoryScreen(apiClient: backend.api),
+      home: fromStudies
+          ? BloodAnalysisHistoryScreen(apiClient: backend.api)
+          : MedicalHistoryScreen(apiClient: backend.api),
     ),
   );
   await tester.pumpAndSettle();
+  if (fromStudies) {
+    await _tapVisible(tester, find.byKey(const Key('open-medical-history')));
+  }
   await tester.scrollUntilVisible(
     find.byKey(const Key('medical-history-documents')),
     200,
@@ -85,6 +92,37 @@ void main() {
 
   registerCombinedMedicalHistoryFlowTest();
   registerMedicalHistoryRefreshPositionTests();
+
+  testWidgets(
+    'deleted other study disappears from the existing studies screen on return from history',
+    (tester) async {
+      final backend = _Backend();
+      await _show(tester, backend, fromStudies: true);
+      await _tapVisible(
+        tester,
+        find.byKey(const Key('history-document-otherStudy-7')),
+        settle: false,
+      );
+      await _waitFor(tester, find.text('Página 1 de 1'));
+      await tester.pumpAndSettle();
+      await _tapVisible(tester, find.byKey(const Key('delete-other-study')));
+      await _tapVisible(
+        tester,
+        find.byKey(const Key('confirm-delete-other-study')),
+      );
+      expect(
+        find.byKey(const Key('history-document-otherStudy-7')),
+        findsNothing,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Estudios médicos'), findsOneWidget);
+      expect(find.byKey(const Key('other-study-7')), findsNothing);
+      expect(find.byKey(const Key('blood-analysis-7')), findsOneWidget);
+      expect(backend.studyDeleteRequests, [7]);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'returning from a missing PDF refreshes the history with a valid offset',
@@ -568,6 +606,10 @@ class _Backend {
       return http.Response(jsonEncode(currentContraceptive), 200);
     }
     expectSync(request.method, 'GET');
+    if (path == '/api/analyses' &&
+        request.url.queryParameters['status'] == 'PENDING_REVIEW') {
+      return http.Response('[]', 200);
+    }
     if (path == '/api/other-studies') {
       await reloadGate?.future;
       if (reloadFailures > 0) {

@@ -1,9 +1,15 @@
 import 'dart:convert';
 
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
+import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
+import 'package:cicla_mobile/src/analysis/blood_analysis_history_screen.dart';
 import 'package:cicla_mobile/src/calendar/calendar_dates.dart';
+import 'package:cicla_mobile/src/calendar/cycle_calendar_screen.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/history/medical_history_screen.dart';
+import 'package:cicla_mobile/src/history/medical_history_filters.dart';
+import 'package:cicla_mobile/src/history/medical_history_state.dart';
+import 'package:cicla_mobile/src/history/medical_history_summary.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,13 +19,17 @@ import 'package:http/testing.dart';
 final _month = DateTime(DateTime.now().year, DateTime.now().month - 1);
 String _date(int day) => dateKey(DateTime(_month.year, _month.month, day));
 
-Future<void> _show(WidgetTester tester, _Backend backend) async {
+Future<void> _show(
+  WidgetTester tester,
+  _Backend backend, {
+  Widget? page,
+}) async {
   await tester.binding.setSurfaceSize(const Size(390, 844));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     MaterialApp(
       theme: buildCiclaTheme(),
-      home: MedicalHistoryScreen(apiClient: backend.api),
+      home: page ?? MedicalHistoryScreen(apiClient: backend.api),
     ),
   );
   await tester.pumpAndSettle();
@@ -39,7 +49,10 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
   await tester.pumpAndSettle();
 }
 
-void main() => registerMedicalHistoryRecordActionsTests();
+void main() {
+  registerMedicalHistoryRecordActionsTests();
+  registerMedicalHistoryDeletionTests();
+}
 
 // Shared with the native integration runner; no saved clinical data is used.
 void registerMedicalHistoryRecordActionsTests() {
@@ -106,6 +119,19 @@ void registerMedicalHistoryRecordActionsTests() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('period-detail-symptom-71')), findsNothing);
       expect(find.byKey(const Key('period-detail-symptom-72')), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      final summary = tester.widget<MedicalHistoryMenstruationSummary>(
+        find.byKey(const Key('medical-history-menstruation-7')),
+      );
+      expect(summary.menstruation.symptoms.map((symptom) => symptom.id), [
+        72,
+        73,
+      ]);
+      await _tap(
+        tester,
+        find.byKey(const Key('medical-history-menstruation-7')),
+      );
 
       // Shortening a period preserves the shared warning about removed symptoms.
       await _tap(tester, find.byTooltip('Editar período'));
@@ -149,6 +175,10 @@ void registerMedicalHistoryRecordActionsTests() {
         findsOneWidget,
       );
       await _tap(tester, find.text('Eliminar'));
+      expect(
+        find.byKey(const Key('medical-history-menstruation-7')),
+        findsNothing,
+      );
       await _tap(
         tester,
         find.byKey(const Key('medical-history-menstruation-8')),
@@ -223,6 +253,178 @@ void registerMedicalHistoryRecordActionsTests() {
   );
 }
 
+void registerMedicalHistoryDeletionTests() {
+  for (final lastMeasurement in [false, true]) {
+    testWidgets(
+      'deleted analysis disappears from measurements, charts, PDFs and the existing studies screen (last: $lastMeasurement)',
+      (tester) async {
+        final backend = _Backend()..includeEvolution = true;
+        if (lastMeasurement) backend.analyses.removeLast();
+        backend.otherStudies.add({
+          'id': 7,
+          'name': 'Ecografía conservada',
+          'studyDate': _date(12),
+          'category': 'ULTRASOUND',
+          'createdAt': '${_date(12)}T10:00:00Z',
+          'document': {
+            'id': 77,
+            'fileName': 'ecografia.pdf',
+            'contentType': 'application/pdf',
+            'sizeBytes': 1024,
+          },
+        });
+        await _show(
+          tester,
+          backend,
+          page: BloodAnalysisHistoryScreen(apiClient: backend.api),
+        );
+        await _tap(tester, find.byKey(const Key('open-medical-history')));
+        tester
+            .widget<MedicalHistoryFilterBar>(
+              find.byType(MedicalHistoryFilterBar),
+            )
+            .onApply(
+              MedicalHistoryFilters(
+                dateRange: MedicalHistoryDateRange(
+                  from: DateTime(_month.year, _month.month, 1),
+                  to: DateTime(_month.year, _month.month, 20),
+                ),
+                studyCategories: {
+                  MedicalHistoryStudyCategory.bloodAnalysis,
+                  MedicalHistoryStudyCategory.ultrasound,
+                },
+              ),
+            );
+        await tester.pumpAndSettle();
+        await _tap(tester, find.byKey(const Key('open-measurements-glucose')));
+        await _tap(tester, find.byKey(const Key('evolution-measurement-701')));
+        await _tap(tester, find.byKey(const Key('evolution-open-analysis')));
+        await _tap(tester, find.byKey(const Key('delete-analysis')));
+        await _tap(tester, find.byKey(const Key('confirm-delete-analysis')));
+        expect(
+          find.byKey(const Key('evolution-measurement-701')),
+          findsNothing,
+        );
+        if (lastMeasurement) {
+          expect(
+            find.text(
+              'Este biomarcador todavía no tiene mediciones confirmadas.',
+            ),
+            findsOneWidget,
+          );
+        } else {
+          expect(
+            find.byKey(const Key('evolution-measurement-801')),
+            findsOneWidget,
+          );
+        }
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('medical-history-biomarkers')),
+          200,
+        );
+        await tester.pumpAndSettle();
+        if (lastMeasurement) {
+          expect(
+            find.byKey(const Key('history-biomarker-glucose')),
+            findsNothing,
+          );
+          expect(
+            find.text(
+              'No hay biomarcadores asociados a los PDFs seleccionados.',
+            ),
+            findsOneWidget,
+          );
+        } else {
+          final chart = tester.widget<BiomarkerEvolutionChart>(
+            find.byKey(const Key('evolution-chart-glucose-glucose|mg/dL')),
+          );
+          expect(
+            chart.measurements.map((measurement) => measurement.analysisId),
+            [8],
+          );
+          expect(chart.series.points.map((point) => point.resultId), [801]);
+        }
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('medical-history-documents')),
+          200,
+        );
+        expect(
+          find.byKey(const Key('history-document-bloodAnalysis-7')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('history-document-otherStudy-7')),
+          findsOneWidget,
+        );
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.text('Estudios médicos'), findsOneWidget);
+        expect(find.byKey(const Key('blood-analysis-7')), findsNothing);
+        final other = find.byKey(const Key('other-study-7'));
+        if (other.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(other, 200);
+        }
+        expect(other, findsOneWidget);
+        expect(backend.writes, ['DELETE /api/analyses/7']);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final viaStudies in [false, true]) {
+    testWidgets(
+      'deleted period disappears from the calendar and period list after ${viaStudies ? 'nested' : 'direct'} history navigation',
+      (tester) async {
+        final backend = _Backend();
+        await _show(
+          tester,
+          backend,
+          page: CycleCalendarScreen(
+            config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+            apiClient: backend.api,
+            today: DateTime(_month.year, _month.month, 20),
+          ),
+        );
+        if (viaStudies) await _tap(tester, find.byTooltip('Estudios médicos'));
+        await _tap(tester, find.byKey(const Key('open-medical-history')));
+        await _tap(
+          tester,
+          find.byKey(const Key('medical-history-menstruation-7')),
+        );
+        await _tap(tester, find.text('Eliminar período'));
+        await _tap(tester, find.text('Eliminar'));
+        expect(
+          find.byKey(const Key('medical-history-menstruation-7')),
+          findsNothing,
+        );
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        if (viaStudies) {
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+        }
+        await _tap(tester, find.byKey(Key('day-${_date(10)}')));
+        expect(find.text('Confirmar inicio'), findsOneWidget);
+        expect(find.text('Cansancio'), findsNothing);
+        await _tap(tester, find.text('Ahora no'));
+        await tester.scrollUntilVisible(
+          find.byTooltip('Historial de períodos'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await _tap(tester, find.byTooltip('Historial de períodos'));
+        expect(find.byKey(const Key('history-period-7')), findsNothing);
+        expect(find.byKey(const Key('history-period-8')), findsOneWidget);
+        expect(backend.symptoms.single['id'], 81);
+        expect(backend.writes, ['DELETE /api/periods/7']);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+}
+
 Map<String, dynamic> _analysis(int id) => {
   'id': id,
   'status': 'CONFIRMED',
@@ -247,6 +449,7 @@ Map<String, dynamic> _analysis(int id) => {
         'originalText': '70 - 110',
       },
       'classification': 'WITHIN_RANGE',
+      'classificationReason': 'VALUE_WITHIN_RANGE',
     },
   ],
 };
@@ -272,8 +475,65 @@ class _Backend {
     {'id': 81, 'patientId': 1, 'date': _date(1), 'symptom': 'Náuseas'},
   ];
   final analyses = [_analysis(7), _analysis(8)];
+  final otherStudies = <Map<String, dynamic>>[];
+  bool includeEvolution = false;
   final writes = <String>[];
   final failOnce = <String>{};
+
+  List<Map<String, dynamic>> get historyAnalyses => [
+    for (final analysis in analyses)
+      {
+        ...analysis,
+        'results': [
+          for (final result in analysis['results'] as List)
+            {
+              ...result as Map<String, dynamic>,
+              if (includeEvolution)
+                'association': {
+                  'status': 'MATCHED',
+                  'reason': 'EXACT_MATCH',
+                  'biomarkerCode': 'glucose',
+                },
+            },
+        ],
+      },
+  ];
+
+  Map<String, dynamic> get evolution => {
+    'biomarker': {'code': 'glucose', 'displayName': 'Glucosa'},
+    'measurements': [
+      for (final analysis in historyAnalyses)
+        for (final result in analysis['results'] as List)
+          {
+            ...result as Map<String, dynamic>,
+            'resultId': result['id'],
+            'analysisId': analysis['id'],
+            'analysisDate': analysis['analysisDate'],
+            'document': analysis['document'],
+            'plot': {
+              'eligibility': 'ELIGIBLE',
+              'seriesKey': 'glucose|mg/dL',
+              'exclusionReason': null,
+            },
+          },
+    ],
+    'series': [
+      if (analyses.isNotEmpty)
+        {
+          'key': 'glucose|mg/dL',
+          'unit': 'mg/dL',
+          'points': [
+            for (final analysis in analyses)
+              for (final result in analysis['results'] as List)
+                {
+                  'resultId': result['id'],
+                  'analysisDate': analysis['analysisDate'],
+                  'numericValue': double.parse(result['value'] as String),
+                },
+          ],
+        },
+    ],
+  };
 
   http.Response _json(Object body) => http.Response(
     jsonEncode(body),
@@ -291,12 +551,26 @@ class _Backend {
       return switch (path) {
         '/api/contraception/current' => http.Response('', 204),
         '/api/periods' => _json(periods),
-        '/api/symptoms' => _json(symptoms),
-        '/api/analyses' => _json(analyses),
+        '/api/cycles/recent' => _json([]),
+        '/api/symptoms' => _json(
+          symptoms
+              .where(
+                (symptom) =>
+                    !request.url.queryParameters.containsKey('date') ||
+                    symptom['date'] == request.url.queryParameters['date'],
+              )
+              .toList(),
+        ),
+        '/api/analyses' => _json(
+          request.url.queryParameters['status'] == 'PENDING_REVIEW'
+              ? []
+              : historyAnalyses,
+        ),
         '/api/analyses/7' => _json(
           analyses.firstWhere((analysis) => analysis['id'] == 7),
         ),
-        '/api/other-studies' => _json([]),
+        '/api/other-studies' => _json(otherStudies),
+        '/api/biomarkers/glucose/evolution' => _json(evolution),
         _ => throw StateError('Unexpected GET: $path'),
       };
     }

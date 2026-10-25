@@ -109,20 +109,22 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     if (mounted) await _loadPeriods();
   }
 
-  void _openBloodAnalysisHistory() {
-    Navigator.of(context).push<void>(
+  Future<void> _openBloodAnalysisHistory() async {
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => BloodAnalysisHistoryScreen(apiClient: widget.apiClient),
       ),
     );
+    if (mounted) await _loadPeriods();
   }
 
-  void _openMedicalHistory() {
-    Navigator.of(context).push<void>(
+  Future<void> _openMedicalHistory() async {
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => MedicalHistoryScreen(apiClient: widget.apiClient),
       ),
     );
+    if (mounted) await _loadPeriods();
   }
 
   Future<void> _registerPeriod() async {

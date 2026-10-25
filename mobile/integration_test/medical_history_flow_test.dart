@@ -10,4 +10,5 @@ void main() {
   history.registerCombinedMedicalHistoryFlowTest();
   history.registerMedicalHistoryRefreshPositionTests();
   actions.registerMedicalHistoryRecordActionsTests();
+  actions.registerMedicalHistoryDeletionTests();
 }

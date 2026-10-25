@@ -73,6 +73,15 @@ class _BloodAnalysisHistoryScreenState
     }
   }
 
+  Future<void> _openMedicalHistory() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => MedicalHistoryScreen(apiClient: widget.apiClient),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
   Future<void> _openAnalysis(BloodAnalysis analysis) async {
     final deleted = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
@@ -188,11 +197,7 @@ class _BloodAnalysisHistoryScreenState
         IconButton(
           key: const Key('open-medical-history'),
           tooltip: 'Historia médica',
-          onPressed: () => Navigator.of(context).push<void>(
-            MaterialPageRoute(
-              builder: (_) => MedicalHistoryScreen(apiClient: widget.apiClient),
-            ),
-          ),
+          onPressed: _openMedicalHistory,
           icon: const Icon(Icons.medical_information_outlined),
         ),
         IconButton(
