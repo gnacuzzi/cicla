@@ -410,7 +410,10 @@ flutter test --no-pub integration_test/medical_history_flow_test.dart -d <simula
 This runs the history scenarios with synthetic API responses and PDFs,
 using the native document viewer. It checks the four sections, combined date/type
 filters, measurement and study navigation, source PDF contents and rendering,
-filter persistence, and the exclusion of drafts. It also checks editing and deleting
+filter persistence, and the exclusion of drafts. The combined scenario saves a
+contraceptive change, edits a menstrual symptom and a biomarker's source analysis,
+and edits/deletes another study, checking the refreshed history and filters on return.
+It also checks editing and deleting
 periods, symptoms and confirmed analyses through their existing screens, including
 cancellation, failed requests and retry. Delayed history reloads also verify that
 active filters and scroll position survive updates and a failed reload followed

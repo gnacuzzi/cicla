@@ -528,6 +528,8 @@ class _Backend {
   final deletedStudies = <int>{};
   final studyEditRequests = <int>[];
   final studyDeleteRequests = <int>[];
+  final symptomUpdates = <int, String>{};
+  final analysisUpdates = <int, Map<String, dynamic>>{};
   int editFailures = 0;
   int deleteFailures = 0;
   Completer<void>? reloadGate;
@@ -571,6 +573,45 @@ class _Backend {
     expectSync(request.headers['Authorization'], 'Bearer document-session');
     final path = request.url.path;
     requests.add(path);
+    if (request.method == 'PATCH' && path == '/api/symptoms/2') {
+      expectSync(completeHistory, isTrue);
+      expectSync(jsonDecode(request.body), {'symptom': 'Náuseas'});
+      symptomUpdates[2] = 'Náuseas';
+      return http.Response(
+        jsonEncode({
+          'id': 2,
+          'patientId': 1,
+          'date': _flowDate(18),
+          'symptom': 'Náuseas',
+        }),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    }
+    if (request.method == 'PATCH' && path == '/api/analyses/9') {
+      expectSync(completeHistory, isTrue);
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expectSync(body['analysisDate'], _flowDate(1));
+      final correction =
+          (body['results'] as List).single as Map<String, dynamic>;
+      expectSync(correction['id'], 904);
+      expectSync(correction['value'], '13');
+      final original = _flowAnalysis(9);
+      final originalResult =
+          (original['results'] as List).single as Map<String, dynamic>;
+      final updated = {
+        ...original,
+        'results': [
+          {...originalResult, 'value': correction['value']},
+        ],
+      };
+      analysisUpdates[9] = updated;
+      return http.Response(
+        jsonEncode(updated),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    }
     if (request.method == 'PATCH' || request.method == 'DELETE') {
       expectSync(path, matches(r'^/api/other-studies/\d+$'));
       final id = int.parse(path.split('/').last);
@@ -649,7 +690,8 @@ class _Backend {
         completeHistory
             ? _flowAnalysis(7)
             : _analysis(7, '2026-10-01', 'sangre.pdf'),
-      '/api/biomarkers/HGB/evolution' => _flowEvolution(),
+      '/api/analyses/9' => analysisUpdates[9] ?? _flowAnalysis(9),
+      '/api/biomarkers/HGB/evolution' => _flowEvolution(analysisUpdates),
       '/api/periods' =>
         completeHistory
             ? [
@@ -670,9 +712,11 @@ class _Backend {
                     'id': index + 1,
                     'patientId': 1,
                     'date': _flowDate(day),
-                    'symptom': day == 19
-                        ? 'Síntoma fuera de menstruación'
-                        : 'Cansancio',
+                    'symptom':
+                        symptomUpdates[index + 1] ??
+                        (day == 19
+                            ? 'Síntoma fuera de menstruación'
+                            : 'Cansancio'),
                   },
                 {
                   'id': 4,
@@ -691,7 +735,8 @@ class _Backend {
       '/api/analyses' =>
         completeHistory
             ? [
-                for (final id in [9, 7, 8, 10]) _flowAnalysis(id),
+                for (final id in [9, 7, 8, 10])
+                  analysisUpdates[id] ?? _flowAnalysis(id),
               ]
             : [
                 if (!empty) ...[
@@ -944,50 +989,54 @@ Map<String, dynamic> _flowAnalysis(int id) {
   return source;
 }
 
-Map<String, dynamic> _flowEvolution() => {
-  'biomarker': {'code': 'HGB', 'displayName': 'Hemoglobina'},
-  'measurements': [
-    for (final id in [9, 7, 8, 10])
-      {
-        ...((_flowAnalysis(id)['results'] as List).last
-            as Map<String, dynamic>),
-        'resultId': id * 100 + 4,
-        'analysisId': id,
-        'analysisDate': id == 8
-            ? _flowDate(11)
-            : _flowAnalysis(id)['analysisDate'],
-        'document': {
-          'fileName': (_flowAnalysis(id)['document'] as Map)['fileName'],
-        },
-        'plot': {
-          'eligibility': 'ELIGIBLE',
-          'seriesKey': 'HGB|g/dL',
-          'exclusionReason': null,
-        },
-      },
-  ],
-  'series': [
-    {
-      'key': 'HGB|g/dL',
-      'unit': 'g/dL',
-      'points': [
-        for (final id in [9, 7, 8, 10])
-          {
-            'resultId': id * 100 + 4,
-            'analysisDate': id == 8
-                ? _flowDate(11)
-                : _flowAnalysis(id)['analysisDate'],
-            'numericValue': 12,
+Map<String, dynamic> _flowEvolution(Map<int, Map<String, dynamic>> updates) {
+  Map<String, dynamic> analysis(int id) => updates[id] ?? _flowAnalysis(id);
+  return {
+    'biomarker': {'code': 'HGB', 'displayName': 'Hemoglobina'},
+    'measurements': [
+      for (final id in [9, 7, 8, 10])
+        {
+          ...((analysis(id)['results'] as List).last as Map<String, dynamic>),
+          'resultId': id * 100 + 4,
+          'analysisId': id,
+          'analysisDate': id == 8
+              ? _flowDate(11)
+              : analysis(id)['analysisDate'],
+          'document': {
+            'fileName': (analysis(id)['document'] as Map)['fileName'],
           },
-      ],
-    },
-  ],
-};
+          'plot': {
+            'eligibility': 'ELIGIBLE',
+            'seriesKey': 'HGB|g/dL',
+            'exclusionReason': null,
+          },
+        },
+    ],
+    'series': [
+      {
+        'key': 'HGB|g/dL',
+        'unit': 'g/dL',
+        'points': [
+          for (final id in [9, 7, 8, 10])
+            {
+              'resultId': id * 100 + 4,
+              'analysisDate': id == 8
+                  ? _flowDate(11)
+                  : analysis(id)['analysisDate'],
+              'numericValue': double.parse(
+                (analysis(id)['results'] as List).last['value'] as String,
+              ),
+            },
+        ],
+      },
+    ],
+  };
+}
 
 // Shared by the widget suite and iOS integration runner; all data is synthetic.
 void registerCombinedMedicalHistoryFlowTest() {
   testWidgets(
-    'combined medical history flow preserves filters, menstrual symptoms and original PDF sources',
+    'combined medical history flow applies filters, saves actions in all four sections and preserves original PDF sources',
     (tester) async {
       final backend = _Backend()..completeHistory = true;
       Future<void> tap(Finder target, {bool settle = true}) async {
@@ -1040,7 +1089,9 @@ void registerCombinedMedicalHistoryFlowTest() {
           summary.menstruation.frequencies.map(
             (item) => (item.symptom, item.days),
           ),
-          [('Cansancio', 2)],
+          backend.symptomUpdates.isEmpty
+              ? [('Cansancio', 2)]
+              : [('Cansancio', 1), ('Náuseas', 1)],
         );
         expect(find.text('Síntoma fuera de menstruación'), findsNothing);
       }
@@ -1051,6 +1102,14 @@ void registerCombinedMedicalHistoryFlowTest() {
         );
         expect(chart.measurements.map((item) => item.resultId), ids);
         expect(chart.series.points.map((item) => item.resultId), ids);
+        expect(
+          chart.measurements.first.value,
+          backend.analysisUpdates.isEmpty ? '12' : '13',
+        );
+        expect(
+          chart.series.points.first.value,
+          backend.analysisUpdates.isEmpty ? 12 : 13,
+        );
         expect(
           chart.measurements.first.referenceRange!.originalText,
           '11 - 16 g/dL',
@@ -1203,7 +1262,22 @@ void registerCombinedMedicalHistoryFlowTest() {
         ),
         findsOneWidget,
       );
-      await tap(find.text('Cancelar'));
+      await tap(find.byKey(const Key('edit-symptom-selection')));
+      await tester.scrollUntilVisible(
+        find.text('Náuseas').hitTestable(),
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tap(find.text('Náuseas').hitTestable());
+      await tap(find.text('Guardar'));
+      expect(backend.symptomUpdates, {2: 'Náuseas'});
+      expect(
+        find.descendant(
+          of: find.byKey(Key('period-detail-day-${_flowDate(18)}')),
+          matching: find.text('Náuseas'),
+        ),
+        findsOneWidget,
+      );
       expect(
         find.byKey(Key('period-detail-day-${_flowDate(18)}')).hitTestable(),
         findsOneWidget,
@@ -1222,6 +1296,22 @@ void registerCombinedMedicalHistoryFlowTest() {
       );
       expect(find.byKey(const Key('evolution-measurement-804')), findsNothing);
       expect(find.byKey(const Key('evolution-measurement-1004')), findsNothing);
+      await tap(find.byKey(const Key('evolution-measurement-904')));
+      await tap(find.byKey(const Key('evolution-open-analysis')));
+      await tap(find.byKey(const Key('edit-confirmed-analysis')));
+      final value = find.byKey(const Key('result-value-904'));
+      await tester.scrollUntilVisible(
+        value,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.enterText(value, '13');
+      await tap(find.byKey(const Key('save-analysis-corrections')));
+      expect(find.text('13 g/dL'), findsOneWidget);
+      expect(backend.analysisUpdates.keys, [9]);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('13'), findsOneWidget);
       await tap(find.byKey(const Key('evolution-measurement-704')));
       expect(find.text('Rango de referencia: 10 - 16 g/dL'), findsOneWidget);
       await tap(find.byKey(const Key('evolution-open-analysis')));
