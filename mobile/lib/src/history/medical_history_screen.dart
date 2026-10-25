@@ -9,6 +9,7 @@ import '../analysis/other_study_edit_screen.dart';
 import '../api/cicla_api_client.dart';
 import '../contraception/contraceptive_editor.dart';
 import '../theme/cicla_feedback_panel.dart';
+import '../theme/cicla_retained_scroll_view.dart';
 import '../theme/cicla_theme.dart';
 import 'medical_history_controller.dart';
 import 'medical_history_collection_screen.dart';
@@ -141,9 +142,9 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
         ),
       ),
     );
-    if (!mounted || deleted != true) return;
+    if (!mounted) return;
     await _controller.load();
-    if (mounted) {
+    if (mounted && deleted == true) {
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
         ..showSnackBar(const SnackBar(content: Text('Eliminamos el estudio.')));
@@ -211,8 +212,10 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 680),
-              child: ListView(
+              child: CiclaRetainedScrollView(
                 key: const PageStorageKey('medical-history'),
+                contentReady: state.status == MedicalHistoryLoadStatus.ready,
+                resetKey: (widget.apiClient, state.filters),
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                 children: [
                   if (_controller.state.status ==

@@ -412,7 +412,9 @@ using the native document viewer. It checks the four sections, combined date/typ
 filters, measurement and study navigation, source PDF contents and rendering,
 filter persistence, and the exclusion of drafts. It also checks editing and deleting
 periods, symptoms and confirmed analyses through their existing screens, including
-cancellation, failed requests and retry. Saved accounts and clinical records are
+cancellation, failed requests and retry. Delayed history reloads also verify that
+active filters and scroll position survive updates and a failed reload followed
+by retry. Saved accounts and clinical records are
 not read or changed. The same scenarios run in the widget suite.
 
 ## Editing periods

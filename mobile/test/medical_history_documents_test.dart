@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -13,6 +14,8 @@ import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/contraception/contraceptive_editor.dart';
 import 'package:cicla_mobile/src/history/medical_history_screen.dart';
+import 'package:cicla_mobile/src/history/medical_history_filters.dart';
+import 'package:cicla_mobile/src/history/medical_history_state.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -81,6 +84,39 @@ void main() {
   });
 
   registerCombinedMedicalHistoryFlowTest();
+  registerMedicalHistoryRefreshPositionTests();
+
+  testWidgets(
+    'returning from a missing PDF refreshes the history with a valid offset',
+    (tester) async {
+      final backend = _Backend();
+      await _show(tester, backend);
+      final tile = find.byKey(const Key('history-document-otherStudy-7'));
+      await Scrollable.ensureVisible(tester.element(tile), alignment: 0.5);
+      await tester.pumpAndSettle();
+      final position = Scrollable.of(tester.element(tile)).position;
+      final before = position.pixels;
+      backend.deletedStudies.add(7);
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(find.text('Este estudio ya no está disponible.'), findsOneWidget);
+      await _tapVisible(tester, find.text('Volver a estudios'));
+      expect(tile, findsNothing);
+      expect(
+        position.pixels,
+        closeTo(
+          before.clamp(position.minScrollExtent, position.maxScrollExtent),
+          0.1,
+        ),
+      );
+      final blood = find.byKey(const Key('history-document-bloodAnalysis-7'));
+      if (blood.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(blood, 200);
+      }
+      expect(blood, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final fullList in [false, true]) {
     testWidgets(
@@ -449,20 +485,23 @@ class _Backend {
   final studyDeleteRequests = <int>[];
   int editFailures = 0;
   int deleteFailures = 0;
+  Completer<void>? reloadGate;
+  int reloadFailures = 0;
+  int extraStudyCount = 0;
 
   List<Map<String, dynamic>> get studies => [
-    for (final study
-        in completeHistory
-            ? [
-                _study(7, _flowDate(12)),
-                _study(8, _flowDate(22), category: 'PAP_SMEAR'),
-              ]
-            : empty
-            ? <Map<String, dynamic>>[]
-            : [
-                _study(8, '2026-09-15', category: null),
-                _study(7, '2026-10-10'),
-              ])
+    for (final study in [
+      ...completeHistory
+          ? [
+              _study(7, _flowDate(12)),
+              _study(8, _flowDate(22), category: 'PAP_SMEAR'),
+            ]
+          : empty
+          ? <Map<String, dynamic>>[]
+          : [_study(8, '2026-09-15', category: null), _study(7, '2026-10-10')],
+      for (var id = 20; id < 20 + extraStudyCount; id++)
+        _study(id, '2026-01-01'),
+    ])
       if (!deletedStudies.contains(study['id']))
         studyUpdates[study['id']] ?? study,
   ];
@@ -529,6 +568,13 @@ class _Backend {
       return http.Response(jsonEncode(currentContraceptive), 200);
     }
     expectSync(request.method, 'GET');
+    if (path == '/api/other-studies') {
+      await reloadGate?.future;
+      if (reloadFailures > 0) {
+        reloadFailures--;
+        return http.Response('', 500);
+      }
+    }
     if (path == '/api/contraception/current' && !completeHistory) {
       return http.Response('', 204);
     }
@@ -612,6 +658,101 @@ class _Backend {
       jsonEncode(body),
       200,
       headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+  }
+}
+
+// Exercises real list shrinkage while waiting for a source after a saved edit.
+void registerMedicalHistoryRefreshPositionTests() {
+  for (final fullList in [false, true]) {
+    testWidgets(
+      'history refresh preserves filters and scroll in ${fullList ? 'all documents after retry' : 'the summary'}',
+      (tester) async {
+        final backend = _Backend()..extraStudyCount = fullList ? 10 : 0;
+        await _show(tester, backend);
+        await tester.scrollUntilVisible(
+          find.byType(MedicalHistoryFilterBar),
+          -200,
+        );
+        tester
+            .widget<MedicalHistoryFilterBar>(
+              find.byType(MedicalHistoryFilterBar),
+            )
+            .onApply(
+              MedicalHistoryFilters(
+                dateRange: MedicalHistoryDateRange(
+                  from: DateTime(2026, 1, 1),
+                  to: DateTime(2026, 12, 31),
+                ),
+              ),
+            );
+        await tester.pumpAndSettle();
+        final applied = tester
+            .widget<Text>(find.byKey(const Key('history-active-filters')))
+            .data;
+        if (fullList) {
+          await _tapVisible(
+            tester,
+            find.byKey(const Key('history-all-documents')),
+          );
+        }
+        final studyId = fullList ? 25 : 7;
+        final edit = find.byKey(Key('history-edit-other-study-$studyId'));
+        if (edit.evaluate().isEmpty) await tester.scrollUntilVisible(edit, 200);
+        await Scrollable.ensureVisible(tester.element(edit), alignment: 0.5);
+        await tester.pumpAndSettle();
+        final position = Scrollable.of(tester.element(edit)).position;
+        final before = position.pixels;
+        expect(before, greaterThan(0));
+        await tester.tap(edit);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('edit-study-name')),
+          'Control de octubre',
+        );
+        final gate = Completer<void>();
+        backend.reloadGate = gate;
+        if (fullList) backend.reloadFailures = 1;
+        await tester.ensureVisible(find.byKey(const Key('save-study-changes')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('save-study-changes')));
+        for (
+          var frame = 0;
+          frame < 20 && find.byType(OtherStudyEditScreen).evaluate().isNotEmpty;
+          frame++
+        ) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(backend.studyEditRequests, [studyId]);
+        expect(find.byKey(const Key('edit-study-error')), findsNothing);
+        expect(find.byType(OtherStudyEditScreen), findsNothing);
+        expect(
+          find.byKey(Key('history-document-otherStudy-$studyId')),
+          findsNothing,
+        );
+        gate.complete();
+        await tester.pumpAndSettle();
+        if (fullList) {
+          expect(
+            find.text('No pudimos cargar tu historia médica.'),
+            findsOneWidget,
+          );
+          await _tapVisible(tester, find.text('Reintentar'));
+        }
+        expect(position.pixels, closeTo(before, 0.1));
+        expect(find.text('Control de octubre').hitTestable(), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('history-active-filters')),
+          -200,
+        );
+        expect(
+          tester
+              .widget<Text>(find.byKey(const Key('history-active-filters')))
+              .data,
+          applied,
+        );
+        expect(tester.takeException(), isNull);
+      },
     );
   }
 }

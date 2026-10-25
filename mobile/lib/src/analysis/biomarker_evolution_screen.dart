@@ -4,6 +4,7 @@ import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
 import '../theme/cicla_feedback_panel.dart';
+import '../theme/cicla_retained_scroll_view.dart';
 import 'biomarker_evolution_card.dart';
 import 'blood_analysis_detail_screen.dart';
 import 'blood_analysis_document_screen.dart';
@@ -331,7 +332,10 @@ class _BiomarkerMeasurementsScreenState
           constraints: const BoxConstraints(maxWidth: 680),
           child: RefreshIndicator(
             onRefresh: _load,
-            child: ListView(
+            child: CiclaRetainedScrollView(
+              key: PageStorageKey('measurements-${widget.biomarkerCode}'),
+              contentReady: !_loading && !_failed,
+              resetKey: (widget.apiClient, widget.biomarkerCode),
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
               children: [
@@ -381,6 +385,9 @@ class _BiomarkerMeasurementsScreenState
       else
         _Panel(
           child: SingleChildScrollView(
+            key: PageStorageKey(
+              'measurements-horizontal-${widget.biomarkerCode}',
+            ),
             scrollDirection: Axis.horizontal,
             child: DataTable(
               showCheckboxColumn: false,

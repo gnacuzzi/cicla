@@ -8,5 +8,6 @@ import '../test/medical_history_record_actions_test.dart' as actions;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   history.registerCombinedMedicalHistoryFlowTest();
+  history.registerMedicalHistoryRefreshPositionTests();
   actions.registerMedicalHistoryRecordActionsTests();
 }

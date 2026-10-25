@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
+import 'package:cicla_mobile/src/analysis/biomarker_evolution_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
@@ -53,6 +55,70 @@ Future<void> _openMeasurement(WidgetTester tester, int id) async {
 }
 
 void main() {
+  testWidgets(
+    'measurement refresh keeps the selected vertical and horizontal table position',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final measurements = [
+        for (var id = 1000; id < 1020; id++) _measurement(id, 47),
+      ];
+      final pending = Completer<BiomarkerEvolution>();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildCiclaTheme(),
+          home: BiomarkerMeasurementsScreen(
+            apiClient: _Backend().api,
+            biomarkerCode: 'glucose',
+            initialEvolution: BiomarkerEvolution.fromJson(
+              _evolution('glucose', measurements),
+            ),
+            loadEvolution: () => pending.future,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final row = find.byKey(const Key('evolution-measurement-1015'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      final vertical = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      await tester.dragFrom(
+        Offset(
+          tester.getCenter(find.byType(ListView)).dx,
+          tester.getCenter(row).dy,
+        ),
+        const Offset(-350, 0),
+      );
+      await tester.pumpAndSettle();
+      final horizontal = tester
+          .state<ScrollableState>(find.byType(Scrollable).last)
+          .position;
+      final before = (vertical.pixels, horizontal.pixels);
+      expect(before.$1, greaterThan(0));
+      expect(before.$2, greaterThan(0));
+      await tester.tap(find.byTooltip('Actualizar mediciones'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(DataTable), findsNothing);
+      measurements[15] = {...measurements[15], 'value': '99'};
+      pending.complete(
+        BiomarkerEvolution.fromJson(_evolution('glucose', measurements)),
+      );
+      await tester.pumpAndSettle();
+      expect(vertical.pixels, closeTo(before.$1, 0.1));
+      expect(
+        tester
+            .state<ScrollableState>(find.byType(Scrollable).last)
+            .position
+            .pixels,
+        closeTo(before.$2, 0.1),
+      );
+      expect(find.text('99'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final scale in [1.0, 2.0]) {
     testWidgets(
       'graphs are inline with source-only measurements at scale $scale',
@@ -289,7 +355,11 @@ class _Backend {
       _analysis(99, [_result(999, 'Borrador', 'glucose')], confirmed: false),
     ];
     if (path == '/api/contraception/current') return http.Response('', 204);
-    if (['/api/periods', '/api/symptoms', '/api/other-studies'].contains(path)) {
+    if ([
+      '/api/periods',
+      '/api/symptoms',
+      '/api/other-studies',
+    ].contains(path)) {
       return _json([]);
     }
     if (path == '/api/analyses') return _json(analyses);

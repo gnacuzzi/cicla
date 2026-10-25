@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../analysis/biomarker_evolution_card.dart';
 import '../api/cicla_api_client.dart';
 import '../theme/cicla_feedback_panel.dart';
+import '../theme/cicla_retained_scroll_view.dart';
 import '../theme/cicla_theme.dart';
 import 'medical_history_controller.dart';
 import 'medical_history_documents.dart';
@@ -57,8 +58,10 @@ class MedicalHistoryCollectionScreen extends StatelessWidget {
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 680),
-              child: ListView(
+              child: CiclaRetainedScrollView(
                 key: PageStorageKey('history-all-${collection.name}'),
+                contentReady: state.status == MedicalHistoryLoadStatus.ready,
+                resetKey: (apiClient, state.filters),
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                 children: [
                   MedicalHistoryFilterBar(
