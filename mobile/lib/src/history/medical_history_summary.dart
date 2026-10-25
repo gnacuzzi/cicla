@@ -10,30 +10,54 @@ class MedicalHistoryContraceptiveSummary extends StatelessWidget {
   const MedicalHistoryContraceptiveSummary({
     super.key,
     required this.selection,
+    required this.onEdit,
   });
 
   final ContraceptiveSelection? selection;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
     final current = selection;
-    if (current == null) {
-      return const Text(
-        'Todavía no registraste un método anticonceptivo.',
-        style: TextStyle(color: CiclaColors.muted, height: 1.6),
-      );
-    }
-    return Wrap(
-      spacing: 8,
-      runSpacing: 2,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          current.methodDisplayName,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        Expanded(
+          child: current == null
+              ? const Text(
+                  'Todavía no registraste un método anticonceptivo.',
+                  style: TextStyle(color: CiclaColors.muted, height: 1.6),
+                )
+              : Wrap(
+                  spacing: 8,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      current.methodDisplayName,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (current.methodName case final name?)
+                      Text(
+                        name,
+                        style: const TextStyle(color: CiclaColors.muted),
+                      ),
+                  ],
+                ),
         ),
-        if (current.methodName case final name?)
-          Text(name, style: const TextStyle(color: CiclaColors.muted)),
+        IconButton(
+          key: const Key('history-edit-contraceptive'),
+          tooltip: current == null ? 'Elegir método' : 'Cambiar método',
+          onPressed: onEdit,
+          icon: Icon(
+            current == null ? Icons.add_rounded : Icons.edit_outlined,
+            color: CiclaColors.primary,
+            size: 21,
+          ),
+        ),
       ],
     );
   }

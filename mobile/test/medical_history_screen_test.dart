@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
+import 'package:cicla_mobile/src/contraception/contraception_screen.dart';
+import 'package:cicla_mobile/src/contraception/contraceptive_editor.dart';
 import 'package:cicla_mobile/src/history/medical_history_screen.dart';
 import 'package:cicla_mobile/src/history/medical_history_summary.dart';
 import 'package:cicla_mobile/src/history/period_detail_screen.dart';
@@ -47,6 +49,139 @@ Future<void> _showHistory(
 }
 
 void main() {
+  testWidgets('cancelling the current method editor preserves history data', (
+    tester,
+  ) async {
+    final backend = _ContraceptionBackend();
+    await _showHistory(tester, api: backend.api);
+    await tester.tap(find.byKey(const Key('history-edit-contraceptive')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ContraceptiveEditor>(find.byType(ContraceptiveEditor))
+          .current!
+          .methodName,
+      'Marca A',
+    );
+    await tester.enterText(
+      find.byKey(const Key('contraceptive-name')),
+      'Borrador',
+    );
+    await tester.tap(find.byTooltip('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Marca A'), findsOneWidget);
+    expect(find.text('Borrador'), findsNothing);
+    expect(backend.writes, 0);
+    expect(backend.currentReads, 1);
+    expect(backend.historyReads, 0);
+  });
+
+  for (final explicitNone in [false, true]) {
+    testWidgets(
+      'choosing a method from history distinguishes no selection from NONE ($explicitNone)',
+      (tester) async {
+        final backend = _ContraceptionBackend()
+          ..current = explicitNone
+              ? _selection(code: 'NONE', name: null)
+              : null;
+        await _showHistory(tester, api: backend.api);
+        expect(
+          find.byTooltip(explicitNone ? 'Cambiar método' : 'Elegir método'),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('history-edit-contraceptive')));
+        await tester.pumpAndSettle();
+        final editor = tester.widget<ContraceptiveEditor>(
+          find.byType(ContraceptiveEditor),
+        );
+        expect(editor.current?.methodCode, explicitNone ? 'NONE' : null);
+        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        await tester.pumpAndSettle();
+        final target = explicitNone ? 'Pastillas' : 'Sin método anticonceptivo';
+        await tester.tap(find.text(target).last);
+        await tester.pumpAndSettle();
+        if (explicitNone) {
+          await tester.enterText(
+            find.byKey(const Key('contraceptive-name')),
+            'Marca B',
+          );
+        }
+        await tester.ensureVisible(find.text('Guardar'));
+        await tester.tap(find.text('Guardar'));
+        await tester.pumpAndSettle();
+        expect(find.byType(MedicalHistoryScreen), findsOneWidget);
+        expect(find.text(target), findsOneWidget);
+        expect(
+          find.text('Todavía no registraste un método anticonceptivo.'),
+          findsNothing,
+        );
+        expect(backend.writes, 1);
+        expect(backend.currentReads, 2);
+        expect(backend.historyReads, 0);
+
+        // Previous selections are consulted in the existing contraception screen.
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildCiclaTheme(),
+            home: ContraceptionScreen(apiClient: backend.api),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(backend.historyReads, 1);
+        if (explicitNone) {
+          await tester.scrollUntilVisible(
+            find.text('Sin método anticonceptivo'),
+            120,
+          );
+          expect(find.text('Sin método anticonceptivo'), findsOneWidget);
+          expect(find.text('Marca B'), findsOneWidget);
+        } else {
+          expect(
+            find.text(
+              'Acá aparecerán tus métodos anteriores cuando registres un cambio.',
+            ),
+            findsOneWidget,
+          );
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('failed contraceptive save preserves the draft and can retry', (
+    tester,
+  ) async {
+    final backend = _ContraceptionBackend()..failSave = true;
+    await _showHistory(tester, api: backend.api);
+    await tester.tap(find.byKey(const Key('history-edit-contraceptive')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('contraceptive-name')),
+      'Marca B',
+    );
+    await tester.ensureVisible(find.text('Guardar'));
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ContraceptiveEditor), findsOneWidget);
+    expect(find.text('Marca B'), findsOneWidget);
+    expect(
+      find.textContaining('No pudimos guardar tu método.'),
+      findsOneWidget,
+    );
+    expect(backend.current!['methodName'], 'Marca A');
+    expect(backend.currentReads, 1);
+    backend.failSave = false;
+    await tester.ensureVisible(find.text('Guardar'));
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MedicalHistoryScreen), findsOneWidget);
+    expect(find.text('Marca B'), findsOneWidget);
+    expect(find.text('Marca A'), findsNothing);
+    expect(backend.writes, 2);
+    expect(backend.currentReads, 2);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final textScale in [1.0, 2.0]) {
     testWidgets(
       'each menstruation opens its own period and returns to history at scale $textScale',
@@ -319,6 +454,79 @@ CiclaApiClient _emptyApi({
     (request) async => (respond ?? _emptyResponse)(request),
   ),
 );
+
+Map<String, dynamic> _selection({
+  String code = 'PILL',
+  String? name = 'Marca A',
+}) => {
+  'id': 1,
+  'patientId': 1,
+  'methodCode': code,
+  'methodDisplayName': code == 'NONE'
+      ? 'Sin método anticonceptivo'
+      : 'Pastillas',
+  'methodName': name,
+  'methodActive': true,
+  'selectedAt': '2026-10-01T10:00:00Z',
+  'endedAt': null,
+  'current': true,
+};
+
+class _ContraceptionBackend {
+  late final api = _emptyApi(respond: _respond);
+  Map<String, dynamic>? current = _selection();
+  final previous = <Map<String, dynamic>>[];
+  int currentReads = 0;
+  int historyReads = 0;
+  int writes = 0;
+  bool failSave = false;
+
+  http.Response _respond(http.Request request) {
+    if (request.method == 'PUT') {
+      expect(request.url.path, '/api/contraception/current');
+      writes++;
+      if (failSave) return http.Response('', 500);
+      if (current case final selection?) {
+        previous.add({
+          ...selection,
+          'current': false,
+          'endedAt': '2026-10-02T10:00:00Z',
+        });
+      }
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      current = {
+        ..._selection(
+          code: body['methodCode'] as String,
+          name: body['methodName'] as String?,
+        ),
+        'id': 1 + previous.length,
+      };
+      return http.Response(jsonEncode(current), 200);
+    }
+    expect(request.method, 'GET');
+    switch (request.url.path) {
+      case '/api/contraception/current':
+        currentReads++;
+        return http.Response(
+          current == null ? '' : jsonEncode(current),
+          current == null ? 204 : 200,
+        );
+      case '/api/contraception/history':
+        historyReads++;
+        return http.Response(jsonEncode([current, ...previous]), 200);
+      case '/api/contraception/methods':
+        return http.Response(
+          jsonEncode([
+            {'code': 'PILL', 'displayName': 'Pastillas'},
+            {'code': 'NONE', 'displayName': 'Sin método anticonceptivo'},
+          ]),
+          200,
+        );
+      default:
+        return _emptyResponse(request);
+    }
+  }
+}
 
 http.Response _emptyResponse(http.Request request) =>
     request.url.path == '/api/contraception/current'

@@ -6,6 +6,7 @@ import '../analysis/biomarker_evolution_screen.dart';
 import '../analysis/blood_analysis_detail_screen.dart';
 import '../analysis/blood_analysis_document_screen.dart';
 import '../api/cicla_api_client.dart';
+import '../contraception/contraceptive_editor.dart';
 import '../theme/cicla_feedback_panel.dart';
 import '../theme/cicla_theme.dart';
 import 'medical_history_controller.dart';
@@ -27,6 +28,7 @@ class MedicalHistoryScreen extends StatefulWidget {
 
 class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
   late MedicalHistoryController _controller;
+  bool _openingContraceptiveEditor = false;
 
   @override
   void initState() {
@@ -88,6 +90,28 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
       ),
     );
     if (mounted) await _controller.load();
+  }
+
+  Future<void> _editContraceptive(ContraceptiveSelection? current) async {
+    if (_openingContraceptiveEditor) return;
+    setState(() => _openingContraceptiveEditor = true);
+    try {
+      final saved = await Navigator.of(context).push<ContraceptiveSelection>(
+        MaterialPageRoute(
+          builder: (_) => ContraceptiveEditor(
+            apiClient: widget.apiClient,
+            current: current,
+          ),
+        ),
+      );
+      if (!mounted || saved == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Guardaste tu método anticonceptivo.')),
+      );
+      await _controller.load();
+    } finally {
+      if (mounted) setState(() => _openingContraceptiveEditor = false);
+    }
   }
 
   Future<void> _openStudy(MedicalHistoryStudy study) async {
@@ -199,6 +223,10 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                       title: 'Anticonceptivo actual',
                       child: MedicalHistoryContraceptiveSummary(
                         selection: view.currentContraceptive,
+                        onEdit: _openingContraceptiveEditor
+                            ? null
+                            : () =>
+                                  _editContraceptive(view.currentContraceptive),
                       ),
                     ),
                     const SizedBox(height: 12),

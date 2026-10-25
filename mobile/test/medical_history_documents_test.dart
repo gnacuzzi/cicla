@@ -10,6 +10,7 @@ import 'package:cicla_mobile/src/history/period_detail_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_detail_screen.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
+import 'package:cicla_mobile/src/contraception/contraceptive_editor.dart';
 import 'package:cicla_mobile/src/history/medical_history_screen.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
@@ -281,12 +282,41 @@ class _Backend {
   bool completeHistory = false;
   bool empty = false;
   bool failDownload = false;
+  int contraceptiveWrites = 0;
+  String contraceptiveName = 'Marca de prueba';
+
+  Map<String, dynamic> get currentContraceptive => {
+    'id': 1 + contraceptiveWrites,
+    'patientId': 1,
+    'methodCode': 'PILL',
+    'methodDisplayName': 'Pastillas',
+    'methodName': contraceptiveName,
+    'methodActive': true,
+    'selectedAt': DateTime(
+      _flowMonth.year,
+      _flowMonth.month - 1,
+      1,
+    ).toUtc().toIso8601String(),
+    'endedAt': null,
+    'current': true,
+  };
 
   Future<http.Response> _respond(http.Request request) async {
-    expectSync(request.method, 'GET');
     expectSync(request.headers['Authorization'], 'Bearer document-session');
     final path = request.url.path;
     requests.add(path);
+    if (request.method == 'PUT') {
+      expectSync(completeHistory, isTrue);
+      expectSync(path, '/api/contraception/current');
+      expectSync(jsonDecode(request.body), {
+        'methodCode': 'PILL',
+        'methodName': 'Marca actualizada',
+      });
+      contraceptiveWrites++;
+      contraceptiveName = 'Marca actualizada';
+      return http.Response(jsonEncode(currentContraceptive), 200);
+    }
+    expectSync(request.method, 'GET');
     if (path == '/api/contraception/current' && !completeHistory) {
       return http.Response('', 204);
     }
@@ -299,21 +329,11 @@ class _Backend {
       );
     }
     final Object body = switch (path) {
-      '/api/contraception/current' => {
-        'id': 1,
-        'patientId': 1,
-        'methodCode': 'PILL',
-        'methodDisplayName': 'Pastillas',
-        'methodName': 'Marca de prueba',
-        'methodActive': true,
-        'selectedAt': DateTime(
-          _flowMonth.year,
-          _flowMonth.month - 1,
-          1,
-        ).toUtc().toIso8601String(),
-        'endedAt': null,
-        'current': true,
-      },
+      '/api/contraception/current' => currentContraceptive,
+      '/api/contraception/methods' => [
+        {'code': 'PILL', 'displayName': 'Pastillas'},
+        {'code': 'NONE', 'displayName': 'Sin método anticonceptivo'},
+      ],
       '/api/analyses/7' =>
         completeHistory
             ? _flowAnalysis(7)
@@ -704,6 +724,33 @@ void registerCombinedMedicalHistoryFlowTest() {
           .data;
       expect(filterSummary, contains('Análisis de sangre'));
       expect(filterSummary, contains('Ecografía'));
+      await tap(find.byKey(const Key('history-edit-contraceptive')));
+      final editor = tester.widget<ContraceptiveEditor>(
+        find.byType(ContraceptiveEditor),
+      );
+      expect(editor.current!.methodCode, 'PILL');
+      expect(editor.current!.methodName, 'Marca de prueba');
+      await tester.enterText(
+        find.byKey(const Key('contraceptive-name')),
+        'Marca actualizada',
+      );
+      await tap(find.text('Guardar'));
+      expect(backend.contraceptiveWrites, 1);
+      expect(find.byType(ContraceptiveEditor), findsNothing);
+      await section('contraceptive', upwards: true);
+      expect(find.text('Marca actualizada'), findsOneWidget);
+      expect(find.text('Marca de prueba'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('history-active-filters')),
+        -250,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('history-active-filters')))
+            .data,
+        filterSummary,
+      );
       await section('menstruations');
       checkMenstruations([3, 2, 1]);
       await tap(find.byKey(const Key('medical-history-menstruation-3')));
