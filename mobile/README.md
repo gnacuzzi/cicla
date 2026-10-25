@@ -407,11 +407,13 @@ From `mobile/`, with a booted iPhone simulator:
 flutter test --no-pub integration_test/medical_history_flow_test.dart -d <simulator-uuid>
 ```
 
-This runs the combined history scenario with synthetic API responses and PDFs,
+This runs the history scenarios with synthetic API responses and PDFs,
 using the native document viewer. It checks the four sections, combined date/type
 filters, measurement and study navigation, source PDF contents and rendering,
-filter persistence, and the exclusion of drafts. Saved accounts and clinical
-records are not read or changed. The same scenario runs in the widget suite.
+filter persistence, and the exclusion of drafts. It also checks editing and deleting
+periods, symptoms and confirmed analyses through their existing screens, including
+cancellation, failed requests and retry. Saved accounts and clinical records are
+not read or changed. The same scenarios run in the widget suite.
 
 ## Editing periods
 

@@ -77,9 +77,11 @@ class _BloodAnalysisDetailScreenState extends State<BloodAnalysisDetailScreen> {
     );
     if (!mounted || updated == null) return;
     setState(() => _analysis = updated);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Guardamos tus correcciones.')),
-    );
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        const SnackBar(content: Text('Guardamos tus correcciones.')),
+      );
   }
 
   Future<void> _requestDeletion(BloodAnalysis analysis) async {
@@ -99,11 +101,13 @@ class _BloodAnalysisDetailScreenState extends State<BloodAnalysisDetailScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _deleting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No pudimos eliminar el estudio. Intentá de nuevo.'),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('No pudimos eliminar el estudio. Intentá de nuevo.'),
+          ),
+        );
     }
   }
 
