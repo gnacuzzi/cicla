@@ -4,7 +4,7 @@ import '../api/cicla_api_client.dart';
 import '../theme/cicla_banner.dart';
 import '../theme/cicla_theme.dart';
 import 'calendar_dates.dart';
-import 'period_editor.dart';
+import 'period_inline_editor.dart';
 import 'period_delete_dialog.dart';
 
 class PeriodStartSheet extends StatefulWidget {
@@ -39,6 +39,29 @@ class PeriodStartSheet extends StatefulWidget {
 class _PeriodStartSheetState extends State<PeriodStartSheet> {
   bool _saving = false;
   bool _failed = false;
+
+  /// Pending edits of a registered period; its actions stay at the bottom.
+  late final PeriodEditController? _edit = widget.isRegistered
+      ? (PeriodEditController(widget.registration!, widget.apiClient)
+          ..addListener(_rebuild))
+      : null;
+
+  void _rebuild() => setState(() {});
+
+  bool get _editing => _edit?.dirty ?? false;
+
+  @override
+  void dispose() {
+    _edit?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _savePeriod() async {
+    final updated = await _edit!.save(context);
+    if (updated == null || !mounted) return;
+    widget.onUpdated?.call(updated);
+    Navigator.of(context).pop();
+  }
 
   bool get _offerExtension =>
       !widget.isRegistered && widget.previousPeriod != null;
@@ -155,7 +178,19 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
                 ),
               ),
             ],
-            if (!_offerExtension) ...[
+            if (!_offerExtension && widget.isRegistered) ...[
+              const SizedBox(height: CiclaSpace.lg - CiclaSpace.xxs),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: CiclaSpace.md),
+                decoration: BoxDecoration(
+                  color: CiclaColors.surface,
+                  borderRadius: BorderRadius.circular(CiclaRadius.md),
+                  boxShadow: CiclaShadows.card,
+                ),
+                child: InlinePeriodEditor(controller: _edit!),
+              ),
+            ],
+            if (!_offerExtension && !widget.isRegistered) ...[
               const SizedBox(height: CiclaSpace.lg - CiclaSpace.xxs),
               Container(
                 width: double.infinity,
@@ -199,12 +234,6 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
                               ],
                             ),
                           ),
-                          if (widget.isRegistered)
-                            const Icon(
-                              Icons.check_circle_outline_rounded,
-                              color: CiclaColors.success,
-                              size: 22,
-                            ),
                         ],
                       ),
                     ),
@@ -226,7 +255,7 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '${widget.isRegistered ? 'Duración' : 'Duración asignada'}: ${widget.durationDays} ${widget.durationDays == 1 ? 'día' : 'días'}',
+                                  'Duración asignada: ${widget.durationDays} ${widget.durationDays == 1 ? 'día' : 'días'}',
                                   style: CiclaText.secondary,
                                 ),
                                 const SizedBox(height: 2),
@@ -240,34 +269,6 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
                               ],
                             ),
                           ),
-                          if (widget.isRegistered)
-                            IconButton(
-                              tooltip: 'Editar período',
-                              style: IconButton.styleFrom(
-                                backgroundColor: CiclaColors.surfaceSoft,
-                              ),
-                              onPressed: () async {
-                                final updated = await editPeriod(
-                                  context,
-                                  widget.registration!,
-                                  widget.apiClient,
-                                );
-                                if (!mounted ||
-                                    !context.mounted ||
-                                    updated == null) {
-                                  return;
-                                }
-                                widget.onUpdated?.call(updated);
-                                if (context.mounted) {
-                                  Navigator.of(context).pop();
-                                }
-                              },
-                              icon: const Icon(
-                                Icons.edit_outlined,
-                                size: 18,
-                                color: CiclaColors.primaryStrong,
-                              ),
-                            ),
                         ],
                       ),
                     ),
@@ -314,7 +315,18 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
                 ),
               ),
             ],
-            if (widget.isRegistered) ...[
+            if (widget.isRegistered && _editing) ...[
+              const SizedBox(height: 16),
+              Center(
+                child: TextButton.icon(
+                  key: const Key('period-discard-changes'),
+                  onPressed: _edit!.saving ? null : _edit.discard,
+                  icon: const Icon(Icons.undo_rounded),
+                  label: const Text('Descartar cambios'),
+                ),
+              ),
+            ],
+            if (widget.isRegistered && !_editing) ...[
               const SizedBox(height: 16),
               Center(
                 child: TextButton.icon(
@@ -334,7 +346,13 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
               ),
             ],
             const SizedBox(height: 24),
-            if (!_offerExtension)
+            if (_editing)
+              FilledButton(
+                key: const Key('period-save-changes'),
+                onPressed: _edit!.saving ? null : _savePeriod,
+                child: Text(_edit.saving ? 'Guardando…' : 'Guardar cambios'),
+              )
+            else if (!_offerExtension)
               FilledButton(
                 onPressed: _saving
                     ? null

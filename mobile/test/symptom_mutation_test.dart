@@ -255,10 +255,14 @@ void main() {
         ),
       );
       expect(find.byKey(const Key('period-detail-symptom-7')), findsOneWidget);
-      await _tap(
-        tester,
+      await tester.scrollUntilVisible(
         find.byKey(const Key('add-period-symptom-2026-10-09')),
+        250,
+        scrollable: find.byType(Scrollable).first,
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('add-period-symptom-2026-10-09')));
+      await tester.pumpAndSettle();
       expect(find.text('Viernes 9 de octubre'), findsOneWidget);
       await _tap(tester, find.byKey(const Key('symptom-option-Náuseas')));
       await _tap(tester, find.byKey(const Key('save-symptoms')));

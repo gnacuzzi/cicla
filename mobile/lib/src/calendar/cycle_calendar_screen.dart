@@ -9,7 +9,6 @@ import '../symptoms/symptom_screen.dart';
 import '../theme/cicla_banner.dart';
 import '../theme/cicla_theme.dart';
 import 'calendar_dates.dart';
-import 'cicla_date_picker.dart';
 import 'period_start_sheet.dart';
 
 class CycleCalendarScreen extends StatefulWidget {
@@ -41,7 +40,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
   final Map<DateTime, PeriodRegistration> _periodsByDay = {};
   bool _loading = true;
   bool _loadFailed = false;
-  bool _pendingRegister = false;
+  DateTime? _pendingDay;
   int _symptomsRevision = 0;
   int _seenRevision = 0;
   double _dragDistance = 0;
@@ -54,14 +53,14 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     _month = DateTime(_today.year, _today.month);
     _seenRevision = widget.sync?.revision.value ?? 0;
     widget.sync?.revision.addListener(_onSyncRevision);
-    widget.sync?.registerPeriodRequests.addListener(_onRegisterRequest);
+    widget.sync?.openDayRequests.addListener(_onOpenDayRequest);
     _loadPeriods();
   }
 
   @override
   void dispose() {
     widget.sync?.revision.removeListener(_onSyncRevision);
-    widget.sync?.registerPeriodRequests.removeListener(_onRegisterRequest);
+    widget.sync?.openDayRequests.removeListener(_onOpenDayRequest);
     super.dispose();
   }
 
@@ -72,11 +71,13 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     _loadPeriods();
   }
 
-  void _onRegisterRequest() {
+  void _onOpenDayRequest() {
+    final day = widget.sync!.openDayRequests.value?.$2;
+    if (day == null) return;
     if (_loading) {
-      _pendingRegister = true;
+      _pendingDay = day;
     } else {
-      _registerPeriod();
+      _openDay(day);
     }
   }
 
@@ -109,9 +110,10 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
-    if (mounted && _pendingRegister && !_loadFailed) {
-      _pendingRegister = false;
-      await _registerPeriod();
+    final pending = _pendingDay;
+    if (mounted && pending != null && !_loadFailed) {
+      _pendingDay = null;
+      await _openDay(pending);
     }
   }
 
@@ -164,21 +166,6 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     _selected = day;
     _month = DateTime(day.year, day.month);
   });
-
-  Future<void> _registerPeriod() async {
-    if (_loading || _loadFailed) return;
-    final day = await showDialog<DateTime>(
-      context: context,
-      builder: (_) => CiclaDatePicker(
-        initialDate: _today,
-        firstDate: DateTime(1),
-        title: 'INICIO DE PERÍODO',
-        showDuration: false,
-        selectableDay: (date) => !_periodsByDay.containsKey(date),
-      ),
-    );
-    if (day != null && mounted) await _openDay(day, offerExtension: false);
-  }
 
   PeriodRegistration? _previousPeriod(DateTime day) {
     final candidates =

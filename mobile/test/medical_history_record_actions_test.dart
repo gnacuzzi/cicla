@@ -104,23 +104,20 @@ void registerMedicalHistoryRecordActionsTests() {
       );
 
       // Shortening a period preserves the shared warning about removed symptoms.
-      await _tap(tester, find.byTooltip('Editar período'));
-      await _tap(tester, find.byKey(const Key('period-edit-start')));
-      await _tap(tester, find.byKey(Key('picker-day-${_date(11)}')));
-      await _tap(tester, find.text('Aceptar'));
+      await _tap(tester, find.byKey(const Key('period-start-later')));
       final writesBeforeCorrection = backend.writes.length;
-      await _tap(tester, find.text('Guardar'));
+      await _tap(tester, find.byKey(const Key('period-save-changes')));
       expect(find.textContaining('Se eliminarán los síntomas'), findsOneWidget);
       await _tap(tester, find.text('Cancelar').last);
       expect(backend.writes, hasLength(writesBeforeCorrection));
       backend.failOnce.add('PATCH /api/periods/7');
-      await _tap(tester, find.text('Guardar'));
+      await _tap(tester, find.byKey(const Key('period-save-changes')));
       await _tap(tester, find.text('Confirmar'));
       expect(
         find.text('No pudimos guardar el período. Intentá de nuevo.'),
         findsOneWidget,
       );
-      await _tap(tester, find.text('Guardar'));
+      await _tap(tester, find.byKey(const Key('period-save-changes')));
       await _tap(tester, find.text('Confirmar'));
       expect(backend.periods.first['startDate'], _date(11));
       expect(backend.periods.first['durationDays'], 4);

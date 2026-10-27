@@ -27,7 +27,7 @@ class _Api extends CiclaApiClient {
 Future<CycleSync> _show(
   WidgetTester tester,
   _Api api, {
-  VoidCallback? onRegisterPeriod,
+  VoidCallback? onOpenToday,
 }) async {
   final sync = CycleSync();
   addTearDown(sync.dispose);
@@ -42,7 +42,7 @@ Future<CycleSync> _show(
         sync: sync,
         today: DateTime(2026, 10, 27),
         onOpenCalendar: () {},
-        onRegisterPeriod: onRegisterPeriod ?? () {},
+        onOpenToday: onOpenToday ?? () {},
       ),
     ),
   );
@@ -134,17 +134,30 @@ void main() {
     );
   });
 
-  testWidgets('register period asks the shell and changes reload Inicio', (
+  testWidgets('the period button opens today and changes reload Inicio', (
     tester,
   ) async {
     var requests = 0;
     final api = _Api();
-    final sync = await _show(tester, api, onRegisterPeriod: () => requests++);
+    final sync = await _show(tester, api, onOpenToday: () => requests++);
     await tester.tap(find.text('Registrar período'));
     expect(requests, 1);
     final reads = api.periodReads;
     sync.periodsChanged();
     await tester.pumpAndSettle();
     expect(api.periodReads, reads + 1);
+  });
+
+  testWidgets('during a period the button says Ver período', (tester) async {
+    await _show(
+      tester,
+      _Api(
+        periods: const [
+          PeriodRegistration(id: 1, patientId: 1, startDate: '2026-10-26'),
+        ],
+      ),
+    );
+    expect(find.text('Ver período'), findsOneWidget);
+    expect(find.text('Registrar período'), findsNothing);
   });
 }

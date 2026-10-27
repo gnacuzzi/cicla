@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../symptoms/symptom_screen.dart';
-import '../calendar/period_editor.dart';
+import '../calendar/period_inline_editor.dart';
 import '../calendar/period_delete_dialog.dart';
 import '../theme/cicla_app_bar.dart';
 import '../theme/cicla_theme.dart';
@@ -30,12 +30,20 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
   bool _loading = true;
   bool _failed = false;
   int _loadVersion = 0;
+  late final _edit = PeriodEditController(widget.period, widget.apiClient)
+    ..addListener(() => setState(() {}));
 
   @override
   void initState() {
     super.initState();
     _period = widget.period;
     _load();
+  }
+
+  @override
+  void dispose() {
+    _edit.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -74,12 +82,11 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
     if (mounted && deleted) Navigator.of(context).pop();
   }
 
-  Future<void> _editPeriod() async {
-    final updated = await editPeriod(context, _period, widget.apiClient);
-    if (mounted && updated != null) {
-      setState(() => _period = updated);
-      await _load();
-    }
+  Future<void> _savePeriod() async {
+    final updated = await _edit.save(context);
+    if (updated == null || !mounted) return;
+    setState(() => _period = updated);
+    await _load();
   }
 
   @override
@@ -87,9 +94,42 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
     final today = DateUtils.dateOnly(DateTime.now());
     final ongoing =
         !_period.start.isAfter(today) && !today.isAfter(_period.end);
-    final days = _period.durationDays;
     return Scaffold(
       appBar: ciclaAppBar(context, 'Período'),
+      // Appears at the bottom while editing, so the card above never moves.
+      bottomNavigationBar: _edit.dirty
+          ? DecoratedBox(
+              decoration: const BoxDecoration(
+                color: CiclaColors.surface,
+                border: Border(top: BorderSide(color: CiclaColors.border)),
+              ),
+              child: SafeArea(
+                minimum: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextButton(
+                        key: const Key('period-discard-changes'),
+                        onPressed: _edit.saving ? null : _edit.discard,
+                        child: const Text('Descartar'),
+                      ),
+                    ),
+                    const SizedBox(width: CiclaSpace.xs),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        key: const Key('period-save-changes'),
+                        onPressed: _edit.saving ? null : _savePeriod,
+                        child: Text(
+                          _edit.saving ? 'Guardando…' : 'Guardar cambios',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : null,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -142,46 +182,28 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text.rich(
-                                    TextSpan(
-                                      text:
-                                          'Duración: $days ${days == 1 ? 'día' : 'días'}',
-                                      children: [
-                                        if (ongoing)
-                                          const TextSpan(
-                                            text: ' · En curso',
-                                            style: TextStyle(
-                                              color: CiclaColors.primaryStrong,
-                                            ),
-                                          ),
-                                      ],
+                                  if (ongoing) ...[
+                                    const SizedBox(height: 2),
+                                    const Text(
+                                      'En curso',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: CiclaColors.primaryStrong,
+                                      ),
                                     ),
-                                    style: CiclaText.secondary.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
+                                  ],
                                 ],
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: 'Editar período',
-                              onPressed: _editPeriod,
-                              style: IconButton.styleFrom(
-                                backgroundColor: CiclaColors.surfaceSoft,
-                              ),
-                              icon: const Icon(
-                                Icons.edit_outlined,
-                                size: 18,
-                                color: CiclaColors.primaryStrong,
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: CiclaSpace.sm),
                         const Divider(height: 1, color: CiclaColors.border),
+                        InlinePeriodEditor(controller: _edit),
+                        const Divider(height: 1, color: CiclaColors.border),
                         TextButton.icon(
-                          onPressed: _delete,
+                          onPressed: _edit.dirty ? null : _delete,
                           style: TextButton.styleFrom(
                             foregroundColor: CiclaColors.error,
                           ),

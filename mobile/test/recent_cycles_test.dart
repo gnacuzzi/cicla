@@ -610,8 +610,8 @@ void main() {
         -200,
         scrollable: find.byType(Scrollable).first,
       );
-      await _tap(tester, find.text('Registrar período'));
-      await _tap(tester, find.text('Aceptar'));
+      // Inicio's button opens today's sheet in the calendar.
+      await _tap(tester, find.byKey(const Key('home-period-action')));
       await _tap(tester, find.text('Confirmar inicio'));
       await _openTab(tester, 'inicio');
       await _scrollToCycles(tester);
@@ -639,11 +639,8 @@ void main() {
       await _openTab(tester, 'calendario');
       await _tap(tester, find.byTooltip('Historial de períodos'));
       await _tap(tester, find.byKey(const Key('history-period-2')));
-      await _tap(tester, find.byTooltip('Editar período'));
-      await _tap(tester, find.byKey(const Key('period-edit-start')));
-      await _tap(tester, find.byKey(const Key('picker-day-2026-09-02')));
-      await _tap(tester, find.text('Aceptar'));
-      await _tap(tester, find.text('Guardar'));
+      await _tap(tester, find.byKey(const Key('period-start-later')));
+      await _tap(tester, find.byKey(const Key('period-save-changes')));
       await _tap(tester, find.text('Confirmar'));
       await tester.pageBack();
       await tester.pumpAndSettle();
@@ -680,11 +677,8 @@ void main() {
       await _openTab(tester, 'calendario');
       await _tap(tester, find.byKey(const Key('day-2026-10-02')));
       await _tap(tester, find.byKey(const Key('day-period-action')));
-      await _tap(tester, find.byTooltip('Editar período'));
-      await _tap(tester, find.byKey(const Key('period-edit-start')));
-      await _tap(tester, find.byKey(const Key('picker-day-2026-10-02')));
-      await _tap(tester, find.text('Aceptar'));
-      await _tap(tester, find.text('Guardar'));
+      await _tap(tester, find.byKey(const Key('period-start-later')));
+      await _tap(tester, find.byKey(const Key('period-save-changes')));
       await _tap(tester, find.text('Confirmar'));
       await _openTab(tester, 'inicio');
       await _scrollToCycles(tester);

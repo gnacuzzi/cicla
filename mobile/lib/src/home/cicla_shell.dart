@@ -102,9 +102,11 @@ class _CiclaShellState extends State<CiclaShell> {
       sync: _sync,
       today: widget.today,
       onOpenCalendar: () => _select(1),
-      onRegisterPeriod: () {
+      onOpenToday: () {
         _select(1);
-        _sync.requestRegisterPeriod();
+        _sync.requestOpenDay(
+          DateUtils.dateOnly(widget.today ?? DateTime.now()),
+        );
       },
     ),
     1 => CycleCalendarScreen(

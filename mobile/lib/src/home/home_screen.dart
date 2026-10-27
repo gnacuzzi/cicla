@@ -18,7 +18,7 @@ class HomeScreen extends StatefulWidget {
     required this.firstName,
     required this.sync,
     required this.onOpenCalendar,
-    required this.onRegisterPeriod,
+    required this.onOpenToday,
     this.today,
   });
 
@@ -28,7 +28,9 @@ class HomeScreen extends StatefulWidget {
   final ValueListenable<String> firstName;
   final CycleSync sync;
   final VoidCallback onOpenCalendar;
-  final VoidCallback onRegisterPeriod;
+
+  /// Opens today's period sheet in the calendar, as its day card does.
+  final VoidCallback onOpenToday;
   final DateTime? today;
 
   @override
@@ -113,6 +115,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final latest = _loading || _failed ? null : _latest;
+    final inPeriod = latest != null && !_today.isAfter(latest.end);
     final weekday = weekdayNames[_today.weekday - 1];
     return Scaffold(
       body: SafeArea(
@@ -173,10 +176,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: widget.onRegisterPeriod,
+                        key: const Key('home-period-action'),
+                        onPressed: widget.onOpenToday,
                         icon: const Icon(Icons.water_drop_outlined, size: 18),
-                        label: const Text(
-                          'Registrar período',
+                        label: Text(
+                          inPeriod ? 'Ver período' : 'Registrar período',
                           textAlign: TextAlign.center,
                         ),
                         style: FilledButton.styleFrom(

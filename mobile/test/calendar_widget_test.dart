@@ -83,12 +83,13 @@ Future<void> tapDay(WidgetTester tester, String date) async {
   await tester.pumpAndSettle();
 }
 
-/// Inicio's "Registrar período" opens the calendar's date picker.
-Future<void> registerFromHome(WidgetTester tester) async {
+/// Inicio's period button opens today's sheet in the calendar.
+Future<void> openTodayFromHome(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('tab-inicio')));
   await tester.pumpAndSettle();
-  await tester.ensureVisible(find.text('Registrar período'));
-  await tester.tap(find.text('Registrar período'));
+  final action = find.byKey(const Key('home-period-action'));
+  await tester.ensureVisible(action);
+  await tester.tap(action);
   await tester.pumpAndSettle();
 }
 
@@ -498,7 +499,7 @@ void main() {
   );
 
   testWidgets(
-    'register button chooses a new start after previously viewing an existing period',
+    'during a period Inicio says Ver período and opens that registered period',
     (tester) async {
       final api = _CalendarApi(
         periods: [
@@ -510,45 +511,27 @@ void main() {
         ],
       );
       await showShell(tester, api);
-      await openCalendarTab(tester);
-      await tapDay(tester, '2026-10-09');
+      expect(find.text('Ver período'), findsOneWidget);
+      await openTodayFromHome(tester);
+      expect(find.byKey(const Key('month-label')), findsOneWidget);
+      expect(find.text('Período'), findsOneWidget);
+      expect(find.text('Confirmar inicio'), findsNothing);
+      expect(find.byKey(const Key('period-duration-more')), findsOneWidget);
       await tester.tap(find.text('Listo'));
       await tester.pumpAndSettle();
-      await registerFromHome(tester);
-      expect(find.text('INICIO DE PERÍODO'), findsOneWidget);
-      expect(find.text('Período'), findsNothing);
-      expect(
-        tester
-            .widget<InkWell>(find.byKey(const Key('picker-day-2026-10-09')))
-            .onTap,
-        isNull,
-      );
-      expect(
-        tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Aceptar'))
-            .onPressed,
-        isNull,
-      );
-      await tester.tap(find.byKey(const Key('picker-day-2026-10-13')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Aceptar'));
-      await tester.pumpAndSettle();
-      expect(find.text('Un nuevo comienzo.'), findsOneWidget);
-      expect(find.text('Agregar día'), findsNothing);
-      await tester.ensureVisible(find.text('Confirmar inicio'));
-      await tester.tap(find.text('Confirmar inicio'));
-      await tester.pumpAndSettle();
-      expect(api.savedDates, [DateTime(2026, 10, 13)]);
+      expect(api.savedDates, isEmpty);
     },
   );
 
   testWidgets(
-    'canceling start date picker never saves or opens the previous record',
+    'Inicio registers today with the same sheet and Ahora no saves nothing',
     (tester) async {
       final api = _CalendarApi();
       await showShell(tester, api);
-      await registerFromHome(tester);
-      await tester.tap(find.text('Cancelar'));
+      await openTodayFromHome(tester);
+      expect(find.text('Un nuevo comienzo.'), findsOneWidget);
+      expect(find.text('8 de octubre de 2026'), findsOneWidget);
+      await tester.tap(find.text('Ahora no'));
       await tester.pumpAndSettle();
       expect(api.saveCalls, 0);
       expect(find.text('Confirmar inicio'), findsNothing);
@@ -589,10 +572,9 @@ void main() {
       expect(find.text('Agregar día'), findsNothing);
       await tester.tap(find.byTooltip('Cerrar'));
       await tester.pumpAndSettle();
-      await registerFromHome(tester);
-      await tester.tap(find.byKey(const Key('picker-day-2027-01-02')));
-      await tester.tap(find.text('Aceptar'));
-      await tester.pumpAndSettle();
+      // Today, a week after the period, is a new start from Inicio.
+      await openTodayFromHome(tester);
+      expect(find.text('8 de enero de 2027'), findsOneWidget);
       expect(find.text('Confirmar inicio'), findsOneWidget);
       expect(find.text('Un nuevo comienzo.'), findsOneWidget);
       expect(api.saveCalls, 0);

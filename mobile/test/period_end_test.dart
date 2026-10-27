@@ -57,15 +57,6 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> chooseEnd(WidgetTester tester, String day) async {
-  await tap(tester, find.byKey(const Key('period-edit-end')));
-  await tap(
-    tester,
-    find.byKey(Key('picker-day-2026-10-${day.padLeft(2, '0')}')),
-  );
-  await tap(tester, find.text('Aceptar'));
-}
-
 Color? dayColor(WidgetTester tester, String date) => tester
     .widget<Material>(
       find
@@ -148,24 +139,23 @@ void main() {
       );
       await tap(tester, find.byKey(const Key('day-2026-10-09')));
       await tap(tester, find.byKey(const Key('day-period-action')));
-      await tap(tester, find.byTooltip('Editar período'));
+      expect(find.text('Duración: 5 días'), findsOneWidget);
       expect(
-        find.descendant(of: find.byType(Dialog), matching: find.text('Inicio')),
+        find.text('Hasta el 12 de octubre de 2026, inclusive.'),
         findsOneWidget,
       );
-      expect(find.text('Finalización'), findsOneWidget);
-      expect(find.text('12 de octubre de 2026'), findsOneWidget);
+      await tap(tester, find.byKey(const Key('period-duration-less')));
+      await tap(tester, find.byKey(const Key('period-duration-less')));
       expect(
-        find.text('Elegí el último día real de tu período.'),
-        findsNothing,
+        find.text('Hasta el 10 de octubre de 2026, inclusive.'),
+        findsOneWidget,
       );
-      await chooseEnd(tester, '10');
-      expect(find.text('10 de octubre de 2026'), findsOneWidget);
-      await tap(tester, find.text('Cancelar'));
+      await tap(tester, find.byKey(const Key('period-discard-changes')));
+      expect(find.text('Duración: 5 días'), findsOneWidget);
       expect(api.writes, 0);
-      await tap(tester, find.byTooltip('Editar período'));
-      await chooseEnd(tester, '10');
-      await tap(tester, find.text('Guardar'));
+      await tap(tester, find.byKey(const Key('period-duration-less')));
+      await tap(tester, find.byKey(const Key('period-duration-less')));
+      await tap(tester, find.byKey(const Key('period-save-changes')));
       await tap(tester, find.text('Confirmar'));
       expect(api.writes, 1);
       expect(api.period.durationDays, 3);
@@ -189,9 +179,11 @@ void main() {
       final api = _Api()..fail = true;
       await showPage(tester, PeriodHistoryScreen(apiClient: api));
       await tap(tester, find.byKey(const Key('history-period-1')));
-      await tap(tester, find.byTooltip('Editar período'));
-      await chooseEnd(tester, '8');
-      await tap(tester, find.text('Guardar'));
+      await tap(tester, find.byKey(const Key('period-duration-less')));
+      await tap(tester, find.byKey(const Key('period-duration-less')));
+      await tap(tester, find.byKey(const Key('period-duration-less')));
+      await tap(tester, find.byKey(const Key('period-duration-less')));
+      await tap(tester, find.byKey(const Key('period-save-changes')));
       await tap(tester, find.text('Confirmar'));
       expect(
         find.text('No pudimos guardar el período. Intentá de nuevo.'),
@@ -199,7 +191,7 @@ void main() {
       );
       expect(api.period.durationDays, 5);
       api.fail = false;
-      await tap(tester, find.text('Guardar'));
+      await tap(tester, find.byKey(const Key('period-save-changes')));
       await tap(tester, find.text('Confirmar'));
       expect(
         find.byKey(const Key('period-detail-day-2026-10-08')),
