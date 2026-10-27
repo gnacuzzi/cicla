@@ -3,6 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
+import '../theme/cicla_aura_scaffold.dart';
+import '../theme/cicla_banner.dart';
+import '../theme/cicla_field_label.dart';
+import '../theme/cicla_glass_card.dart';
 import '../theme/cicla_theme.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
@@ -143,137 +147,129 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_sending,
-    child: Scaffold(
-      appBar: AppBar(
-        title: Text(
-          'Recuperar contraseña',
-          style: editorialStyle.copyWith(fontSize: 23),
-        ),
-        leading: IconButton(
-          tooltip: 'Volver',
-          onPressed: _sending ? null : _returnToLogin,
-          icon: const Icon(Icons.arrow_back_ios_new_rounded),
-        ),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: ListView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              key: ValueKey(_requested),
-              shrinkWrap: true,
-              padding: const EdgeInsets.all(24),
-              children: [
-                if (_requested) ...[
-                  const Icon(
-                    Icons.mail_outline_rounded,
-                    size: 32,
-                    color: CiclaColors.primary,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Revisá tu correo',
-                    textAlign: TextAlign.center,
-                    style: editorialStyle.copyWith(fontSize: 26),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Si el email corresponde a una cuenta, recibirás un enlace para cambiar tu contraseña.',
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    _requestedEmail,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Abrí el enlace y elegí tu nueva contraseña. Revisá también spam.',
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'El enlace vence en 30 minutos.',
-                    style: TextStyle(color: CiclaColors.muted, fontSize: 13),
-                  ),
-                ] else ...[
-                  const Text(
-                    'Ingresá tu email y te enviaremos un enlace\npara cambiar tu contraseña.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: CiclaColors.muted,
-                      fontSize: 15,
-                      height: 1.5,
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Form(
-                    key: _form,
-                    child: TextFormField(
-                      key: const Key('recovery-email'),
-                      controller: _email,
-                      enabled: !_sending,
-                      keyboardType: TextInputType.emailAddress,
-                      textInputAction: TextInputAction.done,
-                      autofillHints: const [AutofillHints.email],
-                      autocorrect: false,
-                      decoration: InputDecoration(
-                        labelText: 'Email *',
-                        errorMaxLines: 3,
-                        filled: true,
-                        fillColor: CiclaColors.surface,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      validator: _validateEmail,
-                      onChanged: (_) => setState(() {
-                        _emailError = null;
-                        _error = null;
-                      }),
-                      onFieldSubmitted: (_) => _submit(),
-                    ),
-                  ),
-                ],
-                if (_error != null) ...[
-                  const SizedBox(height: 16),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      _error!,
-                      style: const TextStyle(color: CiclaColors.error),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 28),
-                if (_requested) ...[
-                  FilledButton(
-                    onPressed: _sending ? null : _returnToLogin,
-                    child: const Text('Volver a iniciar sesión'),
-                  ),
-                  const SizedBox(height: 12),
-                  _sendButton(secondary: true),
-                  TextButton(
-                    onPressed: _sending
-                        ? null
-                        : () => setState(() {
-                            _requested = false;
-                            _error = null;
-                            _emailError = null;
-                          }),
-                    child: const Text('Usar otro email'),
-                  ),
-                ] else ...[
-                  _sendButton(),
-                  TextButton(
-                    onPressed: _sending ? null : _returnToLogin,
-                    child: const Text('Volver a iniciar sesión'),
-                  ),
-                ],
-              ],
+    child: CiclaAuraScaffold(
+      scrollKey: ValueKey(_requested),
+      showBack: true,
+      onBack: _sending ? null : _returnToLogin,
+      footer: _requested
+          ? null
+          : Center(
+              child: TextButton(
+                onPressed: _sending ? null : _returnToLogin,
+                child: const Text('Volver a iniciar sesión'),
+              ),
             ),
+      children: [
+        Text(
+          _requested ? 'Revisá tu correo' : 'Recuperar contraseña',
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+        const SizedBox(height: CiclaSpace.xs),
+        Text(
+          _requested
+              ? 'Si el email corresponde a una cuenta, recibirás un enlace para cambiar tu contraseña.'
+              : 'Ingresá tu email y te enviaremos un enlace para cambiar tu contraseña.',
+          style: CiclaText.body.copyWith(color: CiclaColors.muted),
+        ),
+        const SizedBox(height: CiclaSpace.lg),
+        CiclaGlassCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_requested) ..._sentDetails() else _emailForm(),
+              if (_error != null) ...[
+                const SizedBox(height: CiclaSpace.md),
+                CiclaBanner(message: _error!, tone: CiclaBannerTone.error),
+              ],
+              const SizedBox(height: CiclaSpace.lg),
+              if (_requested) ...[
+                FilledButton(
+                  onPressed: _sending ? null : _returnToLogin,
+                  child: const Text('Volver a iniciar sesión'),
+                ),
+                const SizedBox(height: CiclaSpace.xs),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  children: [
+                    _sendButton(secondary: true),
+                    TextButton(
+                      onPressed: _sending
+                          ? null
+                          : () => setState(() {
+                              _requested = false;
+                              _error = null;
+                              _emailError = null;
+                            }),
+                      child: const Text('Usar otro email'),
+                    ),
+                  ],
+                ),
+              ] else
+                _sendButton(),
+            ],
           ),
         ),
+      ],
+    ),
+  );
+
+  Widget _emailForm() => Form(
+    key: _form,
+    child: CiclaFieldLabel(
+      label: 'Email *',
+      child: TextFormField(
+        key: const Key('recovery-email'),
+        controller: _email,
+        enabled: !_sending,
+        keyboardType: TextInputType.emailAddress,
+        textInputAction: TextInputAction.done,
+        autofillHints: const [AutofillHints.email],
+        autocorrect: false,
+        decoration: const InputDecoration(
+          hintText: 'tu@email.com',
+          prefixIcon: Icon(Icons.mail_outline_rounded, size: 20),
+        ),
+        validator: _validateEmail,
+        onChanged: (_) => setState(() {
+          _emailError = null;
+          _error = null;
+        }),
+        onFieldSubmitted: (_) => _submit(),
       ),
     ),
   );
+
+  List<Widget> _sentDetails() => [
+    Row(
+      children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: CiclaColors.softRose,
+            borderRadius: BorderRadius.circular(CiclaRadius.sm),
+          ),
+          child: const Icon(
+            Icons.mail_outline_rounded,
+            size: 22,
+            color: CiclaColors.primaryStrong,
+          ),
+        ),
+        const SizedBox(width: CiclaSpace.sm),
+        Expanded(
+          child: Text(
+            _requestedEmail,
+            style: CiclaText.body.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    ),
+    const SizedBox(height: CiclaSpace.md),
+    Text(
+      'Abrí el enlace y elegí tu nueva contraseña. Revisá también spam.',
+      style: CiclaText.body,
+    ),
+    const SizedBox(height: CiclaSpace.xxs),
+    const Text('El enlace vence en 30 minutos.', style: CiclaText.secondary),
+  ];
 }

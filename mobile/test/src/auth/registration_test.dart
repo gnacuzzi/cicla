@@ -5,6 +5,7 @@ import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/auth/registration_screen.dart';
 import 'package:cicla_mobile/src/auth/login_screen.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
+import 'package:cicla_mobile/src/theme/cicla_field_label.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -64,6 +65,8 @@ Future<void> fill(
       await tester.enterText(field, entry.value);
     }
   }
+  // Let the focused field finish scrolling its caret into view.
+  await tester.pumpAndSettle();
 }
 
 Future<void> submit(WidgetTester tester) async {
@@ -72,6 +75,7 @@ Future<void> submit(WidgetTester tester) async {
     150,
     scrollable: find.byType(Scrollable).first,
   );
+  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('register-submit')));
   await tester.pump();
 }
@@ -384,8 +388,10 @@ void main() {
     await showRegistration(tester, CiclaApiClient(config: config));
     expect(find.text('Un espacio para vos.'), findsNothing);
     expect(find.text('Entre 8 y 128 caracteres'), findsNothing);
-    for (final field in find.byType(TextField).evaluate()) {
-      expect((field.widget as TextField).decoration!.labelText, endsWith(' *'));
+    final labels = find.byType(CiclaFieldLabel).evaluate();
+    expect(labels, hasLength(find.byType(TextField).evaluate().length));
+    for (final label in labels) {
+      expect((label.widget as CiclaFieldLabel).label, endsWith(' *'));
     }
     final title = tester.widget<Text>(find.text('Registro'));
     expect(title.style!.fontFamily, editorialStyle.fontFamily);

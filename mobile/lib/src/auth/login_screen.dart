@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
-import '../theme/cicla_aura.dart';
+import '../theme/cicla_aura_scaffold.dart';
 import '../theme/cicla_banner.dart';
 import '../theme/cicla_field_label.dart';
 import '../theme/cicla_glass_card.dart';
@@ -166,101 +166,42 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final busy = _sending || _resending;
-    return Scaffold(
-      body: CiclaAuraBackground(
-        child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: LayoutBuilder(
-                builder: (context, viewport) => SingleChildScrollView(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.fromLTRB(
-                    CiclaSpace.lg,
-                    CiclaSpace.xxl,
-                    CiclaSpace.lg,
-                    CiclaSpace.md,
-                  ),
-                  child: ConstrainedBox(
-                    // Keeps "Registrarme" at the bottom when there is room.
-                    constraints: BoxConstraints(
-                      minHeight:
-                          (viewport.maxHeight - CiclaSpace.xxl - CiclaSpace.md)
-                              .clamp(0, double.infinity),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              'cicla',
-                              textAlign: TextAlign.center,
-                              style: editorialStyle.copyWith(
-                                fontSize: 52,
-                                height: 1,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -2,
-                              ),
-                            ),
-                            const SizedBox(height: CiclaSpace.xs),
-                            Text(
-                              'Una nueva forma de entender tu salud.',
-                              textAlign: TextAlign.center,
-                              style: CiclaText.body.copyWith(
-                                color: CiclaColors.muted,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(height: CiclaSpace.xl),
-                            if (widget.notice != null) ...[
-                              CiclaBanner(
-                                message: widget.notice!,
-                                icon: Icons.check_circle_outline_rounded,
-                              ),
-                              const SizedBox(height: CiclaSpace.md),
-                            ],
-                            CiclaGlassCard(child: _buildForm(context, busy)),
-                          ],
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(top: CiclaSpace.lg),
-                          child: Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            alignment: WrapAlignment.center,
-                            children: [
-                              Text(
-                                '¿No tenés cuenta?',
-                                style: CiclaText.body.copyWith(
-                                  color: CiclaColors.muted,
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: _sending ? null : _register,
-                                style: TextButton.styleFrom(
-                                  textStyle: const TextStyle(
-                                    fontFamily: ciclaFontFamily,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                child: const Text('Registrarme'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
+    return CiclaAuraScaffold(
+      footer: CiclaFooterPrompt(
+        prompt: '¿No tenés cuenta?',
+        action: 'Registrarme',
+        onPressed: _sending ? null : _register,
+      ),
+      children: [
+        Text(
+          'cicla',
+          textAlign: TextAlign.center,
+          style: editorialStyle.copyWith(
+            fontSize: 52,
+            height: 1,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -2,
           ),
         ),
-      ),
+        const SizedBox(height: CiclaSpace.xs),
+        Text(
+          'Una nueva forma de entender tu salud.',
+          textAlign: TextAlign.center,
+          style: CiclaText.body.copyWith(
+            color: CiclaColors.muted,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: CiclaSpace.xl),
+        if (widget.notice != null) ...[
+          CiclaBanner(
+            message: widget.notice!,
+            icon: Icons.check_circle_outline_rounded,
+          ),
+          const SizedBox(height: CiclaSpace.md),
+        ],
+        CiclaGlassCard(child: _buildForm(context, busy)),
+      ],
     );
   }
 

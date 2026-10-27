@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../calendar/cicla_date_picker.dart';
+import '../theme/cicla_aura_scaffold.dart';
+import '../theme/cicla_banner.dart';
+import '../theme/cicla_field_label.dart';
+import '../theme/cicla_glass_card.dart';
 import '../theme/cicla_theme.dart';
 import 'registration_success_mark.dart';
 
@@ -208,61 +212,63 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     String label, {
     TextInputType? keyboard,
     bool secret = false,
+    IconData? icon,
+    String? hint,
   }) {
     final visible = field == 'password' ? _showPassword : _showConfirmation;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: TextFormField(
-        key: Key('register-$field'),
-        controller: _fields[field],
-        enabled: !_saving,
-        readOnly: field == 'birthDate',
-        onTap: field == 'birthDate' && !_saving ? _pickBirthDate : null,
-        keyboardType: keyboard,
-        textCapitalization: field == 'firstName' || field == 'lastName'
-            ? TextCapitalization.words
-            : TextCapitalization.none,
-        obscureText: secret && !visible,
-        autocorrect: !secret && field != 'email',
-        enableSuggestions: !secret && field != 'email',
-        validator: (value) => _validate(field, value),
-        onChanged: (_) => setState(() {
-          _serverErrors.remove(field);
-          _error = null;
-        }),
-        decoration: InputDecoration(
-          labelText: '$label *',
-          helperText: field == 'birthDate' ? 'DD/MM/AAAA' : null,
-          errorMaxLines: 3,
-          filled: true,
-          fillColor: CiclaColors.surface,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-          suffixIcon: secret
-              ? IconButton(
-                  tooltip:
-                      '${visible ? 'Ocultar' : 'Mostrar'} ${field == 'password' ? 'contraseña' : 'confirmación'}',
-                  onPressed: _saving
-                      ? null
-                      : () => setState(() {
-                          if (field == 'password') {
-                            _showPassword = !_showPassword;
-                          } else {
-                            _showConfirmation = !_showConfirmation;
-                          }
-                        }),
-                  icon: Icon(
-                    visible
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                  ),
-                )
-              : field == 'birthDate'
-              ? IconButton(
-                  tooltip: 'Elegir fecha de nacimiento',
-                  onPressed: _saving ? null : _pickBirthDate,
-                  icon: const Icon(Icons.calendar_today_outlined),
-                )
-              : null,
+      padding: const EdgeInsets.only(bottom: CiclaSpace.md),
+      child: CiclaFieldLabel(
+        label: '$label *',
+        child: TextFormField(
+          key: Key('register-$field'),
+          controller: _fields[field],
+          enabled: !_saving,
+          readOnly: field == 'birthDate',
+          onTap: field == 'birthDate' && !_saving ? _pickBirthDate : null,
+          keyboardType: keyboard,
+          textCapitalization: field == 'firstName' || field == 'lastName'
+              ? TextCapitalization.words
+              : TextCapitalization.none,
+          obscureText: secret && !visible,
+          autocorrect: !secret && field != 'email',
+          enableSuggestions: !secret && field != 'email',
+          validator: (value) => _validate(field, value),
+          onChanged: (_) => setState(() {
+            _serverErrors.remove(field);
+            _error = null;
+          }),
+          decoration: InputDecoration(
+            hintText: hint,
+            prefixIcon: icon == null ? null : Icon(icon, size: 20),
+            suffixIcon: secret
+                ? IconButton(
+                    tooltip:
+                        '${visible ? 'Ocultar' : 'Mostrar'} ${field == 'password' ? 'contraseña' : 'confirmación'}',
+                    onPressed: _saving
+                        ? null
+                        : () => setState(() {
+                            if (field == 'password') {
+                              _showPassword = !_showPassword;
+                            } else {
+                              _showConfirmation = !_showConfirmation;
+                            }
+                          }),
+                    icon: Icon(
+                      visible
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 20,
+                    ),
+                  )
+                : field == 'birthDate'
+                ? IconButton(
+                    tooltip: 'Elegir fecha de nacimiento',
+                    onPressed: _saving ? null : _pickBirthDate,
+                    icon: const Icon(Icons.calendar_today_outlined, size: 20),
+                  )
+                : null,
+          ),
         ),
       ),
     );
@@ -271,100 +277,149 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
-    child: Scaffold(
-      appBar: AppBar(
-        title: Text('Registro', style: editorialStyle.copyWith(fontSize: 28)),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: ListView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              key: ValueKey(_created),
-              shrinkWrap: _created,
-              padding: const EdgeInsets.all(24),
-              children: _created
-                  ? [
-                      const RegistrationSuccessMark(),
-                      const SizedBox(height: 24),
-                      Text(
-                        'Tu cuenta fue creada',
-                        textAlign: TextAlign.center,
-                        style: editorialStyle.copyWith(fontSize: 28),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        _verificationEmailSent
-                            ? 'Te enviamos un correo a $_registeredEmail. Abrilo y tocá «Verificar email» para confirmar tu cuenta. Revisá también spam.'
-                            : 'Tu cuenta está pendiente de verificación del correo electrónico. No pudimos enviar el correo desde este entorno.',
-                        textAlign: TextAlign.center,
-                      ),
-                      if (_verificationEmailSent) ...[
-                        const SizedBox(height: 12),
-                        TextButton(
-                          onPressed: _resending ? null : _resendVerification,
-                          child: Text(
-                            _resending
-                                ? 'Enviando…'
-                                : 'Reenviar correo de verificación',
-                          ),
-                        ),
-                        if (_mailNotice != null) Text(_mailNotice!),
-                      ],
-                      const SizedBox(height: 28),
-                      FilledButton(
-                        onPressed: () =>
-                            Navigator.of(context).pop(_registeredEmail),
-                        child: const Text('Ir a iniciar sesión'),
-                      ),
-                    ]
-                  : [
-                      Form(
-                        key: _form,
-                        child: Column(
-                          children: [
-                            _field('firstName', 'Nombre'),
-                            _field('lastName', 'Apellido'),
-                            _field(
-                              'email',
-                              'Email',
-                              keyboard: TextInputType.emailAddress,
-                            ),
-                            _field(
-                              'birthDate',
-                              'Fecha de nacimiento',
-                              keyboard: TextInputType.datetime,
-                            ),
-                            _field('password', 'Contraseña', secret: true),
-                            _field(
-                              'confirmation',
-                              'Confirmar contraseña',
-                              secret: true,
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (_error != null) ...[
-                        Text(
-                          _error!,
-                          style: const TextStyle(color: CiclaColors.error),
-                          semanticsLabel: _error,
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-                      FilledButton(
-                        key: const Key('register-submit'),
-                        onPressed: _saving ? null : _submit,
-                        child: Text(
-                          _saving ? 'Creando cuenta…' : 'Crear cuenta',
-                        ),
-                      ),
-                    ],
+    child: CiclaAuraScaffold(
+      scrollKey: ValueKey(_created),
+      showBack: !_created,
+      onBack: _saving ? null : () => Navigator.of(context).maybePop(),
+      footer: _created
+          ? null
+          : CiclaFooterPrompt(
+              prompt: '¿Ya tenés cuenta?',
+              action: 'Iniciar sesión',
+              onPressed: _saving
+                  ? null
+                  : () => Navigator.of(context).maybePop(),
             ),
-          ),
+      children: _created ? _success(context) : _formChildren(context),
+    ),
+  );
+
+  List<Widget> _formChildren(BuildContext context) => [
+    Text('Registro', style: Theme.of(context).textTheme.headlineMedium),
+    const SizedBox(height: CiclaSpace.lg),
+    CiclaGlassCard(
+      child: Form(
+        key: _form,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const CiclaSectionLabel('Tus datos'),
+            const SizedBox(height: CiclaSpace.md),
+            _field('firstName', 'Nombre'),
+            _field('lastName', 'Apellido'),
+            _field(
+              'birthDate',
+              'Fecha de nacimiento',
+              keyboard: TextInputType.datetime,
+              hint: 'DD/MM/AAAA',
+            ),
+            const SizedBox(height: CiclaSpace.xs),
+            const CiclaSectionLabel('Tu cuenta'),
+            const SizedBox(height: CiclaSpace.md),
+            _field(
+              'email',
+              'Email',
+              keyboard: TextInputType.emailAddress,
+              icon: Icons.mail_outline_rounded,
+              hint: 'tu@email.com',
+            ),
+            _field(
+              'password',
+              'Contraseña',
+              secret: true,
+              icon: Icons.lock_outline_rounded,
+            ),
+            _field(
+              'confirmation',
+              'Confirmar contraseña',
+              secret: true,
+              icon: Icons.lock_outline_rounded,
+            ),
+            if (_error != null) ...[
+              CiclaBanner(message: _error!, tone: CiclaBannerTone.error),
+              const SizedBox(height: CiclaSpace.md),
+            ],
+            const SizedBox(height: CiclaSpace.xs),
+            FilledButton(
+              key: const Key('register-submit'),
+              onPressed: _saving ? null : _submit,
+              child: Text(_saving ? 'Creando cuenta…' : 'Crear cuenta'),
+            ),
+          ],
         ),
       ),
     ),
-  );
+  ];
+
+  List<Widget> _success(BuildContext context) => [
+    const SizedBox(height: CiclaSpace.xxl),
+    CiclaGlassCard(
+      padding: const EdgeInsets.fromLTRB(
+        CiclaSpace.lg,
+        CiclaSpace.xl,
+        CiclaSpace.lg,
+        CiclaSpace.lg,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const RegistrationSuccessMark(),
+          const SizedBox(height: CiclaSpace.lg),
+          Text(
+            'Tu cuenta fue creada',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.headlineMedium,
+          ),
+          const SizedBox(height: CiclaSpace.sm),
+          _verificationEmailSent
+              ? Text.rich(
+                  TextSpan(
+                    children: [
+                      const TextSpan(text: 'Te enviamos un correo a '),
+                      TextSpan(
+                        text: _registeredEmail,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const TextSpan(
+                        text: '. Abrilo y tocá «Verificar email» para confirmar tu cuenta. Revisá también spam.',
+                      ),
+                    ],
+                  ),
+                  textAlign: TextAlign.center,
+                  style: CiclaText.body.copyWith(color: CiclaColors.muted),
+                )
+              : Text(
+                  'Tu cuenta está pendiente de verificación del correo electrónico. No pudimos enviar el correo desde este entorno.',
+                  textAlign: TextAlign.center,
+                  style: CiclaText.body.copyWith(color: CiclaColors.muted),
+                ),
+          const SizedBox(height: CiclaSpace.lg),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(_registeredEmail),
+            child: const Text('Ir a iniciar sesión'),
+          ),
+          if (_verificationEmailSent) ...[
+            const SizedBox(height: CiclaSpace.xs),
+            Center(
+              child: TextButton(
+                onPressed: _resending ? null : _resendVerification,
+                child: Text(
+                  _resending ? 'Enviando…' : 'Reenviar correo de verificación',
+                ),
+              ),
+            ),
+            if (_mailNotice != null)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _mailNotice!,
+                  textAlign: TextAlign.center,
+                  style: CiclaText.secondary,
+                ),
+              ),
+          ],
+        ],
+      ),
+    ),
+  ];
 }
