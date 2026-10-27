@@ -4,8 +4,6 @@ import 'dart:convert';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/cycles/recent_cycles_section.dart';
-import 'package:cicla_mobile/src/cycles/cycle_review_calendar.dart';
-import 'package:cicla_mobile/src/home/cicla_shell.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -143,33 +141,10 @@ Widget _section(_Api api, {int revision = 0}) => Scaffold(
   ),
 );
 
-/// Signed-in app: recent cycles live in Inicio, registration in Calendario.
-Widget _app(_Api api) => CiclaShell(
-  config: config,
-  apiClient: api,
-  firstName: 'Ana',
-  profile: const SizedBox(),
-  today: DateTime(2026, 10, 21),
-);
-
-Future<void> _openTab(WidgetTester tester, String tab) async {
-  await tester.tap(find.byKey(Key('tab-$tab')));
-  await tester.pumpAndSettle();
-}
-
 Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
   await tester.tap(finder);
-  await tester.pumpAndSettle();
-}
-
-Future<void> _scrollToCycles(WidgetTester tester) async {
-  await tester.scrollUntilVisible(
-    find.byKey(const Key('recent-cycles-section')),
-    250,
-    scrollable: find.byType(Scrollable).first,
-  );
   await tester.pumpAndSettle();
 }
 
@@ -417,95 +392,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'current cycle uses latest non-future period and has no finish date',
-    (tester) async {
-      final api = _Api()
-        ..periods = [
-          const PeriodRegistration(
-            id: 6,
-            patientId: 1,
-            startDate: '2026-10-26',
-          ),
-          const PeriodRegistration(
-            id: 2,
-            patientId: 1,
-            startDate: '2026-09-01',
-          ),
-          const PeriodRegistration(
-            id: 1,
-            patientId: 1,
-            startDate: '2026-10-01',
-          ),
-        ];
-      await _show(tester, _app(api));
-      await _scrollToCycles(tester);
-      final current = find.byKey(const Key('current-cycle'));
-      expect(current, findsOneWidget);
-      expect(
-        find.descendant(of: current, matching: find.text('Ciclo actual')),
-        findsNothing,
-      );
-      expect(
-        find.descendant(of: current, matching: find.text('En curso')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: current,
-          matching: find.text('1 de octubre de 2026'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: current, matching: find.text('Fin')),
-        findsNothing,
-      );
-      expect(find.byKey(const Key('recent-cycle-2026-09-01')), findsOneWidget);
-      expect(find.byKey(const Key('recent-cycle-2026-08-01')), findsOneWidget);
-      expect(find.byKey(const Key('recent-cycle-2026-07-01')), findsNothing);
-      expect(
-        tester.getTopLeft(current).dy,
-        greaterThan(tester.getBottomLeft(find.text('Tus últimos ciclos')).dy),
-      );
-      await _tap(tester, current);
-      expect(find.text('Desde el 1 de octubre de 2026'), findsOneWidget);
-      expect(find.text('En curso · Día 21'), findsOneWidget);
-      expect(find.text('Tocá un día para ver tus síntomas.'), findsNothing);
-      final selected = tester.widget<CycleReviewCalendar>(
-        find.byType(CycleReviewCalendar),
-      );
-      expect(selected.selected, DateTime(2026, 10, 21));
-      expect(selected.end, DateTime(2026, 10, 21));
-      expect(
-        tester
-            .widget<InkWell>(find.byKey(const Key('cycle-day-2026-10-22')))
-            .onTap,
-        isNull,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'no current cycle is fabricated without a past or present period',
-    (tester) async {
-      final api = _Api()
-        ..periods = [
-          const PeriodRegistration(
-            id: 6,
-            patientId: 1,
-            startDate: '2026-10-26',
-          ),
-        ]
-        ..cycles = [];
-      await _show(tester, _app(api));
-      await _scrollToCycles(tester);
-      expect(find.byKey(const Key('current-cycle')), findsNothing);
-      expect(find.byKey(const Key('recent-cycles-empty')), findsOneWidget);
-    },
-  );
-
   for (final count in [0, 1, 2, 3]) {
     testWidgets(
       'shows exactly $count available completed cycles without filling missing dates',
@@ -569,127 +455,4 @@ void main() {
     expect(find.byKey(const Key('recent-cycle-2026-10-01')), findsOneWidget);
     expect(find.byKey(const Key('recent-cycle-2026-09-01')), findsNothing);
   });
-
-  testWidgets(
-    'cycle load failure can retry and does not disable period registration',
-    (tester) async {
-      final api = _Api()..failCycles = true;
-      await _show(tester, _app(api));
-      await _scrollToCycles(tester);
-      expect(find.text('No pudimos cargar tus ciclos.'), findsOneWidget);
-      expect(find.byKey(const Key('recent-cycles-empty')), findsNothing);
-      api.failCycles = false;
-      await _tap(tester, find.byKey(const Key('retry-recent-cycles')));
-      expect(find.byKey(const Key('recent-cycle-2026-09-01')), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Registrar período'),
-        -200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      final button = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, 'Registrar período'),
-      );
-      expect(button.onPressed, isNotNull);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'registering a new period refreshes completed cycles from the server',
-    (tester) async {
-      final api = _Api()
-        ..afterCreate = [
-          const CompletedCycle(startDate: '2026-10-01', endDate: '2026-10-20'),
-          ...initialCycles.take(2),
-        ];
-      await _show(tester, _app(api));
-      await _scrollToCycles(tester);
-      final reads = api.cycleReads;
-      await tester.scrollUntilVisible(
-        find.text('Registrar período'),
-        -200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      // Inicio's button opens today's sheet in the calendar.
-      await _tap(tester, find.byKey(const Key('home-period-action')));
-      await _tap(tester, find.text('Confirmar inicio'));
-      await _openTab(tester, 'inicio');
-      await _scrollToCycles(tester);
-      expect(api.cycleReads, greaterThan(reads));
-      expect(find.byKey(const Key('recent-cycle-2026-10-01')), findsOneWidget);
-      expect(find.byKey(const Key('recent-cycle-2026-07-01')), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'editing and deleting periods through history refreshes cycle dates',
-    (tester) async {
-      final api = _Api()
-        ..afterUpdate = [
-          const CompletedCycle(startDate: '2026-09-02', endDate: '2026-09-30'),
-          const CompletedCycle(startDate: '2026-08-01', endDate: '2026-09-01'),
-          initialCycles.last,
-        ]
-        ..afterDelete = [
-          const CompletedCycle(startDate: '2026-08-01', endDate: '2026-09-30'),
-          initialCycles.last,
-        ];
-      await _show(tester, _app(api));
-      await _openTab(tester, 'calendario');
-      await _tap(tester, find.byTooltip('Historial de períodos'));
-      await _tap(tester, find.byKey(const Key('history-period-2')));
-      await _tap(tester, find.byKey(const Key('period-start-later')));
-      await _tap(tester, find.byKey(const Key('period-save-changes')));
-      await _tap(tester, find.text('Confirmar'));
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      await _openTab(tester, 'inicio');
-      await _scrollToCycles(tester);
-      expect(find.byKey(const Key('recent-cycle-2026-09-02')), findsOneWidget);
-      expect(find.byKey(const Key('recent-cycle-2026-09-01')), findsNothing);
-      await _openTab(tester, 'calendario');
-      await _tap(tester, find.byTooltip('Historial de períodos'));
-      await _tap(tester, find.byKey(const Key('history-period-2')));
-      await _tap(tester, find.text('Eliminar período'));
-      await _tap(tester, find.text('Eliminar'));
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      await _openTab(tester, 'inicio');
-      await _scrollToCycles(tester);
-      expect(find.byKey(const Key('recent-cycle-2026-09-02')), findsNothing);
-      expect(find.byKey(const Key('recent-cycle-2026-08-01')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'editing a start directly in the calendar also refreshes completed cycles',
-    (tester) async {
-      final api = _Api()
-        ..afterUpdate = [
-          const CompletedCycle(startDate: '2026-09-01', endDate: '2026-10-01'),
-          ...initialCycles.skip(1),
-        ];
-      await _show(tester, _app(api));
-      await _openTab(tester, 'calendario');
-      await _tap(tester, find.byKey(const Key('day-2026-10-02')));
-      await _tap(tester, find.byKey(const Key('day-period-action')));
-      await _tap(tester, find.byKey(const Key('period-start-later')));
-      await _tap(tester, find.byKey(const Key('period-save-changes')));
-      await _tap(tester, find.text('Confirmar'));
-      await _openTab(tester, 'inicio');
-      await _scrollToCycles(tester);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('recent-cycle-2026-09-01')),
-          matching: find.text('1 de octubre de 2026'),
-        ),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
 }

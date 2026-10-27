@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
-import '../cycles/recent_cycles_section.dart';
 import '../history/period_history_screen.dart';
+import '../history/period_row.dart';
 import '../symptoms/symptom_screen.dart';
 import '../theme/cicla_banner.dart';
 import '../theme/cicla_theme.dart';
@@ -44,7 +44,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<PeriodRegistration> _periods = [];
   List<CompletedCycle> _cycles = [];
   bool _loading = true, _failed = false;
-  int _cyclesRevision = 0, _loadVersion = 0;
+  int _loadVersion = 0;
 
   @override
   void initState() {
@@ -59,10 +59,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  void _reload() {
-    setState(() => _cyclesRevision++);
-    _loadPeriods();
-  }
+  void _reload() => _loadPeriods();
 
   Future<void> _loadPeriods() async {
     final version = ++_loadVersion;
@@ -74,6 +71,14 @@ class _HomeScreenState extends State<HomeScreen> {
       final periods = await widget.apiClient.getPeriods();
       if (mounted && version == _loadVersion) {
         setState(() => _periods = periods);
+      }
+      // Completed cycles only feed the two averages; without them Inicio
+      // still shows the periods.
+      final cycles = await widget.apiClient
+          .getRecentCompletedCycles()
+          .catchError((Object _) => <CompletedCycle>[]);
+      if (mounted && version == _loadVersion) {
+        setState(() => _cycles = cycles);
       }
     } catch (_) {
       if (mounted && version == _loadVersion) setState(() => _failed = true);
@@ -226,16 +231,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   _CycleStats(cycles: _cycles),
                 ],
                 const SizedBox(height: CiclaSpace.lg),
-                RecentCyclesSection(
-                  apiClient: widget.apiClient,
-                  revision: _cyclesRevision,
-                  currentStart: latest?.start,
+                _RecentPeriods(
+                  periods: _periods,
                   today: _today,
-                  onCyclesLoaded: (cycles) => setState(() => _cycles = cycles),
-                  action: TextButton(
-                    onPressed: _openHistory,
-                    child: const Text('Ver todos'),
-                  ),
+                  loading: _loading,
+                  onSeeAll: _openHistory,
                 ),
               ],
             ),
@@ -469,4 +469,80 @@ class _Stat extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// The last three periods with their real dates; "Ver todos" opens the full
+/// history, where each one can be opened.
+class _RecentPeriods extends StatelessWidget {
+  const _RecentPeriods({
+    required this.periods,
+    required this.today,
+    required this.loading,
+    required this.onSeeAll,
+  });
+  final List<PeriodRegistration> periods;
+  final DateTime today;
+  final bool loading;
+  final VoidCallback onSeeAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final recent =
+        periods.where((period) => !period.start.isAfter(today)).toList()
+          ..sort((a, b) => b.start.compareTo(a.start));
+    final shown = recent.take(3).toList();
+    return Column(
+      key: const Key('recent-periods'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'Tus últimos períodos',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+            ),
+            TextButton(onPressed: onSeeAll, child: const Text('Ver todos')),
+          ],
+        ),
+        const SizedBox(height: CiclaSpace.xs),
+        if (!loading && shown.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(CiclaSpace.md + CiclaSpace.xxs),
+            decoration: BoxDecoration(
+              color: CiclaColors.surfaceSoft,
+              borderRadius: BorderRadius.circular(CiclaRadius.lg),
+            ),
+            child: const Text(
+              'Todavía no registraste períodos.',
+              style: CiclaText.secondary,
+            ),
+          )
+        else if (shown.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: CiclaColors.surface,
+              borderRadius: BorderRadius.circular(CiclaRadius.lg),
+              boxShadow: CiclaShadows.card,
+            ),
+            child: Column(
+              children: [
+                for (var i = 0; i < shown.length; i++)
+                  PeriodRow(
+                    key: Key('home-period-${shown[i].id}'),
+                    period: shown[i],
+                    current: !today.isAfter(shown[i].end),
+                    last: i == shown.length - 1,
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
 }
