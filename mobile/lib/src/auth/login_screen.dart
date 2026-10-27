@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
+import '../theme/cicla_aura.dart';
+import '../theme/cicla_banner.dart';
+import '../theme/cicla_field_label.dart';
+import '../theme/cicla_glass_card.dart';
 import '../theme/cicla_theme.dart';
 import 'registration_screen.dart';
 import 'forgot_password_screen.dart';
@@ -159,104 +163,188 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
-  InputDecoration _decoration(String label) =>
-      InputDecoration(labelText: '$label *');
-
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: ListView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(28, 0, 28, 44),
-            children: [
-              Text(
-                'cicla',
-                textAlign: TextAlign.center,
-                style: editorialStyle.copyWith(fontSize: 64),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                'Iniciar sesión',
-                textAlign: TextAlign.center,
-                style: editorialStyle.copyWith(fontSize: 27),
-              ),
-              const SizedBox(height: 28),
-              if (widget.notice != null) ...[
-                Text(
-                  widget.notice!,
-                  style: const TextStyle(color: CiclaColors.primary),
-                ),
-                const SizedBox(height: 16),
-              ],
-              Form(
-                key: _form,
-                child: Column(
-                  children: [
-                    TextFormField(
-                      key: const Key('login-email'),
-                      controller: _email,
-                      enabled: !_sending,
-                      keyboardType: TextInputType.emailAddress,
-                      autocorrect: false,
-                      textInputAction: TextInputAction.next,
-                      autofillHints: const [AutofillHints.username],
-                      decoration: _decoration('Email'),
-                      validator: _validateEmail,
-                      onChanged: (_) => setState(() {
-                        _fields.remove('email');
-                        _pendingVerification = false;
-                        _mailNotice = null;
-                      }),
+  Widget build(BuildContext context) {
+    final busy = _sending || _resending;
+    return Scaffold(
+      body: CiclaAuraBackground(
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: LayoutBuilder(
+                builder: (context, viewport) => SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(
+                    CiclaSpace.lg,
+                    CiclaSpace.xxl,
+                    CiclaSpace.lg,
+                    CiclaSpace.md,
+                  ),
+                  child: ConstrainedBox(
+                    // Keeps "Registrarme" at the bottom when there is room.
+                    constraints: BoxConstraints(
+                      minHeight:
+                          (viewport.maxHeight - CiclaSpace.xxl - CiclaSpace.md)
+                              .clamp(0, double.infinity),
                     ),
-                    const SizedBox(height: 20),
-                    TextFormField(
-                      key: const Key('login-password'),
-                      controller: _password,
-                      enabled: !_sending,
-                      obscureText: _hidden,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      textInputAction: TextInputAction.done,
-                      decoration: _decoration('Contraseña').copyWith(
-                        suffixIcon: IconButton(
-                          tooltip: _hidden
-                              ? 'Mostrar contraseña'
-                              : 'Ocultar contraseña',
-                          onPressed: () => setState(() => _hidden = !_hidden),
-                          icon: Icon(
-                            _hidden
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'cicla',
+                              textAlign: TextAlign.center,
+                              style: editorialStyle.copyWith(
+                                fontSize: 52,
+                                height: 1,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -2,
+                              ),
+                            ),
+                            const SizedBox(height: CiclaSpace.xs),
+                            Text(
+                              'Una nueva forma de entender tu salud.',
+                              textAlign: TextAlign.center,
+                              style: CiclaText.body.copyWith(
+                                color: CiclaColors.muted,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: CiclaSpace.xl),
+                            if (widget.notice != null) ...[
+                              CiclaBanner(
+                                message: widget.notice!,
+                                icon: Icons.check_circle_outline_rounded,
+                              ),
+                              const SizedBox(height: CiclaSpace.md),
+                            ],
+                            CiclaGlassCard(child: _buildForm(context, busy)),
+                          ],
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: CiclaSpace.lg),
+                          child: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              Text(
+                                '¿No tenés cuenta?',
+                                style: CiclaText.body.copyWith(
+                                  color: CiclaColors.muted,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _sending ? null : _register,
+                                style: TextButton.styleFrom(
+                                  textStyle: const TextStyle(
+                                    fontFamily: ciclaFontFamily,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                child: const Text('Registrarme'),
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                      validator: _validatePassword,
-                      onFieldSubmitted: (_) => _submit(),
-                      onChanged: (_) => _fields.remove('password'),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  key: const Key('forgot-password'),
-                  onPressed: _sending || _resending ? null : _recoverPassword,
-                  child: const Text('Olvidé mi contraseña'),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildForm(BuildContext context, bool busy) => Form(
+    key: _form,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Iniciar sesión',
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+        const SizedBox(height: CiclaSpace.lg - CiclaSpace.xxs),
+        CiclaFieldLabel(
+          label: 'Email *',
+          child: TextFormField(
+            key: const Key('login-email'),
+            controller: _email,
+            enabled: !_sending,
+            keyboardType: TextInputType.emailAddress,
+            autocorrect: false,
+            textInputAction: TextInputAction.next,
+            autofillHints: const [AutofillHints.username],
+            decoration: const InputDecoration(
+              hintText: 'tu@email.com',
+              prefixIcon: Icon(Icons.mail_outline_rounded, size: 20),
+            ),
+            validator: _validateEmail,
+            onChanged: (_) => setState(() {
+              _fields.remove('email');
+              _pendingVerification = false;
+              _mailNotice = null;
+            }),
+          ),
+        ),
+        const SizedBox(height: CiclaSpace.md),
+        CiclaFieldLabel(
+          label: 'Contraseña *',
+          child: TextFormField(
+            key: const Key('login-password'),
+            controller: _password,
+            enabled: !_sending,
+            obscureText: _hidden,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.done,
+            autofillHints: const [AutofillHints.password],
+            decoration: InputDecoration(
+              hintText: '••••••••',
+              prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+              suffixIcon: IconButton(
+                tooltip: _hidden ? 'Mostrar contraseña' : 'Ocultar contraseña',
+                onPressed: () => setState(() => _hidden = !_hidden),
+                icon: Icon(
+                  _hidden
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  size: 20,
                 ),
               ),
-              if (_error != null) ...[
-                const SizedBox(height: 16),
-                Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
-              if (_pendingVerification) ...[
+            ),
+            validator: _validatePassword,
+            onFieldSubmitted: (_) => _submit(),
+            onChanged: (_) => _fields.remove('password'),
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            key: const Key('forgot-password'),
+            onPressed: busy ? null : _recoverPassword,
+            child: const Text('Olvidé mi contraseña'),
+          ),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: CiclaSpace.xs),
+          CiclaBanner(
+            message: _error!,
+            tone: _pendingVerification
+                ? CiclaBannerTone.info
+                : CiclaBannerTone.error,
+            icon: _pendingVerification ? Icons.mail_outline_rounded : null,
+            children: [
+              if (_pendingVerification)
                 TextButton(
                   onPressed: _resending ? null : _resend,
                   child: Text(
@@ -265,22 +353,21 @@ class _LoginScreenState extends State<LoginScreen> {
                         : 'Reenviar correo de verificación',
                   ),
                 ),
-                if (_mailNotice != null) Text(_mailNotice!),
-              ],
-              const SizedBox(height: 28),
-              FilledButton(
-                onPressed: _sending ? null : _submit,
-                child: Text(_sending ? 'Ingresando…' : 'Iniciar sesión'),
-              ),
-              const SizedBox(height: 12),
-              TextButton(
-                onPressed: _sending ? null : _register,
-                child: const Text('Registrarme'),
-              ),
+              if (_mailNotice != null)
+                Text(
+                  _mailNotice!,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
             ],
           ),
+          const SizedBox(height: CiclaSpace.md),
+        ] else
+          const SizedBox(height: CiclaSpace.xs),
+        FilledButton(
+          onPressed: _sending ? null : _submit,
+          child: Text(_sending ? 'Ingresando…' : 'Iniciar sesión'),
         ),
-      ),
+      ],
     ),
   );
 }
