@@ -243,19 +243,20 @@ void main() {
           today: DateTime(2027, 1, 8),
         ),
       );
+      // Tapping a day shows its symptoms in the card below the calendar.
       await tester.tap(find.byKey(const Key('day-2027-01-02')));
       await tester.pumpAndSettle();
       expect(find.text('Cansancio'), findsOneWidget);
       expect(find.text('Migraña'), findsNothing);
       expect(find.text('Confirmar inicio'), findsNothing);
-      await tester.ensureVisible(find.text('Listo'));
-      await tester.tap(find.text('Listo'));
-      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('day-2027-01-06')));
       await tester.pumpAndSettle();
       expect(find.text('Migraña'), findsOneWidget);
       expect(find.text('Cansancio'), findsNothing);
       expect(api.requestedDates.last, DateTime(2027, 1, 6));
+      await tester.ensureVisible(find.byKey(const Key('day-period-action')));
+      await tester.tap(find.byKey(const Key('day-period-action')));
+      await tester.pumpAndSettle();
       expect(find.text('Confirmar inicio'), findsOneWidget);
       expect(api.writes, 0);
     },
@@ -315,7 +316,12 @@ void main() {
         find.text('No pudimos cargar los síntomas de este día.'),
         findsOneWidget,
       );
+      await tester.ensureVisible(find.byKey(const Key('day-period-action')));
+      await tester.tap(find.byKey(const Key('day-period-action')));
+      await tester.pumpAndSettle();
       expect(find.text('Confirmar inicio'), findsOneWidget);
+      await tester.tap(find.text('Ahora no'));
+      await tester.pumpAndSettle();
       api.fails = false;
       api.symptoms = [
         const SymptomRegistration(

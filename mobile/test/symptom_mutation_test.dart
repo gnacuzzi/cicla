@@ -424,7 +424,7 @@ void main() {
       }
       expect(find.byKey(const Key('day-symptom-7')), findsNothing);
       expect(find.byKey(const Key('day-symptom-8')), findsNothing);
-      expect(find.text('Período'), findsOneWidget);
+      expect(find.text('Período · día 1'), findsOneWidget);
       expect(await api.getPeriods(), [period]);
       expect(tester.takeException(), isNull);
     },

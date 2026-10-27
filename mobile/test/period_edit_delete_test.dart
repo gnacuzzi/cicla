@@ -249,6 +249,7 @@ void main() {
       ),
     );
     await _tap(tester, find.byKey(const Key('day-2026-10-08')));
+    await _tap(tester, find.byKey(const Key('day-period-action')));
     await _tap(tester, find.byTooltip('Editar período'));
     await _tap(tester, find.byKey(const Key('period-edit-start')));
     await _tap(tester, find.byKey(const Key('picker-day-2026-10-10')));
@@ -261,6 +262,7 @@ void main() {
       isNot(contains('período registrado')),
     );
     await _tap(tester, find.byKey(const Key('day-2026-10-10')));
+    await _tap(tester, find.byKey(const Key('day-period-action')));
     await _tap(tester, find.text('Eliminar período'));
     await _tap(tester, find.text('Eliminar'));
     expect(api.deleted, isTrue);

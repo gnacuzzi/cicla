@@ -4,6 +4,7 @@ import '../api/cicla_api_client.dart';
 import '../config/app_config.dart';
 import '../history/period_history_screen.dart';
 import '../home/cycle_sync.dart';
+import '../symptoms/day_symptoms.dart';
 import '../symptoms/symptom_screen.dart';
 import '../theme/cicla_banner.dart';
 import '../theme/cicla_theme.dart';
@@ -41,6 +42,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
   bool _loading = true;
   bool _loadFailed = false;
   bool _pendingRegister = false;
+  int _symptomsRevision = 0;
   int _seenRevision = 0;
   double _dragDistance = 0;
 
@@ -154,7 +156,14 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
             SymptomScreen(apiClient: widget.apiClient, date: _selected),
       ),
     );
+    if (mounted) setState(() => _symptomsRevision++);
   }
+
+  /// Tapping a day only selects it; its card shows symptoms and actions.
+  void _selectDay(DateTime day) => setState(() {
+    _selected = day;
+    _month = DateTime(day.year, day.month);
+  });
 
   Future<void> _registerPeriod() async {
     if (_loading || _loadFailed) return;
@@ -396,7 +405,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                             selected: _selected,
                             periodStarts: _periodStarts,
                             menstruationDays: _periodsByDay.keys.toSet(),
-                            onDayTap: ready ? _openDay : null,
+                            onDayTap: ready ? _selectDay : null,
                           ),
                         ),
                       ),
@@ -411,15 +420,10 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                             label: 'Período registrado',
                             fill: CiclaColors.menstruationSoft,
                           ),
-                          _Legend(
-                            label: 'Inicio',
-                            fill: CiclaColors.menstruationSoft,
-                            ring: CiclaColors.menstruation,
-                          ),
-                          _Legend(label: 'Hoy', ring: CiclaColors.primary),
+                          _Legend(label: 'Hoy', fill: CiclaColors.primary),
                           _Legend(
                             label: 'Día elegido',
-                            fill: CiclaColors.primary,
+                            ring: CiclaColors.primary,
                           ),
                         ],
                       ),
@@ -461,7 +465,9 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                 _SelectedDayCard(
                   day: _selected,
                   period: ready ? _periodsByDay[_selected] : null,
-                  onRegisterPeriod: ready ? _registerPeriod : null,
+                  apiClient: widget.apiClient,
+                  symptomsRevision: _symptomsRevision,
+                  onPeriodAction: ready ? () => _openDay(_selected) : null,
                   onRegisterSymptom: _openSymptoms,
                 ),
               ],
@@ -502,12 +508,19 @@ class _SelectedDayCard extends StatelessWidget {
   const _SelectedDayCard({
     required this.day,
     required this.period,
-    required this.onRegisterPeriod,
+    required this.apiClient,
+    required this.symptomsRevision,
+    required this.onPeriodAction,
     required this.onRegisterSymptom,
   });
   final DateTime day;
   final PeriodRegistration? period;
-  final VoidCallback? onRegisterPeriod;
+  final CiclaApiClient apiClient;
+  final int symptomsRevision;
+
+  /// Opens the period sheet for [day]: to register it, or to see, edit or
+  /// delete the period it belongs to.
+  final VoidCallback? onPeriodAction;
   final VoidCallback onRegisterSymptom;
 
   @override
@@ -555,14 +568,30 @@ class _SelectedDayCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: CiclaSpace.md),
+          const Divider(height: 1, color: CiclaColors.border),
+          const SizedBox(height: CiclaSpace.sm),
+          Text(
+            'SÍNTOMAS',
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: CiclaColors.muted),
+          ),
+          const SizedBox(height: CiclaSpace.xs),
+          DaySymptoms(
+            date: day,
+            apiClient: apiClient,
+            revision: symptomsRevision,
+            emptyMessage: 'Todavía no registraste síntomas este día.',
+          ),
+          const SizedBox(height: CiclaSpace.md),
           Row(
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: onRegisterPeriod,
+                  key: const Key('day-period-action'),
+                  onPressed: onPeriodAction,
                   icon: const Icon(Icons.water_drop_outlined, size: 18),
-                  label: const Text(
-                    'Registrar período',
+                  label: Text(
+                    period == null ? 'Registrar período' : 'Ver período',
                     textAlign: TextAlign.center,
                   ),
                   style: OutlinedButton.styleFrom(
@@ -649,26 +678,25 @@ class _CalendarGrid extends StatelessWidget {
         final isToday = date == today;
         final isSelected = date == selected;
         final fade = inMonth ? 1.0 : 0.45;
-        final background = isSelected
+        final background = isToday
             ? CiclaColors.primary
             : registered
             ? CiclaColors.menstruationSoft.withValues(alpha: fade)
             : Colors.transparent;
-        final foreground = isSelected
+        final foreground = isToday
             ? CiclaColors.surface
             : registered
             ? CiclaColors.menstruation.withValues(alpha: inMonth ? 1 : 0.6)
             : inMonth
             ? CiclaColors.text
             : CiclaColors.muted.withValues(alpha: 0.55);
+        // Today is filled; the chosen day gets a ring (also around today).
         final ring = isSelected
-            ? BorderSide.none
-            : isToday
-            ? const BorderSide(color: CiclaColors.primary, width: 2)
-            : isStart
             ? BorderSide(
-                color: CiclaColors.menstruation.withValues(alpha: fade),
-                width: 1.5,
+                color: isToday
+                    ? CiclaColors.primaryStrong
+                    : CiclaColors.primary,
+                width: 2,
               )
             : BorderSide.none;
         return Semantics(

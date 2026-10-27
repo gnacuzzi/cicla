@@ -113,9 +113,6 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final latest = _loading || _failed ? null : _latest;
-    final menstruation = {
-      for (final period in _periods) ...period.menstruationDates,
-    };
     final weekday = weekdayNames[_today.weekday - 1];
     return Scaffold(
       body: SafeArea(
@@ -143,8 +140,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: CiclaSpace.lg - CiclaSpace.xxs),
-                _WeekStrip(today: _today, menstruation: menstruation),
-                const SizedBox(height: CiclaSpace.md + CiclaSpace.xxs),
                 if (_loading)
                   const _CycleCardFrame(
                     child: SizedBox(
@@ -247,101 +242,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _WeekStrip extends StatelessWidget {
-  const _WeekStrip({required this.today, required this.menstruation});
-  final DateTime today;
-  final Set<DateTime> menstruation;
-
-  @override
-  Widget build(BuildContext context) {
-    final monday = today.subtract(Duration(days: today.weekday - 1));
-    const labels = ['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'];
-    return Container(
-      key: const Key('week-strip'),
-      padding: const EdgeInsets.all(CiclaSpace.xs + 2),
-      decoration: BoxDecoration(
-        color: CiclaColors.surface,
-        borderRadius: BorderRadius.circular(CiclaRadius.lg),
-        boxShadow: CiclaShadows.card,
-      ),
-      child: Row(
-        children: [
-          for (var i = 0; i < 7; i++)
-            Expanded(
-              child: Builder(
-                builder: (context) {
-                  final date = DateTime(
-                    monday.year,
-                    monday.month,
-                    monday.day + i,
-                  );
-                  final isToday = date == today;
-                  final period = menstruation.contains(date);
-                  return Semantics(
-                    label:
-                        '${dateLabel(date)}${isToday ? ', hoy' : ''}${period ? ', día de período registrado' : ''}',
-                    excludeSemantics: true,
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                        color: isToday ? CiclaColors.primary : null,
-                        borderRadius: BorderRadius.circular(CiclaRadius.pill),
-                      ),
-                      child: Column(
-                        children: [
-                          Text(
-                            labels[i],
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.3,
-                              color: isToday
-                                  ? CiclaColors.surface
-                                  : CiclaColors.muted,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${date.day}',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              color: isToday
-                                  ? CiclaColors.surface
-                                  : CiclaColors.text,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Container(
-                            width: 5,
-                            height: 5,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: !period
-                                  ? Colors.transparent
-                                  : isToday
-                                  ? CiclaColors.surface
-                                  : CiclaColors.menstruation,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 /// Gradient card with its own aura; the only coloured card in Inicio.
 class _CycleCardFrame extends StatelessWidget {
-  const _CycleCardFrame({required this.child});
+  const _CycleCardFrame({required this.child, this.onTap});
   final Widget child;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => ClipRRect(
@@ -368,9 +273,16 @@ class _CycleCardFrame extends StatelessWidget {
             child: _Glow(color: Color(0xE6FFC2A8), size: 240),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(22, 22, 18, 20),
+            padding: const EdgeInsets.fromLTRB(22, 22, 22, 20),
             child: child,
           ),
+          if (onTap != null)
+            Positioned.fill(
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(onTap: onTap),
+              ),
+            ),
         ],
       ),
     ),
@@ -432,9 +344,13 @@ class _CycleCard extends StatelessWidget {
           : 'Tu último período empezó el ${_dayMonth(start)}.';
     }
     return Semantics(
+      key: const Key('home-cycle-card'),
       container: true,
+      button: true,
       label: 'Tu ciclo hoy',
+      hint: 'Abre el calendario',
       child: _CycleCardFrame(
+        onTap: onOpenCalendar,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -467,18 +383,6 @@ class _CycleCard extends StatelessWidget {
                               ?.copyWith(color: white),
                         ),
                     ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Ver en el calendario',
-                  onPressed: onOpenCalendar,
-                  style: IconButton.styleFrom(
-                    backgroundColor: white.withValues(alpha: 0.92),
-                    minimumSize: const Size(44, 44),
-                  ),
-                  icon: const Icon(
-                    Icons.chevron_right_rounded,
-                    color: CiclaColors.primaryStrong,
                   ),
                 ),
               ],

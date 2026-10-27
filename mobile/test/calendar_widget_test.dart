@@ -62,7 +62,8 @@ Future<void> showShell(
   await tester.pumpAndSettle();
 }
 
-Future<void> tapDay(WidgetTester tester, String date) async {
+/// Selects a day; its card below the calendar shows symptoms and actions.
+Future<void> selectDay(WidgetTester tester, String date) async {
   final day = find.byKey(Key('day-$date'));
   await Scrollable.ensureVisible(tester.element(day));
   await tester.pumpAndSettle();
@@ -70,7 +71,72 @@ Future<void> tapDay(WidgetTester tester, String date) async {
   await tester.pumpAndSettle();
 }
 
+/// Selects a day and opens its period sheet from the day card.
+Future<void> tapDay(WidgetTester tester, String date) async {
+  await selectDay(tester, date);
+  final action = find.byKey(const Key('day-period-action'));
+  // A confirmation snackbar may still float over the card.
+  ScaffoldMessenger.of(tester.element(action)).removeCurrentSnackBar();
+  await tester.ensureVisible(action);
+  await tester.pumpAndSettle();
+  await tester.tap(action);
+  await tester.pumpAndSettle();
+}
+
+/// Inicio's "Registrar período" opens the calendar's date picker.
+Future<void> registerFromHome(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('tab-inicio')));
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text('Registrar período'));
+  await tester.tap(find.text('Registrar período'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> openCalendarTab(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('tab-calendario')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  testWidgets(
+    'tapping a day only selects it and its card offers the actions',
+    (tester) async {
+      final api = _CalendarApi(
+        periods: [
+          const PeriodRegistration(
+            id: 1,
+            patientId: 1,
+            startDate: '2026-10-05',
+          ),
+        ],
+      );
+      await showCalendar(tester, api);
+      await selectDay(tester, '2026-10-06');
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('Martes 6 de octubre'), findsOneWidget);
+      expect(find.text('Período · día 2'), findsOneWidget);
+      expect(
+        find.text('Todavía no registraste síntomas este día.'),
+        findsOneWidget,
+      );
+      expect(find.text('Ver período'), findsOneWidget);
+      await selectDay(tester, '2026-10-20');
+      expect(find.text('Sin período registrado'), findsOneWidget);
+      expect(find.text('Registrar período'), findsOneWidget);
+      expect(api.savedDates, isEmpty);
+    },
+  );
+
+  testWidgets('the cycle card in Inicio opens the calendar tab', (
+    tester,
+  ) async {
+    await showShell(tester, _CalendarApi());
+    expect(find.byKey(const Key('month-label')), findsNothing);
+    await tester.tap(find.byKey(const Key('home-cycle-card')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('month-label')), findsOneWidget);
+  });
+
   testWidgets('opens symptom registration using the selected calendar date', (
     tester,
   ) async {
@@ -448,13 +514,12 @@ void main() {
           ),
         ],
       );
-      await showCalendar(tester, api);
+      await showShell(tester, api);
+      await openCalendarTab(tester);
       await tapDay(tester, '2026-10-09');
       await tester.tap(find.text('Listo'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Registrar período'));
-      await tester.tap(find.text('Registrar período'));
-      await tester.pumpAndSettle();
+      await registerFromHome(tester);
       expect(find.text('INICIO DE PERÍODO'), findsOneWidget);
       expect(find.text('Período'), findsNothing);
       expect(
@@ -486,10 +551,8 @@ void main() {
     'canceling start date picker never saves or opens the previous record',
     (tester) async {
       final api = _CalendarApi();
-      await showCalendar(tester, api);
-      await tester.ensureVisible(find.text('Registrar período'));
-      await tester.tap(find.text('Registrar período'));
-      await tester.pumpAndSettle();
+      await showShell(tester, api);
+      await registerFromHome(tester);
       await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
       expect(api.saveCalls, 0);
@@ -509,7 +572,8 @@ void main() {
           ),
         ],
       );
-      await showCalendar(tester, api, today: DateTime(2027, 1, 8));
+      await showShell(tester, api, today: DateTime(2027, 1, 8));
+      await openCalendarTab(tester);
       for (final date in ['2027-01-02', '2027-01-03']) {
         await tapDay(tester, date);
         expect(find.text('Agregar día'), findsOneWidget);
@@ -530,9 +594,7 @@ void main() {
       expect(find.text('Agregar día'), findsNothing);
       await tester.tap(find.byTooltip('Cerrar'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Registrar período'));
-      await tester.tap(find.text('Registrar período'));
-      await tester.pumpAndSettle();
+      await registerFromHome(tester);
       await tester.tap(find.byKey(const Key('picker-day-2027-01-02')));
       await tester.tap(find.text('Aceptar'));
       await tester.pumpAndSettle();

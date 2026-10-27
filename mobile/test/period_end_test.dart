@@ -147,6 +147,7 @@ void main() {
         ),
       );
       await tap(tester, find.byKey(const Key('day-2026-10-09')));
+      await tap(tester, find.byKey(const Key('day-period-action')));
       await tap(tester, find.byTooltip('Editar período'));
       expect(
         find.descendant(of: find.byType(Dialog), matching: find.text('Inicio')),

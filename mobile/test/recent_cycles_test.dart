@@ -679,6 +679,7 @@ void main() {
       await _show(tester, _app(api));
       await _openTab(tester, 'calendario');
       await _tap(tester, find.byKey(const Key('day-2026-10-02')));
+      await _tap(tester, find.byKey(const Key('day-period-action')));
       await _tap(tester, find.byTooltip('Editar período'));
       await _tap(tester, find.byKey(const Key('period-edit-start')));
       await _tap(tester, find.byKey(const Key('picker-day-2026-10-02')));

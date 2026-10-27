@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../theme/cicla_banner.dart';
 import '../theme/cicla_theme.dart';
-import '../symptoms/day_symptoms.dart';
 import 'calendar_dates.dart';
 import 'period_editor.dart';
 import 'period_delete_dialog.dart';
@@ -334,7 +333,6 @@ class _PeriodStartSheetState extends State<PeriodStartSheet> {
                 ),
               ),
             ],
-            DaySymptoms(date: widget.date, apiClient: widget.apiClient),
             const SizedBox(height: 24),
             if (!_offerExtension)
               FilledButton(

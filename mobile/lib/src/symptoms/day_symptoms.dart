@@ -7,10 +7,23 @@ import 'symptom_actions.dart';
 import 'symptom_editor.dart';
 
 class DaySymptoms extends StatefulWidget {
-  const DaySymptoms({super.key, required this.date, required this.apiClient});
+  const DaySymptoms({
+    super.key,
+    required this.date,
+    required this.apiClient,
+    this.revision = 0,
+    this.emptyMessage,
+  });
 
   final DateTime date;
   final CiclaApiClient apiClient;
+
+  /// Changes when a symptom is registered elsewhere, to reload the list.
+  final int revision;
+
+  /// Shown without a title when set (the calendar day card); otherwise the
+  /// section titles itself and hides while empty.
+  final String? emptyMessage;
 
   @override
   State<DaySymptoms> createState() => _DaySymptomsState();
@@ -33,7 +46,8 @@ class _DaySymptomsState extends State<DaySymptoms> {
   void didUpdateWidget(DaySymptoms oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.date != widget.date ||
-        oldWidget.apiClient != widget.apiClient) {
+        oldWidget.apiClient != widget.apiClient ||
+        oldWidget.revision != widget.revision) {
       _load();
     }
   }
@@ -99,19 +113,24 @@ class _DaySymptomsState extends State<DaySymptoms> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = widget.emptyMessage != null;
     if (!_loading && !_failed && _symptoms.isEmpty) {
-      return const SizedBox.shrink();
+      return compact
+          ? Text(widget.emptyMessage!, style: CiclaText.secondary)
+          : const SizedBox.shrink();
     }
     return Padding(
-      padding: const EdgeInsets.only(top: 24),
+      padding: EdgeInsets.only(top: compact ? 0 : 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Síntomas · ${dateLabel(widget.date)}',
-            style: editorialStyle.copyWith(fontSize: 21),
-          ),
-          const SizedBox(height: 12),
+          if (!compact) ...[
+            Text(
+              'Síntomas · ${dateLabel(widget.date)}',
+              style: editorialStyle.copyWith(fontSize: 21),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (_loading)
             const Padding(
               padding: EdgeInsets.all(12),

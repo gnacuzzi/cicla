@@ -428,6 +428,7 @@ void registerMedicalHistoryDeletionTests() {
         }
         await _tap(tester, find.byKey(const Key('tab-calendario')));
         await _tap(tester, find.byKey(Key('day-${_date(10)}')));
+        await _tap(tester, find.byKey(const Key('day-period-action')));
         expect(find.text('Confirmar inicio'), findsOneWidget);
         expect(find.text('Cansancio'), findsNothing);
         await _tap(tester, find.text('Ahora no'));
