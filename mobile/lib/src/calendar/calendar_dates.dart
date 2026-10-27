@@ -13,6 +13,16 @@ const monthNames = [
   'diciembre',
 ];
 
+const weekdayNames = [
+  'lunes',
+  'martes',
+  'miércoles',
+  'jueves',
+  'viernes',
+  'sábado',
+  'domingo',
+];
+
 String dateLabel(DateTime date) =>
     '${date.day} de ${monthNames[date.month - 1]} de ${date.year}';
 

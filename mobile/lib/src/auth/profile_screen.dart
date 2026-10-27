@@ -81,11 +81,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       appBar: AppBar(
         title: Text('Perfil', style: editorialStyle.copyWith(fontSize: 27)),
         centerTitle: true,
-        leading: IconButton(
-          tooltip: 'Volver al calendario',
-          onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          icon: const Icon(Icons.arrow_back_ios_new_rounded),
-        ),
+        // Perfil is a tab of its own; there is nothing to go back to.
+        automaticallyImplyLeading: false,
       ),
       body: CiclaPageBody(
         child: ListView(

@@ -4,7 +4,7 @@ import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_history_screen.dart';
 import 'package:cicla_mobile/src/calendar/calendar_dates.dart';
-import 'package:cicla_mobile/src/calendar/cycle_calendar_screen.dart';
+import 'package:cicla_mobile/src/home/cicla_shell.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/history/medical_history_screen.dart';
 import 'package:cicla_mobile/src/history/medical_history_filters.dart';
@@ -398,14 +398,20 @@ void registerMedicalHistoryDeletionTests() {
         await _show(
           tester,
           backend,
-          page: CycleCalendarScreen(
+          page: CiclaShell(
             config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
             apiClient: backend.api,
+            firstName: 'Ana',
+            profile: const SizedBox(),
             today: DateTime(_month.year, _month.month, 20),
           ),
         );
-        if (viaStudies) await _tap(tester, find.byTooltip('Estudios médicos'));
-        await _tap(tester, find.byKey(const Key('open-medical-history')));
+        if (viaStudies) {
+          await _tap(tester, find.byKey(const Key('tab-estudios')));
+          await _tap(tester, find.byTooltip('Historia médica'));
+        } else {
+          await _tap(tester, find.byKey(const Key('tab-historia')));
+        }
         await _tap(
           tester,
           find.byKey(const Key('medical-history-menstruation-7')),
@@ -416,12 +422,11 @@ void registerMedicalHistoryDeletionTests() {
           find.byKey(const Key('medical-history-menstruation-7')),
           findsNothing,
         );
-        await tester.pageBack();
-        await tester.pumpAndSettle();
         if (viaStudies) {
           await tester.pageBack();
           await tester.pumpAndSettle();
         }
+        await _tap(tester, find.byKey(const Key('tab-calendario')));
         await _tap(tester, find.byKey(Key('day-${_date(10)}')));
         expect(find.text('Confirmar inicio'), findsOneWidget);
         expect(find.text('Cansancio'), findsNothing);

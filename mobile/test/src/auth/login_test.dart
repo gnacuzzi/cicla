@@ -335,7 +335,7 @@ void main() {
       await fill(tester);
       await submit(tester);
       await tester.pumpAndSettle();
-      expect(find.text('MI CALENDARIO'), findsOneWidget);
+      expect(find.byKey(const Key('cicla-shell')), findsOneWidget);
       expect(find.text('Registrarme'), findsNothing);
       final saved = await store.read();
       expect(saved!.token, token);
@@ -347,7 +347,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(checks, 1);
-      expect(find.text('MI CALENDARIO'), findsOneWidget);
+      expect(find.byKey(const Key('cicla-shell')), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -373,7 +373,7 @@ void main() {
         CiclaApp(config: config, apiClient: client, sessionStore: store),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Perfil'));
+      await tester.tap(find.byKey(const Key('tab-perfil')));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.byTooltip('Editar nombre'),
@@ -386,9 +386,9 @@ void main() {
       await tester.ensureVisible(find.text('Guardar cambios'));
       await tester.tap(find.text('Guardar cambios'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Volver al calendario'));
+      await tester.tap(find.byKey(const Key('tab-calendario')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Perfil'));
+      await tester.tap(find.byKey(const Key('tab-perfil')));
       await tester.pumpAndSettle();
       expect(find.text('Pilar'), findsOneWidget);
       expect(find.text('Pérez'), findsOneWidget);
@@ -422,9 +422,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Cerrar sesión'), findsNothing);
-      await tester.tap(find.byTooltip('Perfil'));
+      await tester.tap(find.byKey(const Key('tab-perfil')));
       await tester.pumpAndSettle();
-      expect(find.text('Perfil'), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'Perfil'), findsOneWidget);
       expect(find.text('Ana'), findsOneWidget);
       expect(find.text('Pérez'), findsOneWidget);
       expect(find.text('ana@example.com'), findsOneWidget);
@@ -451,7 +451,7 @@ void main() {
       expect(await store.read(), isNull);
       expect(find.text('Cerraste sesión.'), findsOneWidget);
       expect(find.text('Registrarme'), findsOneWidget);
-      expect(find.text('MI CALENDARIO'), findsNothing);
+      expect(find.byKey(const Key('cicla-shell')), findsNothing);
       expect(find.text('Perfil'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(
@@ -485,7 +485,7 @@ void main() {
         CiclaApp(config: config, apiClient: client, sessionStore: store),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Perfil'));
+      await tester.tap(find.byKey(const Key('tab-perfil')));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('Cerrar sesión'),
@@ -538,7 +538,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.text('MI CALENDARIO'), findsNothing);
+      expect(find.byKey(const Key('cicla-shell')), findsNothing);
       pending.completeError(Exception('offline'));
       await tester.pumpAndSettle();
       expect(
@@ -548,7 +548,7 @@ void main() {
       expect((await store.read())!.token, token);
       await tester.tap(find.text('Reintentar'));
       await tester.pumpAndSettle();
-      expect(find.text('MI CALENDARIO'), findsOneWidget);
+      expect(find.byKey(const Key('cicla-shell')), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -603,7 +603,7 @@ void main() {
         find.text('Tu sesión venció. Volvé a iniciar sesión.'),
         findsOneWidget,
       );
-      expect(find.text('MI CALENDARIO'), findsNothing);
+      expect(find.byKey(const Key('cicla-shell')), findsNothing);
       expect(await store.read(), isNull);
     },
   );
@@ -629,6 +629,8 @@ void main() {
         now: () => now,
       ),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tab-calendario')));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Historial de períodos'));
     await tester.pumpAndSettle();

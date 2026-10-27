@@ -1,14 +1,11 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
-import '../analysis/blood_analysis_history_screen.dart';
 import '../api/cicla_api_client.dart';
 import '../config/app_config.dart';
-import '../cycles/recent_cycles_section.dart';
-import '../history/medical_history_screen.dart';
 import '../history/period_history_screen.dart';
+import '../home/cycle_sync.dart';
 import '../symptoms/symptom_screen.dart';
+import '../theme/cicla_banner.dart';
 import '../theme/cicla_theme.dart';
 import 'calendar_dates.dart';
 import 'cicla_date_picker.dart';
@@ -20,13 +17,15 @@ class CycleCalendarScreen extends StatefulWidget {
     required this.config,
     required this.apiClient,
     this.today,
-    this.onOpenProfile,
+    this.sync,
   });
 
   final AppConfig config;
   final CiclaApiClient apiClient;
   final DateTime? today;
-  final VoidCallback? onOpenProfile;
+
+  /// Shared with Inicio when the calendar lives inside the tab bar.
+  final CycleSync? sync;
 
   @override
   State<CycleCalendarScreen> createState() => _CycleCalendarScreenState();
@@ -36,13 +35,13 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
   late final DateTime _today;
   late DateTime _month;
   late DateTime _selected;
-  bool _dayOpen = false;
   final Set<DateTime> _periodStarts = {};
   final Map<int, PeriodRegistration> _periods = {};
   final Map<DateTime, PeriodRegistration> _periodsByDay = {};
   bool _loading = true;
   bool _loadFailed = false;
-  int _cyclesRevision = 0;
+  bool _pendingRegister = false;
+  int _seenRevision = 0;
   double _dragDistance = 0;
 
   @override
@@ -51,14 +50,46 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     _today = DateUtils.dateOnly(widget.today ?? DateTime.now());
     _selected = _today;
     _month = DateTime(_today.year, _today.month);
-    _loadPeriods(refreshCycles: false);
+    _seenRevision = widget.sync?.revision.value ?? 0;
+    widget.sync?.revision.addListener(_onSyncRevision);
+    widget.sync?.registerPeriodRequests.addListener(_onRegisterRequest);
+    _loadPeriods();
   }
 
-  Future<void> _loadPeriods({bool refreshCycles = true}) async {
+  @override
+  void dispose() {
+    widget.sync?.revision.removeListener(_onSyncRevision);
+    widget.sync?.registerPeriodRequests.removeListener(_onRegisterRequest);
+    super.dispose();
+  }
+
+  void _onSyncRevision() {
+    final revision = widget.sync!.revision.value;
+    if (revision == _seenRevision) return;
+    _seenRevision = revision;
+    _loadPeriods();
+  }
+
+  void _onRegisterRequest() {
+    if (_loading) {
+      _pendingRegister = true;
+    } else {
+      _registerPeriod();
+    }
+  }
+
+  /// Tells Inicio that periods changed, without reloading this tab again.
+  void _notifyPeriodsChanged() {
+    final sync = widget.sync;
+    if (sync == null) return;
+    _seenRevision = sync.revision.value + 1;
+    sync.periodsChanged();
+  }
+
+  Future<void> _loadPeriods() async {
     setState(() {
       _loading = true;
       _loadFailed = false;
-      if (refreshCycles) _cyclesRevision++;
     });
     try {
       final periods = await widget.apiClient.getPeriods();
@@ -75,6 +106,10 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
       if (mounted) setState(() => _loadFailed = true);
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+    if (mounted && _pendingRegister && !_loadFailed) {
+      _pendingRegister = false;
+      await _registerPeriod();
     }
   }
 
@@ -106,25 +141,19 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
         builder: (_) => PeriodHistoryScreen(apiClient: widget.apiClient),
       ),
     );
-    if (mounted) await _loadPeriods();
+    if (!mounted) return;
+    await _loadPeriods();
+    _notifyPeriodsChanged();
   }
 
-  Future<void> _openBloodAnalysisHistory() async {
-    await Navigator.of(context).push<void>(
+  Future<void> _openSymptoms() async {
+    // Registering is a task of its own: it covers the tab bar until done.
+    await Navigator.of(context, rootNavigator: widget.sync != null).push<void>(
       MaterialPageRoute(
-        builder: (_) => BloodAnalysisHistoryScreen(apiClient: widget.apiClient),
+        builder: (_) =>
+            SymptomScreen(apiClient: widget.apiClient, date: _selected),
       ),
     );
-    if (mounted) await _loadPeriods();
-  }
-
-  Future<void> _openMedicalHistory() async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => MedicalHistoryScreen(apiClient: widget.apiClient),
-      ),
-    );
-    if (mounted) await _loadPeriods();
   }
 
   Future<void> _registerPeriod() async {
@@ -163,7 +192,6 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     if (_loading || _loadFailed) return;
     setState(() {
       _selected = day;
-      _dayOpen = true;
       _month = DateTime(day.year, day.month);
     });
     bool deleted = false;
@@ -202,25 +230,13 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
       ),
     );
     if (!mounted) return;
-    setState(() => _dayOpen = false);
-    if (deleted) {
-      await _loadPeriods();
-    } else if (changed) {
-      setState(() => _cyclesRevision++);
-    }
+    if (deleted) await _loadPeriods();
+    if (deleted || changed) _notifyPeriodsChanged();
     if (!mounted) return;
-    if (saved == true && mounted) {
+    if (saved == true) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Inicio de período guardado · ${dateLabel(day)}',
-            style: const TextStyle(color: CiclaColors.text),
-          ),
-          backgroundColor: CiclaColors.blush,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
+          content: Text('Inicio de período guardado · ${dateLabel(day)}'),
         ),
       );
     }
@@ -228,141 +244,113 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
 
   @override
   Widget build(BuildContext context) {
-    DateTime? currentStart;
-    if (!_loading && !_loadFailed) {
-      for (final period in _periods.values) {
-        if (!period.start.isAfter(_today) &&
-            (currentStart == null || period.start.isAfter(currentStart))) {
-          currentStart = period.start;
-        }
-      }
-    }
     final monthName = monthNames[_month.month - 1];
+    final ready = !_loading && !_loadFailed;
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
+              padding: const EdgeInsets.fromLTRB(
+                CiclaSpace.md + CiclaSpace.xxs,
+                CiclaSpace.md,
+                CiclaSpace.md + CiclaSpace.xxs,
+                CiclaSpace.xl,
+              ),
               children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  runSpacing: 4,
+                Row(
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const SizedBox.square(
-                          dimension: 29,
-                          child: CustomPaint(painter: _CycleMark()),
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          'Calendario',
+                          style: Theme.of(context).textTheme.headlineMedium,
                         ),
-                        const SizedBox(width: 9),
-                        Text(
-                          'cicla',
-                          style: editorialStyle.copyWith(
-                            fontSize: 33,
-                            letterSpacing: -1.8,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        IconButton(
-                          tooltip: 'Estudios médicos',
-                          onPressed: _openBloodAnalysisHistory,
-                          icon: const Icon(Icons.biotech_outlined),
+                    IconButton(
+                      tooltip: 'Historial de períodos',
+                      onPressed: _openHistory,
+                      style: IconButton.styleFrom(
+                        backgroundColor: CiclaColors.surface,
+                        side: const BorderSide(
+                          color: CiclaColors.border,
+                          width: 1.5,
                         ),
-                        IconButton(
-                          key: const Key('open-medical-history'),
-                          tooltip: 'Historia médica',
-                          onPressed: _openMedicalHistory,
-                          icon: const Icon(Icons.medical_information_outlined),
+                      ),
+                      icon: const Icon(Icons.history_rounded, size: 20),
+                    ),
+                    const SizedBox(width: CiclaSpace.xs),
+                    OutlinedButton(
+                      key: const Key('go-to-today'),
+                      onPressed: _goToToday,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        textStyle: const TextStyle(
+                          fontFamily: ciclaFontFamily,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
                         ),
-                        IconButton(
-                          tooltip: 'Historial de períodos',
-                          onPressed: _openHistory,
-                          icon: const Icon(Icons.history_rounded),
-                        ),
-                        if (widget.onOpenProfile != null)
-                          IconButton(
-                            tooltip: 'Perfil',
-                            onPressed: widget.onOpenProfile,
-                            icon: const Icon(Icons.person_outline_rounded),
-                          ),
-                      ],
+                      ),
+                      child: const Text('Hoy'),
                     ),
                   ],
                 ),
-                const SizedBox(height: 30),
-                const Text(
-                  'MI CALENDARIO',
-                  style: TextStyle(
-                    fontSize: 10,
-                    letterSpacing: 2.2,
-                    fontWeight: FontWeight.w600,
-                    color: CiclaColors.muted,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Conocé tu ciclo.',
-                  style: editorialStyle.copyWith(
-                    fontSize: 37,
-                    letterSpacing: -1.3,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const SizedBox(height: 26),
+                const SizedBox(height: CiclaSpace.md),
                 Container(
-                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
                   decoration: BoxDecoration(
                     color: CiclaColors.surface,
-                    borderRadius: BorderRadius.circular(28),
-                    border: Border.all(color: CiclaColors.border),
+                    borderRadius: BorderRadius.circular(CiclaRadius.lg),
+                    boxShadow: CiclaShadows.card,
                   ),
                   child: Column(
                     children: [
                       Row(
                         children: [
-                          IconButton(
-                            key: const Key('previous-month'),
+                          _MonthButton(
+                            buttonKey: const Key('previous-month'),
                             tooltip: 'Mes anterior',
+                            icon: Icons.chevron_left_rounded,
                             onPressed: () => _moveMonth(-1),
-                            icon: const Icon(Icons.chevron_left_rounded),
                           ),
                           Expanded(
-                            child: Column(
+                            child: Wrap(
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 6,
                               children: [
                                 Text(
                                   '${monthName[0].toUpperCase()}${monthName.substring(1)}',
                                   key: const Key('month-label'),
-                                  style: editorialStyle.copyWith(fontSize: 27),
+                                  style: const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                                const SizedBox(height: 2),
                                 Text(
                                   '${_month.year}',
                                   style: const TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w500,
                                     color: CiclaColors.muted,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          IconButton(
-                            key: const Key('next-month'),
+                          _MonthButton(
+                            buttonKey: const Key('next-month'),
                             tooltip: 'Mes siguiente',
+                            icon: Icons.chevron_right_rounded,
                             onPressed: () => _moveMonth(1),
-                            icon: const Icon(Icons.chevron_right_rounded),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: CiclaSpace.sm),
                       Row(
                         children: [
                           for (final day in ['L', 'M', 'M', 'J', 'V', 'S', 'D'])
@@ -373,14 +361,14 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                                   style: const TextStyle(
                                     color: CiclaColors.muted,
                                     fontSize: 11,
-                                    fontWeight: FontWeight.w600,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ),
                             ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: CiclaSpace.xs),
                       GestureDetector(
                         key: const Key('calendar-grid'),
                         behavior: HitTestBehavior.opaque,
@@ -405,45 +393,33 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                           child: _CalendarGrid(
                             month: _month,
                             today: _today,
-                            selected: _dayOpen ? _selected : null,
+                            selected: _selected,
                             periodStarts: _periodStarts,
                             menstruationDays: _periodsByDay.keys.toSet(),
-                            onDayTap: _loading || _loadFailed ? null : _openDay,
+                            onDayTap: ready ? _openDay : null,
                           ),
                         ),
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: CiclaSpace.sm),
                       const Divider(height: 1, color: CiclaColors.border),
-                      const SizedBox(height: 15),
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 12,
-                        runSpacing: 8,
+                      const SizedBox(height: CiclaSpace.sm),
+                      const Wrap(
+                        spacing: CiclaSpace.md,
+                        runSpacing: CiclaSpace.xs,
                         children: [
-                          const _Legend(
-                            color: CiclaColors.menstruation,
+                          _Legend(
                             label: 'Período registrado',
+                            fill: CiclaColors.menstruationSoft,
                           ),
-                          const _Legend(
-                            color: CiclaColors.primary,
-                            label: 'Hoy',
-                            outlined: true,
+                          _Legend(
+                            label: 'Inicio',
+                            fill: CiclaColors.menstruationSoft,
+                            ring: CiclaColors.menstruation,
                           ),
-                          TextButton(
-                            onPressed: _goToToday,
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                              ),
-                            ),
-                            child: const Text(
-                              'Ir a hoy',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+                          _Legend(label: 'Hoy', ring: CiclaColors.primary),
+                          _Legend(
+                            label: 'Día elegido',
+                            fill: CiclaColors.primary,
                           ),
                         ],
                       ),
@@ -451,7 +427,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                   ),
                 ),
                 if (_loading) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: CiclaSpace.sm),
                   const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -459,28 +435,21 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                         dimension: 12,
                         child: CircularProgressIndicator(strokeWidth: 1.5),
                       ),
-                      SizedBox(width: 8),
+                      SizedBox(width: CiclaSpace.xs),
                       Flexible(
                         child: Text(
                           'Cargando tus registros…',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: CiclaColors.muted,
-                          ),
+                          style: CiclaText.secondary,
                         ),
                       ),
                     ],
                   ),
                 ] else if (_loadFailed) ...[
-                  const SizedBox(height: 8),
-                  Row(
+                  const SizedBox(height: CiclaSpace.sm),
+                  CiclaBanner(
+                    message: 'No pudimos cargar tus registros.',
+                    tone: CiclaBannerTone.error,
                     children: [
-                      const Expanded(
-                        child: Text(
-                          'No pudimos cargar tus registros.',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                      ),
                       TextButton(
                         onPressed: _loadPeriods,
                         child: const Text('Reintentar'),
@@ -488,77 +457,153 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                     ],
                   ),
                 ],
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: _loading || _loadFailed
-                            ? null
-                            : _registerPeriod,
-                        icon: const Icon(Icons.water_drop_rounded, size: 20),
-                        label: const Text(
-                          'Registrar período',
-                          textAlign: TextAlign.center,
-                        ),
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 64),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          textStyle: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute(
-                            builder: (_) => SymptomScreen(
-                              apiClient: widget.apiClient,
-                              date: _selected,
-                            ),
-                          ),
-                        ),
-                        icon: const Icon(Icons.spa_outlined, size: 20),
-                        label: const Text(
-                          'Registrar síntoma',
-                          textAlign: TextAlign.center,
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 64),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          textStyle: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 28),
-                RecentCyclesSection(
-                  apiClient: widget.apiClient,
-                  revision: _cyclesRevision,
-                  currentStart: currentStart,
-                  today: _today,
+                const SizedBox(height: CiclaSpace.md),
+                _SelectedDayCard(
+                  day: _selected,
+                  period: ready ? _periodsByDay[_selected] : null,
+                  onRegisterPeriod: ready ? _registerPeriod : null,
+                  onRegisterSymptom: _openSymptoms,
                 ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _MonthButton extends StatelessWidget {
+  const _MonthButton({
+    required this.buttonKey,
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+  final Key buttonKey;
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    key: buttonKey,
+    tooltip: tooltip,
+    onPressed: onPressed,
+    style: IconButton.styleFrom(
+      backgroundColor: CiclaColors.surfaceSoft,
+      minimumSize: const Size(44, 44),
+    ),
+    icon: Icon(icon),
+  );
+}
+
+class _SelectedDayCard extends StatelessWidget {
+  const _SelectedDayCard({
+    required this.day,
+    required this.period,
+    required this.onRegisterPeriod,
+    required this.onRegisterSymptom,
+  });
+  final DateTime day;
+  final PeriodRegistration? period;
+  final VoidCallback? onRegisterPeriod;
+  final VoidCallback onRegisterSymptom;
+
+  @override
+  Widget build(BuildContext context) {
+    final period = this.period;
+    final periodDay = period == null
+        ? null
+        : DateTime.utc(day.year, day.month, day.day)
+                  .difference(
+                    DateTime.utc(
+                      period.start.year,
+                      period.start.month,
+                      period.start.day,
+                    ),
+                  )
+                  .inDays +
+              1;
+    final weekday = weekdayNames[day.weekday - 1];
+    return Container(
+      key: const Key('selected-day'),
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+      decoration: BoxDecoration(
+        color: CiclaColors.surface,
+        borderRadius: BorderRadius.circular(CiclaRadius.lg),
+        boxShadow: CiclaShadows.card,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '${weekday[0].toUpperCase()}${weekday.substring(1)} ${day.day} de ${monthNames[day.month - 1]}',
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontSize: 17),
+          ),
+          const SizedBox(height: CiclaSpace.xxs),
+          Text(
+            periodDay == null
+                ? 'Sin período registrado'
+                : 'Período · día $periodDay',
+            style: CiclaText.secondary.copyWith(
+              fontWeight: FontWeight.w600,
+              color: periodDay == null
+                  ? CiclaColors.muted
+                  : CiclaColors.menstruation,
+            ),
+          ),
+          const SizedBox(height: CiclaSpace.md),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onRegisterPeriod,
+                  icon: const Icon(Icons.water_drop_outlined, size: 18),
+                  label: const Text(
+                    'Registrar período',
+                    textAlign: TextAlign.center,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CiclaSpace.sm,
+                      vertical: CiclaSpace.sm,
+                    ),
+                    textStyle: const TextStyle(
+                      fontFamily: ciclaFontFamily,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: CiclaSpace.sm),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: onRegisterSymptom,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text(
+                    'Registrar síntoma',
+                    textAlign: TextAlign.center,
+                  ),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 52),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CiclaSpace.sm,
+                      vertical: CiclaSpace.sm,
+                    ),
+                    textStyle: const TextStyle(
+                      fontFamily: ciclaFontFamily,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -593,8 +638,8 @@ class _CalendarGrid extends StatelessWidget {
       itemCount: cells,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 7,
-        mainAxisSpacing: 8,
-        crossAxisSpacing: 5,
+        mainAxisSpacing: 6,
+        crossAxisSpacing: 4,
       ),
       itemBuilder: (context, index) {
         final date = DateTime(month.year, month.month, 1 - offset + index);
@@ -603,6 +648,29 @@ class _CalendarGrid extends StatelessWidget {
         final isStart = periodStarts.contains(date);
         final isToday = date == today;
         final isSelected = date == selected;
+        final fade = inMonth ? 1.0 : 0.45;
+        final background = isSelected
+            ? CiclaColors.primary
+            : registered
+            ? CiclaColors.menstruationSoft.withValues(alpha: fade)
+            : Colors.transparent;
+        final foreground = isSelected
+            ? CiclaColors.surface
+            : registered
+            ? CiclaColors.menstruation.withValues(alpha: inMonth ? 1 : 0.6)
+            : inMonth
+            ? CiclaColors.text
+            : CiclaColors.muted.withValues(alpha: 0.55);
+        final ring = isSelected
+            ? BorderSide.none
+            : isToday
+            ? const BorderSide(color: CiclaColors.primary, width: 2)
+            : isStart
+            ? BorderSide(
+                color: CiclaColors.menstruation.withValues(alpha: fade),
+                width: 1.5,
+              )
+            : BorderSide.none;
         return Semantics(
           label:
               '${dateLabel(date)}${isToday ? ', hoy' : ''}${isStart
@@ -615,20 +683,8 @@ class _CalendarGrid extends StatelessWidget {
           enabled: onDayTap != null,
           excludeSemantics: true,
           child: Material(
-            color: registered
-                ? (inMonth
-                      ? CiclaColors.menstruation
-                      : CiclaColors.menstruation.withValues(alpha: 0.45))
-                : inMonth
-                ? (isSelected
-                      ? CiclaColors.rose
-                      : CiclaColors.softRose.withValues(alpha: 0.6))
-                : Colors.transparent,
-            shape: CircleBorder(
-              side: isToday || isSelected
-                  ? const BorderSide(color: CiclaColors.primary, width: 1.5)
-                  : BorderSide.none,
-            ),
+            color: background,
+            shape: CircleBorder(side: ring),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               key: Key('day-${dateKey(date)}'),
@@ -637,15 +693,11 @@ class _CalendarGrid extends StatelessWidget {
                 child: Text(
                   '${date.day}',
                   style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: isToday || registered
-                        ? FontWeight.w600
-                        : FontWeight.w400,
-                    color: registered
-                        ? CiclaColors.surface
-                        : inMonth
-                        ? CiclaColors.text
-                        : CiclaColors.muted.withValues(alpha: 0.55),
+                    fontSize: 15,
+                    fontWeight: isToday || registered || isSelected
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                    color: foreground,
                   ),
                 ),
               ),
@@ -658,61 +710,35 @@ class _CalendarGrid extends StatelessWidget {
 }
 
 class _Legend extends StatelessWidget {
-  const _Legend({
-    required this.color,
-    required this.label,
-    this.outlined = false,
-  });
-  final Color color;
+  const _Legend({required this.label, this.fill, this.ring});
   final String label;
-  final bool outlined;
+  final Color? fill;
+  final Color? ring;
 
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
       Container(
-        width: 8,
-        height: 8,
+        width: 12,
+        height: 12,
         decoration: BoxDecoration(
-          color: outlined ? null : color,
+          color: fill,
           shape: BoxShape.circle,
-          border: outlined ? Border.all(color: color) : null,
+          border: ring == null ? null : Border.all(color: ring!, width: 1.5),
         ),
       ),
       const SizedBox(width: 6),
       Flexible(
         child: Text(
           label,
-          style: const TextStyle(fontSize: 10, color: CiclaColors.muted),
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: CiclaColors.muted,
+          ),
         ),
       ),
     ],
   );
-}
-
-class _CycleMark extends CustomPainter {
-  const _CycleMark();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.7
-      ..strokeCap = StrokeCap.round;
-    final bounds = Rect.fromLTWH(2, 2, size.width - 4, size.height - 4);
-    for (var i = 0; i < 3; i++) {
-      paint.color = i == 2 ? CiclaColors.rose : CiclaColors.primary;
-      canvas.drawArc(
-        bounds,
-        -math.pi / 2 + i * 2 * math.pi / 3,
-        1.65,
-        false,
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

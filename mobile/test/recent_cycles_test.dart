@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
-import 'package:cicla_mobile/src/calendar/cycle_calendar_screen.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/cycles/recent_cycles_section.dart';
 import 'package:cicla_mobile/src/cycles/cycle_review_calendar.dart';
+import 'package:cicla_mobile/src/home/cicla_shell.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -142,11 +142,20 @@ Widget _section(_Api api, {int revision = 0}) => Scaffold(
     child: RecentCyclesSection(apiClient: api, revision: revision),
   ),
 );
-Widget _calendar(_Api api) => CycleCalendarScreen(
+
+/// Signed-in app: recent cycles live in Inicio, registration in Calendario.
+Widget _app(_Api api) => CiclaShell(
   config: config,
   apiClient: api,
+  firstName: 'Ana',
+  profile: const SizedBox(),
   today: DateTime(2026, 10, 21),
 );
+
+Future<void> _openTab(WidgetTester tester, String tab) async {
+  await tester.tap(find.byKey(Key('tab-$tab')));
+  await tester.pumpAndSettle();
+}
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
@@ -429,7 +438,7 @@ void main() {
             startDate: '2026-10-01',
           ),
         ];
-      await _show(tester, _calendar(api));
+      await _show(tester, _app(api));
       await _scrollToCycles(tester);
       final current = find.byKey(const Key('current-cycle'));
       expect(current, findsOneWidget);
@@ -490,7 +499,7 @@ void main() {
           ),
         ]
         ..cycles = [];
-      await _show(tester, _calendar(api));
+      await _show(tester, _app(api));
       await _scrollToCycles(tester);
       expect(find.byKey(const Key('current-cycle')), findsNothing);
       expect(find.byKey(const Key('recent-cycles-empty')), findsOneWidget);
@@ -565,7 +574,7 @@ void main() {
     'cycle load failure can retry and does not disable period registration',
     (tester) async {
       final api = _Api()..failCycles = true;
-      await _show(tester, _calendar(api));
+      await _show(tester, _app(api));
       await _scrollToCycles(tester);
       expect(find.text('No pudimos cargar tus ciclos.'), findsOneWidget);
       expect(find.byKey(const Key('recent-cycles-empty')), findsNothing);
@@ -593,7 +602,7 @@ void main() {
           const CompletedCycle(startDate: '2026-10-01', endDate: '2026-10-20'),
           ...initialCycles.take(2),
         ];
-      await _show(tester, _calendar(api));
+      await _show(tester, _app(api));
       await _scrollToCycles(tester);
       final reads = api.cycleReads;
       await tester.scrollUntilVisible(
@@ -604,6 +613,7 @@ void main() {
       await _tap(tester, find.text('Registrar período'));
       await _tap(tester, find.text('Aceptar'));
       await _tap(tester, find.text('Confirmar inicio'));
+      await _openTab(tester, 'inicio');
       await _scrollToCycles(tester);
       expect(api.cycleReads, greaterThan(reads));
       expect(find.byKey(const Key('recent-cycle-2026-10-01')), findsOneWidget);
@@ -625,7 +635,8 @@ void main() {
           const CompletedCycle(startDate: '2026-08-01', endDate: '2026-09-30'),
           initialCycles.last,
         ];
-      await _show(tester, _calendar(api));
+      await _show(tester, _app(api));
+      await _openTab(tester, 'calendario');
       await _tap(tester, find.byTooltip('Historial de períodos'));
       await _tap(tester, find.byKey(const Key('history-period-2')));
       await _tap(tester, find.byTooltip('Editar período'));
@@ -638,20 +649,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
+      await _openTab(tester, 'inicio');
       await _scrollToCycles(tester);
       expect(find.byKey(const Key('recent-cycle-2026-09-02')), findsOneWidget);
       expect(find.byKey(const Key('recent-cycle-2026-09-01')), findsNothing);
-      await tester.scrollUntilVisible(
-        find.byTooltip('Historial de períodos'),
-        -250,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await _openTab(tester, 'calendario');
       await _tap(tester, find.byTooltip('Historial de períodos'));
       await _tap(tester, find.byKey(const Key('history-period-2')));
       await _tap(tester, find.text('Eliminar período'));
       await _tap(tester, find.text('Eliminar'));
       await tester.pageBack();
       await tester.pumpAndSettle();
+      await _openTab(tester, 'inicio');
       await _scrollToCycles(tester);
       expect(find.byKey(const Key('recent-cycle-2026-09-02')), findsNothing);
       expect(find.byKey(const Key('recent-cycle-2026-08-01')), findsOneWidget);
@@ -667,7 +676,8 @@ void main() {
           const CompletedCycle(startDate: '2026-09-01', endDate: '2026-10-01'),
           ...initialCycles.skip(1),
         ];
-      await _show(tester, _calendar(api));
+      await _show(tester, _app(api));
+      await _openTab(tester, 'calendario');
       await _tap(tester, find.byKey(const Key('day-2026-10-02')));
       await _tap(tester, find.byTooltip('Editar período'));
       await _tap(tester, find.byKey(const Key('period-edit-start')));
@@ -675,6 +685,7 @@ void main() {
       await _tap(tester, find.text('Aceptar'));
       await _tap(tester, find.text('Guardar'));
       await _tap(tester, find.text('Confirmar'));
+      await _openTab(tester, 'inicio');
       await _scrollToCycles(tester);
       expect(
         find.descendant(

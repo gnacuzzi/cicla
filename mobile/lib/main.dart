@@ -9,7 +9,7 @@ import 'src/auth/profile_screen.dart';
 import 'src/auth/session_store.dart';
 import 'src/config/app_config.dart';
 import 'src/contraception/contraception_screen.dart';
-import 'src/calendar/cycle_calendar_screen.dart';
+import 'src/home/cicla_shell.dart';
 import 'src/theme/cicla_theme.dart';
 
 void main() {
@@ -164,27 +164,17 @@ class _CiclaAppState extends State<CiclaApp> with WidgetsBindingObserver {
     await _expire(notice: 'Cerraste sesión.');
   }
 
-  void _openProfile() {
-    final patient = _session?.patient;
-    if (patient == null) return;
-    _navigator.currentState?.push<void>(
-      MaterialPageRoute(
-        builder: (_) => ProfileScreen(
-          patient: patient,
-          onSignOut: _signedOut,
-          onSave: _saveProfile,
-          loadCurrentContraceptive: _api.getCurrentContraceptive,
-          onOpenContraception: () async {
-            await _navigator.currentState?.push<void>(
-              MaterialPageRoute(
-                builder: (_) => ContraceptionScreen(apiClient: _api),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
+  Widget _profile(PatientAccount patient) => ProfileScreen(
+    patient: patient,
+    onSignOut: _signedOut,
+    onSave: _saveProfile,
+    loadCurrentContraceptive: _api.getCurrentContraceptive,
+    onOpenContraception: () async {
+      await _navigator.currentState?.push<void>(
+        MaterialPageRoute(builder: (_) => ContraceptionScreen(apiClient: _api)),
+      );
+    },
+  );
 
   Future<PatientAccount> _saveProfile(
     String firstName,
@@ -266,10 +256,11 @@ class _CiclaAppState extends State<CiclaApp> with WidgetsBindingObserver {
           )
         : _session == null
         ? LoginScreen(apiClient: _api, onSignedIn: _signedIn, notice: _notice)
-        : CycleCalendarScreen(
+        : CiclaShell(
             config: widget.config,
             apiClient: _api,
-            onOpenProfile: _openProfile,
+            firstName: _session!.patient.firstName,
+            profile: _profile(_session!.patient),
           ),
   );
 }

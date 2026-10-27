@@ -6,6 +6,7 @@ import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/calendar/cycle_calendar_screen.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/history/medical_history_screen.dart';
+import 'package:cicla_mobile/src/home/cicla_shell.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +32,29 @@ Future<void> showCalendar(
       home: CycleCalendarScreen(
         config: config,
         apiClient: api,
+        today: today ?? DateTime(2026, 10, 8),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// The signed-in app with its tab bar, without login.
+Future<void> showShell(
+  WidgetTester tester,
+  CiclaApiClient api, {
+  DateTime? today,
+}) async {
+  await tester.binding.setSurfaceSize(const Size(390, 844));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildCiclaTheme(),
+      home: CiclaShell(
+        config: config,
+        apiClient: api,
+        firstName: 'Ana',
+        profile: const SizedBox(),
         today: today ?? DateTime(2026, 10, 8),
       ),
     ),
@@ -90,9 +114,9 @@ void main() {
     'opens study history and reaches unified medical history from its header',
     (tester) async {
       final api = _CalendarApi();
-      await showCalendar(tester, api);
+      await showShell(tester, api);
 
-      await tester.tap(find.byTooltip('Estudios médicos'));
+      await tester.tap(find.byKey(const Key('tab-estudios')));
       await tester.pumpAndSettle();
 
       expect(find.text('Estudios médicos'), findsOneWidget);
@@ -108,22 +132,31 @@ void main() {
   testWidgets(
     'medical history replaces evolution access and returns to the same month',
     (tester) async {
-      await showCalendar(tester, _CalendarApi());
+      await showShell(tester, _CalendarApi());
+      await tester.tap(find.byKey(const Key('tab-calendario')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('previous-month')));
       await tester.pumpAndSettle();
       expect(find.text('Septiembre'), findsOneWidget);
       expect(find.byTooltip('Evolución de biomarcadores'), findsNothing);
 
-      await tester.tap(find.byTooltip('Historia médica'));
+      await tester.tap(find.byKey(const Key('tab-historia')));
       await tester.pumpAndSettle();
       expect(find.byType(MedicalHistoryScreen), findsOneWidget);
       await tester.scrollUntilVisible(
         find.byKey(const Key('medical-history-contraceptive')),
         200,
+        scrollable: find
+            .descendant(
+              of: find.byType(MedicalHistoryScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
       );
       expect(find.text('Anticonceptivo actual'), findsOneWidget);
 
-      await tester.pageBack();
+      // Each tab keeps its own place.
+      await tester.tap(find.byKey(const Key('tab-calendario')));
       await tester.pumpAndSettle();
       expect(find.byType(MedicalHistoryScreen), findsNothing);
       expect(find.text('Septiembre'), findsOneWidget);
@@ -245,7 +278,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Diciembre'), findsOneWidget);
-    await tester.tap(find.text('Ir a hoy'));
+    await tester.tap(find.byKey(const Key('go-to-today')));
     await tester.pumpAndSettle();
     expect(find.text('Enero'), findsOneWidget);
     expect(find.text('2027'), findsOneWidget);
@@ -315,7 +348,8 @@ void main() {
             widget.properties.label?.startsWith('7 de octubre de 2026') == true,
       ),
     );
-    expect(day.properties.selected, isFalse);
+    // The day stays selected so its card below the calendar shows it.
+    expect(day.properties.selected, isTrue);
     await tapDay(tester, '2026-10-07');
     await tester.tap(find.byTooltip('Cerrar'));
     await tester.pumpAndSettle();
@@ -331,7 +365,7 @@ void main() {
           )
           .properties
           .selected,
-      isFalse,
+      isTrue,
     );
     expect(api.savedDates, isEmpty);
   });
@@ -384,10 +418,12 @@ void main() {
         150,
         scrollable: find.byType(Scrollable).first,
       );
-      final button = tester.widget<FilledButton>(
+      final button = tester.widget<ButtonStyleButton>(
         find.ancestor(
           of: find.text('Registrar período'),
-          matching: find.byWidgetPredicate((widget) => widget is FilledButton),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is ButtonStyleButton,
+          ),
         ),
       );
       expect(button.onPressed, isNull);

@@ -14,6 +14,7 @@ abstract final class CiclaColors {
   static const text = Color(0xFF2B2027);
   static const muted = Color(0xFF6E5F67);
   static const menstruation = Color(0xFFC81E3A);
+  static const menstruationSoft = Color(0xFFFBE1E6);
   static const error = Color(0xFFB3261E);
   static const errorSoft = Color(0xFFFDECEA);
   static const onErrorSoft = Color(0xFF8C1D18);

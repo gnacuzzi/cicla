@@ -12,12 +12,18 @@ class RecentCyclesSection extends StatefulWidget {
     this.revision = 0,
     this.currentStart,
     this.today,
+    this.action,
+    this.onCyclesLoaded,
   });
 
   final CiclaApiClient apiClient;
   final int revision;
   final DateTime? currentStart;
   final DateTime? today;
+
+  /// Optional link next to the title, such as "Ver todos".
+  final Widget? action;
+  final ValueChanged<List<CompletedCycle>>? onCyclesLoaded;
 
   @override
   State<RecentCyclesSection> createState() => _RecentCyclesSectionState();
@@ -52,7 +58,10 @@ class _RecentCyclesSectionState extends State<RecentCyclesSection> {
     });
     try {
       final cycles = await widget.apiClient.getRecentCompletedCycles();
-      if (mounted && version == _loadVersion) setState(() => _cycles = cycles);
+      if (mounted && version == _loadVersion) {
+        setState(() => _cycles = cycles);
+        widget.onCyclesLoaded?.call(cycles);
+      }
     } catch (_) {
       if (mounted && version == _loadVersion) setState(() => _failed = true);
     } finally {
@@ -65,8 +74,18 @@ class _RecentCyclesSectionState extends State<RecentCyclesSection> {
     key: const Key('recent-cycles-section'),
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text('Tus últimos ciclos', style: editorialStyle.copyWith(fontSize: 23)),
-      const SizedBox(height: 16),
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Tus últimos ciclos',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          ),
+          ?widget.action,
+        ],
+      ),
+      const SizedBox(height: CiclaSpace.sm),
       if (widget.currentStart != null) ...[
         _card(context, start: widget.currentStart!),
         const SizedBox(height: 12),
@@ -107,8 +126,8 @@ class _RecentCyclesSectionState extends State<RecentCyclesSection> {
           width: double.infinity,
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: CiclaColors.softRose,
-            borderRadius: BorderRadius.circular(24),
+            color: CiclaColors.surfaceSoft,
+            borderRadius: BorderRadius.circular(CiclaRadius.lg),
           ),
           child: const Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -141,6 +160,7 @@ class _RecentCyclesSectionState extends State<RecentCyclesSection> {
 
   Widget _card(BuildContext context, {required DateTime start, DateTime? end}) {
     final isCurrent = end == null;
+    final radius = BorderRadius.circular(CiclaRadius.md);
     return Container(
       key: isCurrent
           ? const Key('current-cycle')
@@ -148,12 +168,12 @@ class _RecentCyclesSectionState extends State<RecentCyclesSection> {
       width: double.infinity,
       decoration: BoxDecoration(
         color: CiclaColors.surface,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: CiclaColors.border),
+        borderRadius: radius,
+        boxShadow: CiclaShadows.card,
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: radius,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => Navigator.of(context).push<void>(
@@ -167,39 +187,82 @@ class _RecentCyclesSectionState extends State<RecentCyclesSection> {
             ),
           ),
           child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
+            padding: const EdgeInsets.fromLTRB(16, 16, 12, 12),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _date('Inicio', start),
-                const SizedBox(height: 12),
-                if (end != null)
-                  _date('Fin', end)
-                else
-                  const Text(
-                    'En curso',
-                    style: TextStyle(color: CiclaColors.primary, fontSize: 14),
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: isCurrent
+                        ? CiclaColors.softRose
+                        : CiclaColors.surfaceSoft,
+                    borderRadius: BorderRadius.circular(CiclaRadius.sm),
                   ),
-                const SizedBox(height: 12),
-                const Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        'Ver detalle',
-                        style: TextStyle(
-                          color: CiclaColors.primary,
-                          fontSize: 14,
+                  child: Icon(
+                    Icons.water_drop_outlined,
+                    size: 20,
+                    color: isCurrent
+                        ? CiclaColors.primaryStrong
+                        : CiclaColors.muted,
+                  ),
+                ),
+                const SizedBox(width: CiclaSpace.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _date('Inicio', start),
+                      const SizedBox(height: CiclaSpace.xxs),
+                      if (end != null)
+                        _date('Fin', end)
+                      else
+                        Container(
+                          margin: const EdgeInsets.only(top: CiclaSpace.xxs),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: CiclaColors.softRose,
+                            borderRadius: BorderRadius.circular(
+                              CiclaRadius.pill,
+                            ),
+                          ),
+                          child: const Text(
+                            'En curso',
+                            style: TextStyle(
+                              color: CiclaColors.primaryStrong,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
+                      const SizedBox(height: CiclaSpace.xs),
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              'Ver detalle',
+                              style: TextStyle(
+                                color: CiclaColors.primaryStrong,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: CiclaSpace.xxs),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: CiclaColors.primaryStrong,
+                            size: 20,
+                          ),
+                        ],
                       ),
-                    ),
-                    SizedBox(width: 8),
-                    Icon(
-                      Icons.chevron_right,
-                      color: CiclaColors.primary,
-                      size: 20,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -213,24 +276,18 @@ class _RecentCyclesSectionState extends State<RecentCyclesSection> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       SizedBox(
-        width: 48,
-        child: Text(
-          label,
-          style: const TextStyle(
-            color: CiclaColors.muted,
-            fontSize: 12,
-            height: 1.6,
-          ),
-        ),
+        width: 44,
+        child: Text(label, style: CiclaText.secondary.copyWith(height: 1.6)),
       ),
-      const SizedBox(width: 8),
+      const SizedBox(width: CiclaSpace.xs),
       Expanded(
         child: Text(
           dateLabel(date),
           style: const TextStyle(
             color: CiclaColors.text,
-            fontSize: 14,
-            height: 1.5,
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            height: 1.45,
           ),
         ),
       ),

@@ -103,7 +103,7 @@ void main() {
           find.widgetWithText(FilledButton, 'Iniciar sesión'),
         );
         await tester.tap(find.widgetWithText(FilledButton, 'Iniciar sesión'));
-        await waitFor(tester, find.text('MI CALENDARIO'));
+        await waitFor(tester, find.byKey(const Key('cicla-shell')));
         expect(await client.getPeriods(), isEmpty);
         expect(await client.getSymptoms(), isEmpty);
         final saved = await store.read();
@@ -124,7 +124,7 @@ void main() {
             sessionStore: SecureSessionStore(),
           ),
         );
-        await waitFor(tester, find.text('MI CALENDARIO'));
+        await waitFor(tester, find.byKey(const Key('cicla-shell')));
         expect(find.byKey(const Key('login-email')), findsNothing);
         expect(
           (await restoredClient.getCurrentSession()).patient.id,
