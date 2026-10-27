@@ -98,34 +98,29 @@ Future<void> openCalendarTab(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets(
-    'tapping a day only selects it and its card offers the actions',
-    (tester) async {
-      final api = _CalendarApi(
-        periods: [
-          const PeriodRegistration(
-            id: 1,
-            patientId: 1,
-            startDate: '2026-10-05',
-          ),
-        ],
-      );
-      await showCalendar(tester, api);
-      await selectDay(tester, '2026-10-06');
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(find.text('Martes 6 de octubre'), findsOneWidget);
-      expect(find.text('Período · día 2'), findsOneWidget);
-      expect(
-        find.text('Todavía no registraste síntomas este día.'),
-        findsOneWidget,
-      );
-      expect(find.text('Ver período'), findsOneWidget);
-      await selectDay(tester, '2026-10-20');
-      expect(find.text('Sin período registrado'), findsOneWidget);
-      expect(find.text('Registrar período'), findsOneWidget);
-      expect(api.savedDates, isEmpty);
-    },
-  );
+  testWidgets('tapping a day only selects it and its card offers the actions', (
+    tester,
+  ) async {
+    final api = _CalendarApi(
+      periods: [
+        const PeriodRegistration(id: 1, patientId: 1, startDate: '2026-10-05'),
+      ],
+    );
+    await showCalendar(tester, api);
+    await selectDay(tester, '2026-10-06');
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('Martes 6 de octubre'), findsOneWidget);
+    expect(find.text('Período · día 2'), findsOneWidget);
+    expect(
+      find.text('Todavía no registraste síntomas este día.'),
+      findsOneWidget,
+    );
+    expect(find.text('Ver período'), findsOneWidget);
+    await selectDay(tester, '2026-10-20');
+    expect(find.text('Sin período registrado'), findsOneWidget);
+    expect(find.text('Registrar período'), findsOneWidget);
+    expect(api.savedDates, isEmpty);
+  });
 
   testWidgets('the cycle card in Inicio opens the calendar tab', (
     tester,
@@ -145,11 +140,11 @@ void main() {
     await tapDay(tester, '2026-09-30');
     await tester.tap(find.text('Ahora no'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Registrar síntoma'));
-    await tester.tap(find.text('Registrar síntoma'));
+    await tester.ensureVisible(find.text('Administrar síntomas'));
+    await tester.tap(find.text('Administrar síntomas'));
     await tester.pumpAndSettle();
-    expect(find.text('30 de septiembre de 2026'), findsOneWidget);
-    expect(find.text('Guardar síntoma'), findsOneWidget);
+    expect(find.text('Miércoles 30 de septiembre'), findsOneWidget);
+    expect(find.byKey(const Key('save-symptoms')), findsOneWidget);
     expect(api.savedDates, isEmpty);
   });
 
@@ -165,7 +160,7 @@ void main() {
     await tester.tap(find.byTooltip('Historial de períodos'));
     await tester.pumpAndSettle();
     expect(find.text('1 período registrado'), findsOneWidget);
-    expect(find.text('2 de octubre de 2026'), findsOneWidget);
+    expect(find.text('28 de septiembre – 2 de octubre'), findsOneWidget);
     api.periods = [
       const PeriodRegistration(id: 2, patientId: 1, startDate: '2026-10-07'),
     ];

@@ -2,7 +2,8 @@ import '../api/cicla_api_client.dart';
 
 const duplicateSymptomMessage = 'Ya registraste este síntoma para ese día.';
 
-String _symptomKey(String text) =>
+/// Compares symptoms ignoring case and repeated spaces.
+String normalizeSymptom(String text) =>
     text.trim().replaceAll(RegExp(r'\s+', unicode: true), ' ').toLowerCase();
 
 String? validateUniqueSymptom(
@@ -11,12 +12,12 @@ String? validateUniqueSymptom(
   String date, {
   int? excludedId,
 }) {
-  final key = _symptomKey(text);
+  final key = normalizeSymptom(text);
   return history.any(
         (record) =>
             record.id != excludedId &&
             record.date == date &&
-            _symptomKey(record.symptom) == key,
+            normalizeSymptom(record.symptom) == key,
       )
       ? duplicateSymptomMessage
       : null;

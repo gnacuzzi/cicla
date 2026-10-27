@@ -50,11 +50,9 @@ void main() {
       ];
     await showHistory(tester, api);
     expect(find.text('4 períodos registrados'), findsOneWidget);
-    final cards = tester.widgetList<Container>(
+    final cards = tester.widgetList(
       find.byWidgetPredicate(
-        (widget) =>
-            widget is Container &&
-            widget.key.toString().contains('history-period-'),
+        (widget) => widget.key.toString().contains('history-period-'),
       ),
     );
     expect(cards.take(2).map((card) => card.key), [
@@ -66,15 +64,20 @@ void main() {
       250,
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('5 de enero de 2026'));
+    const crossYear = '30 de diciembre de 2025 – 5 de enero de 2026';
+    await tester.ensureVisible(find.text(crossYear));
     expect(
       tester.getTopLeft(find.byKey(const Key('history-period-2'))).dy,
       lessThan(tester.getTopLeft(find.byKey(const Key('history-period-1'))).dy),
     );
+    // Periods are grouped by the year they started.
+    expect(find.text('2026'), findsOneWidget);
+    expect(find.text('2025'), findsOneWidget);
     expect(find.text('7 días'), findsOneWidget);
-    expect(find.text('30 de diciembre de 2025'), findsOneWidget);
-    expect(find.text('5 de enero de 2026'), findsOneWidget);
+    expect(find.text(crossYear), findsOneWidget);
+    expect(find.text('28 de febrero'), findsOneWidget);
     expect(find.text('1 día'), findsOneWidget);
+    expect(find.text('Duración promedio'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -101,8 +104,7 @@ void main() {
     ];
     await tester.drag(find.byType(ListView), const Offset(0, 400));
     await tester.pumpAndSettle();
-    expect(find.text('28 de septiembre de 2026'), findsOneWidget);
-    expect(find.text('2 de octubre de 2026'), findsOneWidget);
+    expect(find.text('28 de septiembre – 2 de octubre'), findsOneWidget);
     expect(api.calls, 3);
   });
 }

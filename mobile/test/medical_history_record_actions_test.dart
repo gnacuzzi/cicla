@@ -66,55 +66,25 @@ void registerMedicalHistoryRecordActionsTests() {
         find.byKey(const Key('medical-history-menstruation-7')),
       );
 
-      // Edit from the daily summary, keeping the symptom's original date.
-      await _tap(tester, find.byKey(const Key('edit-summary-symptom-71')));
-      await tester.enterText(
-        find.byKey(const Key('edit-symptom-input')),
-        'Sin guardar',
+      // Manage the day's symptoms: untick one, cancel leaving, fail, retry.
+      await _tap(tester, find.byKey(Key('add-period-symptom-${_date(10)}')));
+      await _tap(
+        tester,
+        find.byKey(const Key('symptom-option-Molestia de prueba')),
       );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Tenés cambios sin guardar'), findsOneWidget);
       await _tap(tester, find.text('Cancelar'));
       expect(backend.writes, isEmpty);
-      await _tap(tester, find.byKey(const Key('edit-summary-symptom-71')));
-      await tester.enterText(
-        find.byKey(const Key('edit-symptom-input')),
-        'Molestia corregida',
-      );
-      backend.failOnce.add('PATCH /api/symptoms/71');
-      await _tap(tester, find.text('Guardar'));
-      expect(
-        find.text('No pudimos guardar el síntoma. Intentá de nuevo.'),
-        findsOneWidget,
-      );
-      expect(find.text('Molestia corregida'), findsOneWidget);
-      await _tap(tester, find.text('Guardar'));
-      expect(backend.symptoms.first['date'], _date(10));
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('period-detail-symptom-71')),
-          matching: find.text('Molestia corregida'),
-        ),
-        findsOneWidget,
-      );
-
-      // Delete through the existing registration screen for that same day.
-      await _tap(tester, find.byKey(Key('add-period-symptom-${_date(10)}')));
-      await _tap(tester, find.byKey(const Key('delete-symptom-71')));
-      expect(find.textContaining('«Molestia corregida»'), findsOneWidget);
-      await _tap(tester, find.text('Cancelar'));
-      expect(
-        backend.writes.where((write) => write.startsWith('DELETE')),
-        isEmpty,
-      );
-      await _tap(tester, find.byKey(const Key('delete-symptom-71')));
       backend.failOnce.add('DELETE /api/symptoms/71');
-      await _tap(tester, find.text('Eliminar'));
+      await _tap(tester, find.byKey(const Key('save-symptoms')));
       expect(
-        find.text('No pudimos eliminar el síntoma. Intentá de nuevo.'),
+        find.text('No pudimos guardar todos los cambios. Intentá de nuevo.'),
         findsOneWidget,
       );
-      await _tap(tester, find.text('Eliminar'));
-      expect(find.byKey(const Key('symptom-71')), findsNothing);
-      expect(find.byKey(const Key('symptom-72')), findsOneWidget);
+      await _tap(tester, find.byKey(const Key('save-symptoms')));
+      expect(backend.symptoms.map((symptom) => symptom['id']), [72, 73, 81]);
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('period-detail-symptom-71')), findsNothing);

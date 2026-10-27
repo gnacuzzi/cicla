@@ -211,7 +211,16 @@ void main() {
       );
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('1 día'), findsOneWidget);
+      // The history row shows the new duration (the average card does too).
+      expect(
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (widget) => widget.key.toString().contains('history-period-'),
+          ),
+          matching: find.text('1 día'),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );

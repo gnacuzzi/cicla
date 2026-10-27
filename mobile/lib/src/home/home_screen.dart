@@ -196,9 +196,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: _openSymptoms,
-                        icon: const Icon(Icons.add_rounded, size: 18),
+                        icon: const Icon(Icons.tune_rounded, size: 18),
                         label: const Text(
-                          'Registrar síntoma',
+                          'Administrar síntomas',
                           textAlign: TextAlign.center,
                         ),
                         style: OutlinedButton.styleFrom(

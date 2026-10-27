@@ -568,21 +568,6 @@ class _SelectedDayCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: CiclaSpace.md),
-          const Divider(height: 1, color: CiclaColors.border),
-          const SizedBox(height: CiclaSpace.sm),
-          Text(
-            'SÍNTOMAS',
-            style: Theme.of(context).textTheme.labelSmall
-                ?.copyWith(color: CiclaColors.muted),
-          ),
-          const SizedBox(height: CiclaSpace.xs),
-          DaySymptoms(
-            date: day,
-            apiClient: apiClient,
-            revision: symptomsRevision,
-            emptyMessage: 'Todavía no registraste síntomas este día.',
-          ),
-          const SizedBox(height: CiclaSpace.md),
           Row(
             children: [
               Expanded(
@@ -611,9 +596,9 @@ class _SelectedDayCard extends StatelessWidget {
               Expanded(
                 child: FilledButton.icon(
                   onPressed: onRegisterSymptom,
-                  icon: const Icon(Icons.add_rounded, size: 18),
+                  icon: const Icon(Icons.tune_rounded, size: 18),
                   label: const Text(
-                    'Registrar síntoma',
+                    'Administrar síntomas',
                     textAlign: TextAlign.center,
                   ),
                   style: FilledButton.styleFrom(
@@ -631,6 +616,21 @@ class _SelectedDayCard extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: CiclaSpace.md),
+          const Divider(height: 1, color: CiclaColors.border),
+          const SizedBox(height: CiclaSpace.sm),
+          Text(
+            'SÍNTOMAS',
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: CiclaColors.muted),
+          ),
+          const SizedBox(height: CiclaSpace.xs),
+          DaySymptoms(
+            date: day,
+            apiClient: apiClient,
+            revision: symptomsRevision,
+            onOpen: onRegisterSymptom,
           ),
         ],
       ),

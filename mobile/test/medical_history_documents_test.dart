@@ -18,6 +18,7 @@ import 'package:cicla_mobile/src/history/medical_history_screen.dart';
 import 'package:cicla_mobile/src/history/medical_history_filters.dart';
 import 'package:cicla_mobile/src/history/medical_history_state.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
+import 'package:cicla_mobile/src/symptoms/symptom_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -573,6 +574,29 @@ class _Backend {
     expectSync(request.headers['Authorization'], 'Bearer document-session');
     final path = request.url.path;
     requests.add(path);
+    // Swapping a symptom of the day is a delete plus a create.
+    if (request.method == 'DELETE' && path == '/api/symptoms/2') {
+      expectSync(completeHistory, isTrue);
+      return http.Response('', 204);
+    }
+    if (request.method == 'POST' && path == '/api/symptoms') {
+      expectSync(completeHistory, isTrue);
+      expectSync(jsonDecode(request.body), {
+        'date': _flowDate(18),
+        'symptom': 'Náuseas',
+      });
+      symptomUpdates[2] = 'Náuseas';
+      return http.Response(
+        jsonEncode({
+          'id': 2,
+          'patientId': 1,
+          'date': _flowDate(18),
+          'symptom': 'Náuseas',
+        }),
+        201,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    }
     if (request.method == 'PATCH' && path == '/api/symptoms/2') {
       expectSync(completeHistory, isTrue);
       expectSync(jsonDecode(request.body), {'symptom': 'Náuseas'});
@@ -1249,27 +1273,18 @@ void registerCombinedMedicalHistoryFlowTest() {
         expect(find.byKey(Key('period-detail-symptom-$id')), findsNothing);
       }
       // The last day remains available even though the history filter ends on 14.
-      await tap(find.byKey(const Key('edit-summary-symptom-2')));
-      expect(find.text('Editar síntoma'), findsOneWidget);
-      expect(
-        find.text('Fecha · ${dateLabel(DateTime.parse(_flowDate(18)))}'),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('edit-symptom-selection')),
-          matching: find.text('Cansancio'),
-        ),
-        findsOneWidget,
-      );
-      await tap(find.byKey(const Key('edit-symptom-selection')));
-      await tester.scrollUntilVisible(
-        find.text('Náuseas').hitTestable(),
-        100,
-        scrollable: find.byType(Scrollable).last,
-      );
-      await tap(find.text('Náuseas').hitTestable());
-      await tap(find.text('Guardar'));
+      // An earlier confirmation snackbar may still cover the last card.
+      ScaffoldMessenger.of(
+        tester.element(find.byKey(Key('period-detail-day-${_flowDate(18)}'))),
+      ).removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await tap(find.byKey(Key('add-period-symptom-${_flowDate(18)}')));
+      expect(find.byType(SymptomScreen), findsOneWidget);
+      await tap(find.byKey(const Key('symptom-option-Cansancio')));
+      await tap(find.byKey(const Key('symptom-option-Náuseas')));
+      await tap(find.byKey(const Key('save-symptoms')));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       expect(backend.symptomUpdates, {2: 'Náuseas'});
       expect(
         find.descendant(

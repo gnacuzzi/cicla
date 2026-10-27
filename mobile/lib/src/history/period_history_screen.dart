@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
+import '../theme/cicla_app_bar.dart';
 import '../theme/cicla_theme.dart';
 import '../theme/cicla_feedback_panel.dart';
 import 'period_detail_screen.dart';
@@ -46,15 +47,25 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
     }
   }
 
+  Future<void> _open(PeriodRegistration period) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            PeriodDetailScreen(period: period, apiClient: widget.apiClient),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final years = <int, List<PeriodRegistration>>{};
+    for (final period in _periods) {
+      (years[period.start.year] ??= []).add(period);
+    }
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          'Historial de períodos',
-          style: editorialStyle.copyWith(fontSize: 24),
-        ),
-      ),
+      appBar: ciclaAppBar(context, 'Historial de períodos'),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -63,18 +74,8 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
               onRefresh: _load,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
                 children: [
-                  Text(
-                    'Cada registro cuenta.',
-                    style: editorialStyle.copyWith(fontSize: 32),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Consultá las fechas, duraciones y síntomas de tus períodos.',
-                    style: TextStyle(height: 1.6, color: CiclaColors.muted),
-                  ),
-                  const SizedBox(height: 26),
                   if (_loading)
                     const Padding(
                       padding: EdgeInsets.all(32),
@@ -97,25 +98,47 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
                   else ...[
                     Text(
                       '${_periods.length} ${_periods.length == 1 ? 'período registrado' : 'períodos registrados'}',
-                      style: const TextStyle(color: CiclaColors.muted),
+                      style: CiclaText.secondary,
                     ),
-                    const SizedBox(height: 16),
-                    for (final period in _periods) ...[
-                      _PeriodCard(
-                        period: period,
-                        onTap: () async {
-                          await Navigator.of(context).push<void>(
-                            MaterialPageRoute(
-                              builder: (_) => PeriodDetailScreen(
-                                period: period,
-                                apiClient: widget.apiClient,
-                              ),
-                            ),
-                          );
-                          if (mounted) await _load();
-                        },
+                    const SizedBox(height: CiclaSpace.md),
+                    _HistoryStats(periods: _periods),
+                    for (final entry in years.entries) ...[
+                      const SizedBox(height: CiclaSpace.lg - CiclaSpace.xxs),
+                      Padding(
+                        padding: const EdgeInsets.only(
+                          left: CiclaSpace.xxs,
+                          bottom: CiclaSpace.xs + 2,
+                        ),
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            '${entry.key}',
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: CiclaColors.muted),
+                          ),
+                        ),
                       ),
-                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        decoration: BoxDecoration(
+                          color: CiclaColors.surface,
+                          borderRadius: BorderRadius.circular(CiclaRadius.lg),
+                          boxShadow: CiclaShadows.card,
+                        ),
+                        child: Column(
+                          children: [
+                            for (var i = 0; i < entry.value.length; i++)
+                              _PeriodRow(
+                                period: entry.value[i],
+                                current:
+                                    !entry.value[i].start.isAfter(today) &&
+                                    !today.isAfter(entry.value[i].end),
+                                last: i == entry.value.length - 1,
+                                onTap: () => _open(entry.value[i]),
+                              ),
+                          ],
+                        ),
+                      ),
                     ],
                   ],
                 ],
@@ -128,86 +151,174 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
   }
 }
 
-class _PeriodCard extends StatelessWidget {
-  const _PeriodCard({required this.period, required this.onTap});
+String _days(int days) => '$days ${days == 1 ? 'día' : 'días'}';
 
-  final PeriodRegistration period;
-  final VoidCallback onTap;
+class _HistoryStats extends StatelessWidget {
+  const _HistoryStats({required this.periods});
+  final List<PeriodRegistration> periods;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      key: Key('history-period-${period.id}'),
-      decoration: BoxDecoration(
-        color: CiclaColors.surface,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: CiclaColors.border),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(24),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.water_drop_outlined,
-                      color: CiclaColors.menstruation,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        '${period.durationDays} ${period.durationDays == 1 ? 'día' : 'días'}',
-                        style: editorialStyle.copyWith(fontSize: 25),
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right_rounded, size: 20),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Duración',
-                  style: TextStyle(fontSize: 11, color: CiclaColors.muted),
-                ),
-                const SizedBox(height: 18),
-                const Divider(height: 1, color: CiclaColors.border),
-                const SizedBox(height: 16),
-                _DateDetail(label: 'Inicio', date: period.start),
-                const SizedBox(height: 12),
-                _DateDetail(label: 'Fin', date: period.end),
-              ],
-            ),
+    final average =
+        (periods.fold<int>(0, (sum, period) => sum + period.durationDays) /
+                periods.length)
+            .round();
+    final last = periods.first.start;
+    return Row(
+      children: [
+        Expanded(
+          child: _Stat(label: 'Duración promedio', value: _days(average)),
+        ),
+        const SizedBox(width: CiclaSpace.sm),
+        Expanded(
+          child: _Stat(
+            label: 'Último inicio',
+            value: '${last.day} ${monthNames[last.month - 1].substring(0, 3)}',
           ),
         ),
-      ),
+      ],
     );
   }
 }
 
-class _DateDetail extends StatelessWidget {
-  const _DateDetail({required this.label, required this.date});
-
-  final String label;
-  final DateTime date;
+class _Stat extends StatelessWidget {
+  const _Stat({required this.label, required this.value});
+  final String label, value;
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(CiclaSpace.md),
+    decoration: BoxDecoration(
+      color: CiclaColors.surface,
+      borderRadius: BorderRadius.circular(CiclaRadius.md),
+      boxShadow: CiclaShadows.card,
+    ),
+    child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Text(label, style: CiclaText.secondary),
+        const SizedBox(height: CiclaSpace.xxs),
         Text(
-          label,
-          style: const TextStyle(fontSize: 11, color: CiclaColors.muted),
+          value,
+          style: const TextStyle(
+            fontSize: 26,
+            fontWeight: FontWeight.w300,
+            letterSpacing: -0.6,
+            color: CiclaColors.primaryStrong,
+          ),
         ),
-        const SizedBox(height: 3),
-        Text(dateLabel(date), style: const TextStyle(fontSize: 14)),
       ],
-    );
-  }
+    ),
+  );
+}
+
+class _PeriodRow extends StatelessWidget {
+  const _PeriodRow({
+    required this.period,
+    required this.current,
+    required this.last,
+    required this.onTap,
+  });
+
+  final PeriodRegistration period;
+  final bool current, last;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    key: Key('history-period-${period.id}'),
+    onTap: onTap,
+    child: Container(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      decoration: BoxDecoration(
+        border: last
+            ? null
+            : const Border(bottom: BorderSide(color: CiclaColors.border)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: CiclaColors.menstruationSoft,
+              borderRadius: BorderRadius.circular(CiclaRadius.sm),
+            ),
+            child: const Icon(
+              Icons.water_drop_outlined,
+              size: 20,
+              color: CiclaColors.menstruation,
+            ),
+          ),
+          const SizedBox(width: CiclaSpace.sm + 2),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  rangeLabel(period.start, period.end),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: CiclaSpace.xxs),
+                Row(
+                  children: [
+                    ExcludeSemantics(
+                      child: Row(
+                        children: [
+                          for (
+                            var i = 0;
+                            i < period.durationDays.clamp(0, 10);
+                            i++
+                          )
+                            Container(
+                              width: 6,
+                              height: 6,
+                              margin: const EdgeInsets.only(right: 3),
+                              decoration: const BoxDecoration(
+                                color: CiclaColors.menstruation,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: CiclaSpace.xxs),
+                    Text(
+                      _days(period.durationDays),
+                      style: CiclaText.secondary,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (current)
+            Container(
+              margin: const EdgeInsets.only(right: CiclaSpace.xxs),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: CiclaColors.softRose,
+                borderRadius: BorderRadius.circular(CiclaRadius.pill),
+              ),
+              child: const Text(
+                'En curso',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: CiclaColors.primaryStrong,
+                ),
+              ),
+            ),
+          const Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: CiclaColors.muted,
+          ),
+        ],
+      ),
+    ),
+  );
 }

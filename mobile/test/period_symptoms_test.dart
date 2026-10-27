@@ -80,50 +80,39 @@ void main() {
       expect(find.text('Dolor de cabeza'), findsOneWidget);
       expect(find.text('Fuera del período'), findsNothing);
       expect(find.text('Después del período'), findsNothing);
+      // Days are stacked: the patient scrolls down through them.
       expect(
-        find.byKey(const Key('period-detail-day-2026-12-31')),
-        findsOneWidget,
+        tester
+            .getTopLeft(find.byKey(const Key('period-detail-day-2026-12-31')))
+            .dy,
+        greaterThan(
+          tester
+              .getTopLeft(find.byKey(const Key('period-detail-day-2026-12-30')))
+              .dy,
+        ),
       );
-      await tester.ensureVisible(find.byKey(const Key('period-day-scroll')));
-      for (var i = 0; i < 4; i++) {
-        await tester.drag(
-          find.byKey(const Key('period-day-scroll')),
-          const Offset(-330, 0),
-        );
-        await tester.pumpAndSettle();
-      }
-      expect(find.text('Finalización').hitTestable(), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('add-period-symptom-2027-01-03')),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
+      expect(find.text('Finalización'), findsOneWidget);
       expect(find.text('Cansancio'), findsOneWidget);
       expect(find.text('Migraña'), findsOneWidget);
       expect(
         find.byKey(const Key('period-detail-day-2027-01-04')),
         findsNothing,
       );
-      await tester.ensureVisible(
-        find.byKey(const Key('add-period-symptom-2027-01-03')),
-      );
       await tester.tap(find.byKey(const Key('add-period-symptom-2027-01-03')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('symptom-4')), findsOneWidget);
-      expect(find.byKey(const Key('symptom-3')), findsNothing);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('symptom-date')),
-          matching: find.text('3 de enero de 2027'),
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Domingo 3 de enero'), findsOneWidget);
+      expect(find.text('1 síntoma registrado'), findsOneWidget);
       expect(find.text('Confirmar inicio'), findsNothing);
       expect(api.writes, 0);
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('period-day-scroll')),
-        150,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Finalización').hitTestable(), findsOneWidget);
+      expect(find.text('Finalización'), findsOneWidget);
     },
   );
 
@@ -135,29 +124,15 @@ void main() {
         tester,
         PeriodDetailScreen(period: period, apiClient: api),
       );
-      await tester.ensureVisible(find.byKey(const Key('period-day-scroll')));
-      await tester.drag(
-        find.byKey(const Key('period-day-scroll')),
-        const Offset(-330, 0),
-      );
-      await tester.pumpAndSettle();
       final action = find.byKey(const Key('add-period-symptom-2026-12-31'));
       await tester.ensureVisible(action);
+      await tester.pumpAndSettle();
       await tester.tap(action);
       await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('symptom-date')),
-          matching: find.text('31 de diciembre de 2026'),
-        ),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const Key('symptom-selection')));
+      expect(find.text('Jueves 31 de diciembre'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('symptom-option-Cansancio')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Cansancio').hitTestable());
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Guardar síntoma'));
-      await tester.tap(find.text('Guardar síntoma'));
+      await tester.tap(find.byKey(const Key('save-symptoms')));
       await tester.pumpAndSettle();
       expect(api.symptomWrites, 1);
       expect(api.symptoms.single.date, '2026-12-31');
@@ -205,7 +180,7 @@ void main() {
         apiClient: api,
       ),
     );
-    expect(find.text('Día 1 de 1'), findsOneWidget);
+    expect(find.text('DÍA 1 DE 1'), findsOneWidget);
     expect(find.text('Inicio y fin'), findsOneWidget);
     expect(find.text('Cansancio'), findsOneWidget);
     expect(find.text('Fuera del período'), findsNothing);

@@ -13,6 +13,61 @@ import 'package:http/testing.dart';
 
 const config = AppConfig(apiBaseUrl: 'http://localhost:8080');
 
+class _SymptomApi extends CiclaApiClient {
+  _SymptomApi(this.records) : super(config: config);
+
+  List<SymptomRegistration> records;
+  List<PeriodRegistration> periods = [];
+  final created = <String>[];
+  final deleted = <int>[];
+  bool failCreate = false, failHistory = false;
+  Completer<void>? pending;
+  int _nextId = 100;
+
+  @override
+  Future<List<PeriodRegistration>> getPeriods() async => periods;
+
+  @override
+  Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async {
+    if (failHistory) throw const CiclaApiException('Unavailable');
+    return [
+      for (final record in records)
+        if (date == null || DateTime.parse(record.date) == date) record,
+    ];
+  }
+
+  @override
+  Future<SymptomRegistration> createSymptom(
+    DateTime date,
+    String symptom,
+  ) async {
+    if (pending != null) await pending!.future;
+    if (failCreate) throw const CiclaApiException('Unavailable');
+    created.add(symptom);
+    final saved = SymptomRegistration(
+      id: _nextId++,
+      patientId: 1,
+      date:
+          '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+      symptom: symptom,
+    );
+    records = [saved, ...records];
+    return saved;
+  }
+
+  @override
+  Future<void> deleteSymptom(int id) async {
+    deleted.add(id);
+    records = [
+      for (final record in records)
+        if (record.id != id) record,
+    ];
+  }
+}
+
+SymptomRegistration _record(int id, String date, String symptom) =>
+    SymptomRegistration(id: id, patientId: 1, date: date, symptom: symptom);
+
 Future<void> showSymptoms(WidgetTester tester, CiclaApiClient api) async {
   await tester.binding.setSurfaceSize(const Size(390, 844));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -25,89 +80,64 @@ Future<void> showSymptoms(WidgetTester tester, CiclaApiClient api) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> selectSymptom(WidgetTester tester, String symptom) async {
-  await tester.ensureVisible(find.byKey(const Key('symptom-selection')));
-  await tester.tap(find.byKey(const Key('symptom-selection')));
+Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
-  await tester.scrollUntilVisible(
-    find.text(symptom).hitTestable(),
-    120,
-    scrollable: find.byType(Scrollable).last,
-  );
-  await tester.tap(find.text(symptom).hitTestable());
+  await tester.tap(finder);
   await tester.pumpAndSettle();
 }
 
+Finder option(String symptom) => find.byKey(Key('symptom-option-$symptom'));
+
+bool isTicked(WidgetTester tester, String symptom) =>
+    tester
+        .widget<Semantics>(
+          find
+              .ancestor(of: option(symptom), matching: find.byType(Semantics))
+              .first,
+        )
+        .properties
+        .selected ==
+    true;
+
+Future<void> save(WidgetTester tester) =>
+    tapVisible(tester, find.byKey(const Key('save-symptoms')));
+
+ButtonStyleButton saveButton(WidgetTester tester) =>
+    tester.widget<ButtonStyleButton>(find.byKey(const Key('save-symptoms')));
+
 void main() {
-  testWidgets(
-    'same-day symptoms cannot be repeated through selection or custom text',
-    (tester) async {
-      final api = _SymptomApi()
-        ..records = [
-          const SymptomRegistration(
-            id: 12,
-            patientId: 1,
-            date: '2026-09-28',
-            symptom: 'Dolor de cabeza',
-          ),
-        ];
-      await showSymptoms(tester, api);
-      await selectSymptom(tester, 'Dolor de cabeza');
-      await tester.ensureVisible(find.text('Guardar síntoma'));
-      await tester.tap(find.text('Guardar síntoma'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Ya registraste este síntoma para ese día.'),
-        findsOneWidget,
-      );
-      expect(api.saves, 0);
-      await selectSymptom(tester, 'Otro');
-      await tester.enterText(
-        find.byKey(const Key('symptom-input')),
-        ' DOLOR   de cabeza ',
-      );
-      await tester.ensureVisible(find.text('Guardar síntoma'));
-      await tester.tap(find.text('Guardar síntoma'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Ya registraste este síntoma para ese día.'),
-        findsOneWidget,
-      );
-      expect(api.saves, 0);
-      expect(api.records.length, 1);
+  test(
+    'offers only the predefined list, most used first, combining spelling case',
+    () {
+      final history = [
+        const SymptomRegistration(
+          id: 1,
+          patientId: 1,
+          date: '2026-01-02',
+          symptom: 'Cansancio',
+        ),
+        const SymptomRegistration(
+          id: 2,
+          patientId: 1,
+          date: '2026-02-03',
+          symptom: ' cansancio ',
+        ),
+        const SymptomRegistration(
+          id: 3,
+          patientId: 1,
+          date: '2026-03-04',
+          symptom: 'Migraña',
+        ),
+      ];
+      final options = orderedSymptomOptions(history);
+      expect(options.first, 'Cansancio');
+      expect(options, unorderedEquals(predefinedSymptoms));
+      expect(options, isNot(contains('Migraña')));
+      expect(options, isNot(contains('Otro')));
+      expect(orderedSymptomOptions([]), predefinedSymptoms);
     },
   );
-
-  test('ranks saved symptoms by frequency, combines spelling case and keeps Other last', () {
-    final history = [
-      const SymptomRegistration(
-        id: 1,
-        patientId: 1,
-        date: '2026-01-02',
-        symptom: 'Cansancio',
-      ),
-      const SymptomRegistration(
-        id: 2,
-        patientId: 1,
-        date: '2026-02-03',
-        symptom: ' cansancio ',
-      ),
-      const SymptomRegistration(
-        id: 3,
-        patientId: 1,
-        date: '2026-03-04',
-        symptom: 'Migraña',
-      ),
-    ];
-    final options = orderedSymptomOptions(history);
-    expect(options.take(2), ['Cansancio', 'Migraña']);
-    expect(
-      options.where((option) => option.toLowerCase() == 'cansancio').length,
-      1,
-    );
-    expect(options.last, 'Otro');
-    expect(orderedSymptomOptions([]), [...predefinedSymptoms, 'Otro']);
-  });
 
   test('API can retrieve the complete saved history for usage order', () async {
     final api = CiclaApiClient(
@@ -121,114 +151,6 @@ void main() {
     );
     expect(await api.getSymptoms(), isEmpty);
   });
-
-  testWidgets(
-    'uses all dates for ranking, updates after save and keeps order on reopening',
-    (tester) async {
-      final api = _SymptomApi()
-        ..records = [
-          const SymptomRegistration(
-            id: 10,
-            patientId: 1,
-            date: '2026-01-02',
-            symptom: 'Cansancio',
-          ),
-          const SymptomRegistration(
-            id: 11,
-            patientId: 1,
-            date: '2026-02-03',
-            symptom: 'Cansancio',
-          ),
-          const SymptomRegistration(
-            id: 12,
-            patientId: 1,
-            date: '2026-09-28',
-            symptom: 'Dolor de cabeza',
-          ),
-        ];
-      List<String?> choices() => tester
-          .widget<DropdownButton<String>>(
-            find.descendant(
-              of: find.byKey(const Key('symptom-selection')),
-              matching: find.byWidgetPredicate(
-                (widget) => widget is DropdownButton<String>,
-              ),
-            ),
-          )
-          .items!
-          .map((item) => item.value)
-          .toList();
-      await showSymptoms(tester, api);
-      expect(choices().first, 'Cansancio');
-      expect(find.byKey(const Key('symptom-10')), findsNothing);
-      expect(find.byKey(const Key('symptom-12')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('symptom-date')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('picker-day-2026-09-29')));
-      await tester.tap(find.text('Aceptar'));
-      await tester.pumpAndSettle();
-      await selectSymptom(tester, 'Dolor de cabeza');
-      await tester.tap(find.text('Guardar síntoma'));
-      await tester.pumpAndSettle();
-      expect(choices().take(2), ['Dolor de cabeza', 'Cansancio']);
-      await tester.pumpWidget(const SizedBox());
-      await showSymptoms(tester, api);
-      expect(choices().take(2), ['Dolor de cabeza', 'Cansancio']);
-    },
-  );
-
-  testWidgets(
-    'requires a choice and saves the selected option without typing',
-    (tester) async {
-      final api = _SymptomApi();
-      await showSymptoms(tester, api);
-      await tester.tap(find.text('Guardar síntoma'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Elegí el síntoma que querés registrar.'),
-        findsOneWidget,
-      );
-      expect(api.saves, 0);
-      await selectSymptom(tester, 'Dolor de cabeza');
-      await selectSymptom(tester, 'Cansancio');
-      expect(find.byKey(const Key('symptom-input')), findsNothing);
-      await tester.ensureVisible(find.text('Guardar síntoma'));
-      await tester.tap(find.text('Guardar síntoma'));
-      await tester.pumpAndSettle();
-      expect(api.records.single.symptom, 'Cansancio');
-      expect(api.savedDate, DateTime(2026, 9, 28));
-      expect(api.saves, 1);
-      expect(find.text('Elegí un síntoma'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'preserves the predefined choice after failure and disables changes while saving',
-    (tester) async {
-      final api = _SymptomApi()..saveFails = true;
-      await showSymptoms(tester, api);
-      await selectSymptom(tester, 'Dolor abdominal');
-      await tester.tap(find.text('Guardar síntoma'));
-      await tester.pumpAndSettle();
-      expect(find.text('Dolor abdominal'), findsOneWidget);
-      api.saveFails = false;
-      api.pending = Completer<void>();
-      await tester.tap(find.text('Guardar síntoma'));
-      await tester.pump();
-      expect(
-        tester
-            .widget<DropdownButtonFormField<String>>(
-              find.byKey(const Key('symptom-selection')),
-            )
-            .onChanged,
-        isNull,
-      );
-      api.pending!.complete();
-      await tester.pumpAndSettle();
-      expect(api.records.single.symptom, 'Dolor abdominal');
-      expect(api.saves, 2);
-    },
-  );
 
   test('API sends exact date and trimmed text and loads date-filtered history', () async {
     final api = CiclaApiClient(
@@ -275,138 +197,161 @@ void main() {
     );
   });
 
-  testWidgets(
-    'validates blank symptoms then saves once and displays persisted record',
-    (tester) async {
-      final api = _SymptomApi();
-      await showSymptoms(tester, api);
-      await selectSymptom(tester, 'Otro');
-      await tester.enterText(find.byKey(const Key('symptom-input')), '  ');
-      await tester.tap(find.text('Guardar síntoma'));
-      await tester.pumpAndSettle();
-      expect(api.saves, 0);
-      expect(
-        find.text('Escribí el síntoma que querés registrar.'),
-        findsOneWidget,
-      );
-      await tester.enterText(
-        find.byKey(const Key('symptom-input')),
-        'Dolor de cabeza',
-      );
-      await tester.tap(find.text('Guardar síntoma'));
-      await tester.pumpAndSettle();
-      expect(api.saves, 1);
-      expect(api.savedDate, DateTime(2026, 9, 28));
-      expect(find.text('Dolor de cabeza'), findsOneWidget);
-      expect(
-        tester.widget<SnackBar>(find.byType(SnackBar)).backgroundColor,
-        CiclaColors.blush,
-      );
-      expect(find.byKey(const Key('symptom-input')), findsNothing);
-      expect(find.text('Elegí un síntoma'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-      await showSymptoms(tester, api);
-      expect(find.text('Dolor de cabeza'), findsOneWidget);
-    },
-  );
+  testWidgets('ticking adds and unticking removes symptoms of the chosen day', (
+    tester,
+  ) async {
+    final api = _SymptomApi([
+      _record(1, '2026-09-28', 'Cansancio'),
+      _record(2, '2026-09-20', 'Migraña'),
+    ]);
+    await showSymptoms(tester, api);
+    expect(find.text('Lunes 28 de septiembre'), findsOneWidget);
+    expect(find.text('1 síntoma registrado'), findsOneWidget);
+    expect(isTicked(tester, 'Cansancio'), isTrue);
+    expect(isTicked(tester, 'Náuseas'), isFalse);
+    // Free text from other days is not offered.
+    expect(option('Migraña'), findsNothing);
+    expect(option('Otro'), findsNothing);
+    expect(saveButton(tester).onPressed, isNull);
+
+    await tapVisible(tester, option('Náuseas'));
+    await tapVisible(tester, option('Cansancio'));
+    await save(tester);
+    expect(api.created, ['Náuseas']);
+    expect(api.deleted, [1]);
+    expect(
+      find.text('Síntomas guardados · 28 de septiembre de 2026'),
+      findsOne,
+    );
+    expect(isTicked(tester, 'Náuseas'), isTrue);
+    expect(isTicked(tester, 'Cansancio'), isFalse);
+    expect(saveButton(tester).onPressed, isNull);
+  });
+
+  testWidgets('an older free-text symptom shows only on its day to remove it', (
+    tester,
+  ) async {
+    final api = _SymptomApi([
+      _record(1, '2026-09-28', 'Antojos'),
+      _record(2, '2026-09-29', 'Migraña'),
+    ]);
+    await showSymptoms(tester, api);
+    expect(option('Antojos'), findsOneWidget);
+    expect(isTicked(tester, 'Antojos'), isTrue);
+    expect(option('Migraña'), findsNothing);
+    await tapVisible(tester, option('Antojos'));
+    await save(tester);
+    expect(api.deleted, [1]);
+    expect(api.created, isEmpty);
+    expect(option('Antojos'), findsNothing);
+    expect(
+      find.text('Todavía no registraste síntomas en esta fecha.'),
+      findsOneWidget,
+    );
+  });
 
   testWidgets(
-    'failed save preserves text and retry does not duplicate a pending request',
+    'a failed save keeps the choice, blocks changes and retries once',
     (tester) async {
-      final api = _SymptomApi()..saveFails = true;
+      final api = _SymptomApi([])..failCreate = true;
       await showSymptoms(tester, api);
-      await selectSymptom(tester, 'Otro');
-      await tester.enterText(
-        find.byKey(const Key('symptom-input')),
-        'Cansancio',
-      );
-      await tester.tap(find.text('Guardar síntoma'));
-      await tester.pumpAndSettle();
+      await tapVisible(tester, option('Náuseas'));
+      await save(tester);
       expect(
-        find.text('No pudimos guardar el síntoma. Intentá de nuevo.'),
+        find.text('No pudimos guardar todos los cambios. Intentá de nuevo.'),
         findsOneWidget,
       );
-      expect(
-        tester
-            .widget<TextFormField>(find.byKey(const Key('symptom-input')))
-            .controller!
-            .text,
-        'Cansancio',
-      );
-      api.saveFails = false;
-      api.pending = Completer<void>();
-      await tester.tap(find.text('Guardar síntoma'));
+      expect(api.created, isEmpty);
+
+      api
+        ..failCreate = false
+        ..pending = Completer<void>();
+      await tester.tap(find.byKey(const Key('save-symptoms')));
       await tester.pump();
-      await tester.tap(find.text('Guardando…'));
-      await tester.pump();
-      expect(api.saves, 2);
+      expect(find.text('Guardando…'), findsOneWidget);
+      expect(saveButton(tester).onPressed, isNull);
+      await tester.tap(option('Cansancio'), warnIfMissed: false);
       api.pending!.complete();
       await tester.pumpAndSettle();
-      expect(api.records.length, 1);
+      expect(api.created, ['Náuseas']);
     },
   );
 
-  testWidgets(
-    'history load can retry and selecting another date filters the records',
-    (tester) async {
-      final api = _SymptomApi()..loadFails = true;
-      await showSymptoms(tester, api);
-      await tester.ensureVisible(find.text('Reintentar'));
-      api.loadFails = false;
-      await tester.tap(find.text('Reintentar'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Todavía no registraste síntomas en esta fecha.'),
-        findsOneWidget,
-      );
-      await tester.ensureVisible(find.byKey(const Key('symptom-date')));
-      await tester.tap(find.byKey(const Key('symptom-date')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('29').last);
-      await tester.tap(find.text('Aceptar'));
-      await tester.pumpAndSettle();
-      expect(api.loadedDates.last, isNull);
-      expect(find.text('29 de septiembre de 2026'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
-}
-
-class _SymptomApi extends CiclaApiClient {
-  _SymptomApi() : super(config: config);
-  List<SymptomRegistration> records = [];
-  List<DateTime?> loadedDates = [];
-  bool loadFails = false;
-  bool saveFails = false;
-  int saves = 0;
-  DateTime? savedDate;
-  Completer<void>? pending;
-
-  @override
-  Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async {
-    loadedDates.add(date);
-    if (loadFails) throw const CiclaApiException('Offline');
-    return records
-        .where((record) => date == null || DateTime.parse(record.date) == date)
-        .toList();
-  }
-
-  @override
-  Future<SymptomRegistration> createSymptom(
-    DateTime date,
-    String symptom,
+  testWidgets('the week strip changes day and asks before losing changes', (
+    tester,
   ) async {
-    saves++;
-    savedDate = date;
-    if (saveFails) throw const CiclaApiException('Offline');
-    if (pending != null) await pending!.future;
-    final record = SymptomRegistration(
-      id: saves,
-      patientId: 1,
-      date: date.toIso8601String().substring(0, 10),
-      symptom: symptom.trim(),
+    final api = _SymptomApi([
+      _record(1, '2026-09-28', 'Cansancio'),
+      _record(2, '2026-09-29', 'Náuseas'),
+    ]);
+    await showSymptoms(tester, api);
+    await tapVisible(tester, find.byKey(const Key('symptom-day-2026-09-29')));
+    expect(find.text('Martes 29 de septiembre'), findsOneWidget);
+    expect(isTicked(tester, 'Náuseas'), isTrue);
+    expect(isTicked(tester, 'Cansancio'), isFalse);
+
+    await tapVisible(tester, option('Hinchazón'));
+    await tapVisible(tester, find.byKey(const Key('symptom-day-2026-09-28')));
+    expect(find.text('Tenés cambios sin guardar'), findsOneWidget);
+    await tapVisible(tester, find.text('Cancelar'));
+    expect(find.text('Martes 29 de septiembre'), findsOneWidget);
+    expect(isTicked(tester, 'Hinchazón'), isTrue);
+
+    await tapVisible(tester, find.byKey(const Key('symptom-day-2026-09-28')));
+    await tapVisible(tester, find.byKey(const Key('discard-symptom-changes')));
+    expect(find.text('Lunes 28 de septiembre'), findsOneWidget);
+    expect(isTicked(tester, 'Cansancio'), isTrue);
+    expect(api.created, isEmpty);
+
+    // Swiping the strip moves to the next week; no arrows.
+    expect(find.byTooltip('Semana siguiente'), findsNothing);
+    await tester.fling(
+      find.byKey(const Key('symptom-week-strip')),
+      const Offset(-300, 0),
+      1000,
     );
-    records = [record, ...records];
-    return record;
-  }
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('symptom-day-2026-10-05')), findsOneWidget);
+    expect(find.text('Octubre 2026'), findsOneWidget);
+    await tapVisible(tester, find.byKey(const Key('symptom-day-2026-10-05')));
+    expect(find.text('Lunes 5 de octubre'), findsOneWidget);
+  });
+
+  testWidgets('a failed load can be retried', (tester) async {
+    final api = _SymptomApi([_record(1, '2026-09-28', 'Cansancio')])
+      ..failHistory = true;
+    await showSymptoms(tester, api);
+    expect(find.text('No pudimos cargar los síntomas de este día.'), findsOne);
+    api.failHistory = false;
+    await tapVisible(tester, find.text('Reintentar'));
+    expect(find.text('1 síntoma registrado'), findsOneWidget);
+  });
+
+  testWidgets('the week strip dots period days before symptom days', (
+    tester,
+  ) async {
+    final api = _SymptomApi([_record(1, '2026-09-30', 'Cansancio')])
+      ..periods = [
+        const PeriodRegistration(
+          id: 1,
+          patientId: 1,
+          startDate: '2026-09-29',
+          durationDays: 2,
+        ),
+      ];
+    await showSymptoms(tester, api);
+    Finder dots(String date, String kind) => find.descendant(
+      of: find.byKey(Key('symptom-day-$date')),
+      matching: find.byKey(Key(kind)),
+    );
+    expect(dots('2026-09-29', 'period-dot'), findsOneWidget);
+    expect(dots('2026-09-29', 'symptom-dot'), findsNothing);
+    expect(dots('2026-09-30', 'period-dot'), findsOneWidget);
+    expect(dots('2026-09-30', 'symptom-dot'), findsOneWidget);
+    expect(
+      tester.getCenter(dots('2026-09-30', 'period-dot')).dx,
+      lessThan(tester.getCenter(dots('2026-09-30', 'symptom-dot')).dx),
+    );
+    expect(dots('2026-10-01', 'period-dot'), findsNothing);
+  });
 }
