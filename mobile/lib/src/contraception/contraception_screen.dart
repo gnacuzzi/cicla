@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
+import '../calendar/calendar_dates.dart';
+import '../theme/cicla_app_bar.dart';
 import '../theme/cicla_theme.dart';
 import '../theme/cicla_feedback_panel.dart';
 import '../theme/cicla_page_body.dart';
 import 'contraceptive_editor.dart';
+import 'contraceptive_style.dart';
 
 class ContraceptionScreen extends StatefulWidget {
   const ContraceptionScreen({super.key, required this.apiClient});
@@ -70,17 +73,10 @@ class _ContraceptionScreenState extends State<ContraceptionScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(
-        'Anticonceptivos',
-        style: editorialStyle.copyWith(fontSize: 27),
-      ),
-      centerTitle: true,
-      leading: IconButton(
-        tooltip: 'Volver al perfil',
-        onPressed: () => Navigator.of(context).pop(),
-        icon: const Icon(Icons.arrow_back_ios_new_rounded),
-      ),
+    appBar: ciclaAppBar(
+      context,
+      'Anticonceptivo',
+      backTooltip: 'Volver al perfil',
     ),
     body: CiclaPageBody(
       child: _loading
@@ -88,7 +84,7 @@ class _ContraceptionScreenState extends State<ContraceptionScreen> {
           : _failed
           ? Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(28),
+                padding: const EdgeInsets.all(20),
                 child: CiclaFeedbackPanel(
                   icon: Icons.cloud_off_outlined,
                   title: 'No pudimos cargar tu información.',
@@ -101,133 +97,51 @@ class _ContraceptionScreenState extends State<ContraceptionScreen> {
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(28),
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
                 children: [
-                  Text(
-                    'Tu método actual',
-                    style: editorialStyle.copyWith(fontSize: 30),
-                  ),
-                  const SizedBox(height: 20),
-                  Container(
-                    padding: _current == null
-                        ? const EdgeInsets.all(22)
-                        : EdgeInsets.zero,
-                    decoration: _current == null
-                        ? BoxDecoration(
-                            color: CiclaColors.surface,
-                            borderRadius: BorderRadius.circular(24),
-                            border: Border.all(color: CiclaColors.border),
-                          )
-                        : null,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_current case final current?) ...[
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  current.methodDisplayName,
-                                  style: editorialStyle.copyWith(fontSize: 25),
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Cambiar método',
-                                onPressed: _edit,
-                                icon: const Icon(
-                                  Icons.edit_outlined,
-                                  color: CiclaColors.primary,
-                                  size: 21,
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (current.methodName != null)
-                            Text(
-                              current.methodName!,
-                              style: const TextStyle(fontSize: 16, height: 1.5),
-                            ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'Registrado: ${_shortDate(current.selectedAt)}',
-                            style: const TextStyle(
-                              color: CiclaColors.muted,
-                              height: 1.5,
-                            ),
-                          ),
-                        ] else ...[
-                          Text(
-                            'Todavía no elegiste un método',
-                            style: editorialStyle.copyWith(fontSize: 24),
-                          ),
-                          const SizedBox(height: 12),
-                          const Text(
-                            'También podés indicar si no usás anticonceptivos.',
-                            style: TextStyle(
-                              color: CiclaColors.muted,
-                              height: 1.6,
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          FilledButton(
-                            onPressed: _edit,
-                            child: const Text('Elegir método'),
-                          ),
-                        ],
-                      ],
+                  _CurrentMethodCard(current: _current, onChange: _edit),
+                  const SizedBox(height: CiclaSpace.lg),
+                  Padding(
+                    padding: const EdgeInsets.only(
+                      left: CiclaSpace.xxs,
+                      bottom: CiclaSpace.xs + 2,
+                    ),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'TU HISTORIAL',
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(color: CiclaColors.muted),
+                      ),
                     ),
                   ),
-                  const Divider(height: 48, color: CiclaColors.border),
-                  Text(
-                    'Tu historial',
-                    style: editorialStyle.copyWith(fontSize: 27),
-                  ),
-                  const SizedBox(height: 12),
                   if (_previous.isEmpty)
-                    const Text(
-                      'Acá aparecerán tus métodos anteriores cuando registres un cambio.',
-                      style: TextStyle(color: CiclaColors.muted, height: 1.6),
-                    )
-                  else ...[
-                    for (final (index, selection) in _previous.indexed) ...[
-                      if (index > 0)
-                        const Divider(height: 1, color: CiclaColors.border),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              selection.methodName == null
-                                  ? selection.methodDisplayName
-                                  : '${selection.methodDisplayName} - ${selection.methodName}',
-                              style: editorialStyle.copyWith(fontSize: 23),
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Registrado: ${_shortDate(selection.selectedAt)}',
-                              style: const TextStyle(
-                                color: CiclaColors.muted,
-                                height: 1.5,
-                              ),
-                            ),
-                            if (selection.endedAt != null)
-                              Text(
-                                'Reemplazado: ${_shortDate(selection.endedAt!)}',
-                                style: const TextStyle(
-                                  color: CiclaColors.muted,
-                                  height: 1.5,
-                                ),
-                              ),
-                          ],
-                        ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        'Acá aparecerán tus métodos anteriores cuando registres un cambio.',
+                        style: CiclaText.secondary,
                       ),
-                    ],
-                  ],
+                    )
+                  else
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      decoration: BoxDecoration(
+                        color: CiclaColors.surface,
+                        borderRadius: BorderRadius.circular(CiclaRadius.lg),
+                        boxShadow: CiclaShadows.card,
+                      ),
+                      child: Column(
+                        children: [
+                          for (final (index, selection) in _previous.indexed)
+                            _HistoryRow(
+                              selection: selection,
+                              last: index == _previous.length - 1,
+                            ),
+                        ],
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -235,7 +149,155 @@ class _ContraceptionScreenState extends State<ContraceptionScreen> {
   );
 }
 
-String _shortDate(DateTime timestamp) {
-  final date = timestamp.toLocal();
-  return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+class _CurrentMethodCard extends StatelessWidget {
+  const _CurrentMethodCard({required this.current, required this.onChange});
+  final ContraceptiveSelection? current;
+  final VoidCallback onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = this.current;
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: CiclaColors.surface,
+        borderRadius: BorderRadius.circular(CiclaRadius.lg),
+        boxShadow: CiclaShadows.card,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'TU MÉTODO ACTUAL',
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: CiclaColors.primaryStrong),
+          ),
+          const SizedBox(height: CiclaSpace.md),
+          if (current != null)
+            Row(
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: const BoxDecoration(
+                    color: CiclaColors.lilac,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    contraceptiveIcon(current.methodCode),
+                    size: 26,
+                    color: CiclaColors.surface,
+                  ),
+                ),
+                const SizedBox(width: CiclaSpace.sm + 2),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        current.methodDisplayName,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      if (current.methodName != null)
+                        Text(
+                          current.methodName!,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: CiclaColors.muted,
+                          ),
+                        ),
+                      Text(
+                        'Desde el ${dateLabel(current.selectedAt.toLocal())}',
+                        style: CiclaText.secondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            )
+          else ...[
+            Text(
+              'Todavía no elegiste un método',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: CiclaSpace.xxs),
+            const Text(
+              'También podés indicar si no usás anticonceptivos.',
+              style: CiclaText.secondary,
+            ),
+          ],
+          const SizedBox(height: CiclaSpace.md),
+          FilledButton(
+            key: const Key('change-contraceptive'),
+            onPressed: onChange,
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+            child: Text(current == null ? 'Elegir método' : 'Cambiar método'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HistoryRow extends StatelessWidget {
+  const _HistoryRow({required this.selection, required this.last});
+  final ContraceptiveSelection selection;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    final start = selection.selectedAt.toLocal();
+    final end = selection.endedAt?.toLocal();
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      decoration: BoxDecoration(
+        border: last
+            ? null
+            : const Border(bottom: BorderSide(color: CiclaColors.border)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: CiclaColors.surfaceSoft,
+              borderRadius: BorderRadius.circular(CiclaRadius.sm),
+            ),
+            child: Icon(
+              contraceptiveIcon(selection.methodCode),
+              size: 18,
+              color: CiclaColors.muted,
+            ),
+          ),
+          const SizedBox(width: CiclaSpace.sm + 2),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  contraceptiveLabel(
+                    selection.methodDisplayName,
+                    selection.methodName,
+                  ),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  end == null
+                      ? 'Desde el ${dateLabel(start)}'
+                      : rangeLabel(start, end, withYear: true),
+                  style: CiclaText.secondary,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../contraception/contraceptive_profile_card.dart';
+import '../calendar/calendar_dates.dart';
+import '../theme/cicla_app_bar.dart';
+import '../theme/cicla_banner.dart';
 import '../theme/cicla_theme.dart';
 import '../theme/cicla_page_body.dart';
 import 'edit_profile_screen.dart';
@@ -74,122 +77,171 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  String get _initials => [_patient.firstName, _patient.lastName]
+      .map((name) => name.trim())
+      .where((name) => name.isNotEmpty)
+      .map((name) => name.characters.first.toUpperCase())
+      .join();
+
+  String get _birthDate {
+    final birth = _patient.birthDate;
+    return birth == null ? 'Sin información' : dateLabel(DateTime.parse(birth));
+  }
+
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_saving,
-    child: Scaffold(
-      appBar: AppBar(
-        title: Text('Perfil', style: editorialStyle.copyWith(fontSize: 27)),
-        centerTitle: true,
+  Widget build(BuildContext context) {
+    final age = _patient.age;
+    final canEdit = widget.onSave != null && !_saving;
+    return PopScope(
+      canPop: !_saving,
+      child: Scaffold(
         // Perfil is a tab of its own; there is nothing to go back to.
-        automaticallyImplyLeading: false,
-      ),
-      body: CiclaPageBody(
-        child: ListView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.all(28),
-          children: [
-            const Center(
-              child: CircleAvatar(
-                radius: 36,
-                backgroundColor: CiclaColors.softRose,
-                child: Icon(
-                  Icons.person_outline_rounded,
-                  size: 40,
-                  color: CiclaColors.primary,
-                ),
-              ),
-            ),
-            const SizedBox(height: 32),
-            if (widget.onOpenContraception != null) ...[
-              ContraceptiveProfileCard(
-                loadCurrent: widget.loadCurrentContraceptive,
-                onOpen: widget.onOpenContraception!,
-                enabled: !_saving,
-              ),
-              const SizedBox(height: 32),
-            ],
-            Text(
-              'Tu información',
-              style: editorialStyle.copyWith(fontSize: 25),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              decoration: BoxDecoration(
-                color: CiclaColors.surface,
-                border: Border.all(color: CiclaColors.border),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        appBar: ciclaAppBar(context, 'Perfil', canGoBack: false),
+        body: CiclaPageBody(
+          child: ListView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+            children: [
+              Row(
                 children: [
-                  _ProfileField(
-                    label: 'Nombre',
-                    value: _patient.firstName,
-                    onEdit: widget.onSave == null || _saving
-                        ? null
-                        : () => _edit(ProfileEditField.firstName),
+                  Container(
+                    width: 64,
+                    height: 64,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFFF7A1BF),
+                          Color(0xFFE46A97),
+                          Color(0xFFB98AF0),
+                        ],
+                      ),
+                    ),
+                    child: ExcludeSemantics(
+                      child: Text(
+                        _initials,
+                        style: const TextStyle(
+                          color: CiclaColors.surface,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
                   ),
-                  const Divider(height: 1),
-                  _ProfileField(
-                    label: 'Apellido',
-                    value: _patient.lastName,
-                    onEdit: widget.onSave == null || _saving
-                        ? null
-                        : () => _edit(ProfileEditField.lastName),
-                  ),
-                  const Divider(height: 1),
-                  _ProfileField(label: 'Email', value: _patient.email),
-                  const Divider(height: 1),
-                  _ProfileField(
-                    label: 'Fecha de nacimiento',
-                    onEdit: widget.onSave == null || _saving
-                        ? null
-                        : () => _edit(ProfileEditField.birthDate),
-                    value:
-                        _patient.birthDate?.split('-').reversed.join('/') ??
-                        'Sin información',
-                  ),
-                  const Divider(height: 1),
-                  _ProfileField(
-                    label: 'Edad',
-                    value: _patient.age == null
-                        ? 'Sin información'
-                        : '${_patient.age} ${_patient.age == 1 ? 'año' : 'años'}',
+                  const SizedBox(width: CiclaSpace.sm + 2),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${_patient.firstName} ${_patient.lastName}',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          age == null
+                              ? _patient.email
+                              : '${_patient.email} · $age ${age == 1 ? 'año' : 'años'}',
+                          key: const Key('profile-summary'),
+                          style: CiclaText.secondary,
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 28),
-            if (_failed) ...[
-              Semantics(
-                liveRegion: true,
-                child: const Text(
-                  'No pudimos cerrar sesión. Revisá tu conexión e intentá de nuevo.',
-                  style: TextStyle(color: CiclaColors.error, height: 1.5),
+              const SizedBox(height: CiclaSpace.lg),
+              if (widget.onOpenContraception != null) ...[
+                ContraceptiveProfileCard(
+                  loadCurrent: widget.loadCurrentContraceptive,
+                  onOpen: widget.onOpenContraception!,
+                  enabled: !_saving,
+                ),
+                const SizedBox(height: CiclaSpace.lg),
+              ],
+              Padding(
+                padding: const EdgeInsets.only(
+                  left: CiclaSpace.xxs,
+                  bottom: CiclaSpace.xs + 2,
+                ),
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    'TUS DATOS',
+                    style: Theme.of(context).textTheme.labelSmall
+                        ?.copyWith(color: CiclaColors.muted),
+                  ),
                 ),
               ),
-              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                decoration: BoxDecoration(
+                  color: CiclaColors.surface,
+                  borderRadius: BorderRadius.circular(CiclaRadius.lg),
+                  boxShadow: CiclaShadows.card,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _ProfileField(
+                      label: 'Nombre',
+                      value: _patient.firstName,
+                      onEdit: canEdit
+                          ? () => _edit(ProfileEditField.firstName)
+                          : null,
+                    ),
+                    const Divider(height: 1, color: CiclaColors.border),
+                    _ProfileField(
+                      label: 'Apellido',
+                      value: _patient.lastName,
+                      onEdit: canEdit
+                          ? () => _edit(ProfileEditField.lastName)
+                          : null,
+                    ),
+                    const Divider(height: 1, color: CiclaColors.border),
+                    _ProfileField(
+                      label: 'Fecha de nacimiento',
+                      value: _birthDate,
+                      onEdit: canEdit
+                          ? () => _edit(ProfileEditField.birthDate)
+                          : null,
+                    ),
+                    const Divider(height: 1, color: CiclaColors.border),
+                    _ProfileField(label: 'Email', value: _patient.email),
+                  ],
+                ),
+              ),
+              const SizedBox(height: CiclaSpace.lg),
+              if (_failed) ...[
+                const CiclaBanner(
+                  message: 'No pudimos cerrar sesión. Revisá tu conexión e intentá de nuevo.',
+                  tone: CiclaBannerTone.error,
+                ),
+                const SizedBox(height: CiclaSpace.md),
+              ],
+              OutlinedButton.icon(
+                onPressed: _saving ? null : _signOut,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: CiclaColors.error,
+                  minimumSize: const Size(double.infinity, 52),
+                ),
+                icon: _saving
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.logout_rounded, size: 20),
+                label: Text(_saving ? 'Cerrando sesión…' : 'Cerrar sesión'),
+              ),
             ],
-            FilledButton.icon(
-              onPressed: _saving ? null : _signOut,
-              icon: _saving
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: CiclaColors.surface,
-                      ),
-                    )
-                  : const Icon(Icons.logout_rounded),
-              label: Text(_saving ? 'Cerrando sesión…' : 'Cerrar sesión'),
-            ),
-          ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ProfileField extends StatelessWidget {
@@ -199,35 +251,43 @@ class _ProfileField extends StatelessWidget {
   final VoidCallback? onEdit;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 16),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(fontSize: 13, color: CiclaColors.muted),
+  Widget build(BuildContext context) => InkWell(
+    onTap: onEdit,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 60),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: CiclaSpace.xs),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: CiclaText.secondary),
+                  const SizedBox(height: 2),
+                  Text(
+                    value,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 6),
-              SelectableText(
-                value,
-                style: const TextStyle(fontSize: 16, height: 1.4),
+            ),
+            if (onEdit != null)
+              IconButton(
+                tooltip: 'Editar ${label.toLowerCase()}',
+                onPressed: onEdit,
+                icon: const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: CiclaColors.muted,
+                ),
               ),
-            ],
-          ),
+          ],
         ),
-        if (onEdit != null)
-          IconButton(
-            tooltip: 'Editar ${label.toLowerCase()}',
-            onPressed: onEdit,
-            icon: const Icon(Icons.edit_outlined, size: 20),
-            color: CiclaColors.primary,
-          ),
-      ],
+      ),
     ),
   );
 }

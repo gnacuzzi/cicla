@@ -9,6 +9,8 @@ PreferredSizeWidget ciclaAppBar(
   String title, {
   bool canGoBack = true,
   List<Widget>? actions,
+  String? backTooltip,
+  VoidCallback? onBack,
 }) => AppBar(
   centerTitle: false,
   toolbarHeight: 64,
@@ -22,12 +24,26 @@ PreferredSizeWidget ciclaAppBar(
               shape: BoxShape.circle,
               boxShadow: CiclaShadows.card,
             ),
-            child: BackButton(
-              style: IconButton.styleFrom(
-                backgroundColor: CiclaColors.surface,
-                minimumSize: const Size(44, 44),
-              ),
-            ),
+            // A custom label or action replaces the platform back button.
+            child: backTooltip == null && onBack == null
+                ? BackButton(
+                    style: IconButton.styleFrom(
+                      backgroundColor: CiclaColors.surface,
+                      minimumSize: const Size(44, 44),
+                    ),
+                  )
+                : IconButton(
+                    tooltip: backTooltip,
+                    onPressed: onBack ?? () => Navigator.of(context).maybePop(),
+                    style: IconButton.styleFrom(
+                      backgroundColor: CiclaColors.surface,
+                      minimumSize: const Size(44, 44),
+                    ),
+                    icon: const Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      size: 18,
+                    ),
+                  ),
           ),
         )
       : null,

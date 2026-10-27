@@ -31,8 +31,9 @@ Future<void> showScreen(WidgetTester tester, Widget screen) async {
   await tester.pumpAndSettle();
 }
 
+/// Taps a method in the editor's grid of options.
 Future<void> choose(WidgetTester tester, String label) async {
-  await tester.tap(find.byType(DropdownButtonFormField<String>));
+  await tester.ensureVisible(find.text(label).last);
   await tester.pumpAndSettle();
   await tester.tap(find.text(label).last);
   await tester.pumpAndSettle();
@@ -67,12 +68,11 @@ void main() {
         };
       });
       await showScreen(tester, ContraceptionScreen(apiClient: api));
-      expect(find.byTooltip('Cambiar método'), findsOneWidget);
-      expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+      expect(find.text('Cambiar método'), findsOneWidget);
       expect(find.byIcon(Icons.delete_outline), findsNothing);
       expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
       for (final label in [
-        'Pastillas - Marca anterior',
+        'Pastillas · Marca anterior',
         'Sin método anticonceptivo',
       ]) {
         await tester.scrollUntilVisible(find.text(label), 150);
@@ -81,7 +81,7 @@ void main() {
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();
         expect(find.byType(ContraceptiveEditor), findsNothing);
-        expect(find.text('Anticonceptivos'), findsOneWidget);
+        expect(find.text('Anticonceptivo'), findsOneWidget);
       }
       expect(tester.takeException(), isNull);
     },
@@ -127,7 +127,7 @@ void main() {
       await tester.tap(find.text('Guardar'));
       await tester.pumpAndSettle();
       expect(find.text('Sin método anticonceptivo'), findsOneWidget);
-      expect(find.byTooltip('Cambiar método'), findsOneWidget);
+      expect(find.text('Cambiar método'), findsOneWidget);
       expect(writes, 1);
     },
   );
@@ -159,7 +159,7 @@ void main() {
       };
     });
     await showScreen(tester, ContraceptionScreen(apiClient: api));
-    await tester.tap(find.byTooltip('Cambiar método'));
+    await tester.tap(find.text('Cambiar método'));
     await tester.pumpAndSettle();
     expect(find.text('Marca A'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField), '  Marca   B  ');
@@ -167,8 +167,8 @@ void main() {
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
     expect(find.text('Marca B'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Pastillas - Marca A'), 120);
-    expect(find.text('Pastillas - Marca A'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Pastillas · Marca A'), 120);
+    expect(find.text('Pastillas · Marca A'), findsOneWidget);
     expect(changed, isTrue);
   });
 
@@ -231,7 +231,9 @@ void main() {
         isNull,
       );
       expect(
-        tester.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed,
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Cancelar'))
+            .onPressed,
         isNull,
       );
       expect(writes, 2);

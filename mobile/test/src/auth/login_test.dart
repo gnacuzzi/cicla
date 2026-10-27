@@ -427,8 +427,9 @@ void main() {
       expect(find.widgetWithText(AppBar, 'Perfil'), findsOneWidget);
       expect(find.text('Ana'), findsOneWidget);
       expect(find.text('Pérez'), findsOneWidget);
-      expect(find.text('ana@example.com'), findsOneWidget);
-      expect(find.text('15/03/2000'), findsOneWidget);
+      // Under the name and in the data card.
+      expect(find.text('ana@example.com'), findsNWidgets(2));
+      expect(find.text('15 de marzo de 2000'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Cerrar sesión'),
         200,
@@ -438,8 +439,13 @@ void main() {
       await tester.pump();
       expect(
         tester
-            .widget<FilledButton>(
-              find.widgetWithText(FilledButton, 'Cerrando sesión…'),
+            .widget<ButtonStyleButton>(
+              find.ancestor(
+                of: find.text('Cerrando sesión…'),
+                matching: find.byWidgetPredicate(
+                  (widget) => widget is ButtonStyleButton,
+                ),
+              ),
             )
             .onPressed,
         isNull,

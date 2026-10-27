@@ -95,9 +95,9 @@ void main() {
           find.byType(ContraceptiveEditor),
         );
         expect(editor.current?.methodCode, explicitNone ? 'NONE' : null);
-        await tester.tap(find.byType(DropdownButtonFormField<String>));
-        await tester.pumpAndSettle();
         final target = explicitNone ? 'Pastillas' : 'Sin método anticonceptivo';
+        await tester.ensureVisible(find.text(target).last);
+        await tester.pumpAndSettle();
         await tester.tap(find.text(target).last);
         await tester.pumpAndSettle();
         if (explicitNone) {

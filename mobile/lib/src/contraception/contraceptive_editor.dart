@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
+import '../theme/cicla_app_bar.dart';
+import '../theme/cicla_banner.dart';
+import '../theme/cicla_field_label.dart';
 import '../theme/cicla_theme.dart';
 import '../theme/cicla_page_body.dart';
+import 'contraceptive_style.dart';
 
 class ContraceptiveEditor extends StatefulWidget {
   const ContraceptiveEditor({super.key, required this.apiClient, this.current});
@@ -105,19 +109,61 @@ class _ContraceptiveEditorState extends State<ContraceptiveEditor> {
     }
   }
 
+  String? _validateName(String? value) {
+    if (_fieldErrors.containsKey('methodName')) {
+      return _fieldErrors['methodName'];
+    }
+    final name = (value ?? '')
+        .replaceAll(RegExp(r'\s+', unicode: true), ' ')
+        .trim();
+    if (_code == 'OTHER' && name.isEmpty) {
+      return 'Completá el nombre del método.';
+    }
+    if (name.runes.length > 100) {
+      return 'El nombre no puede superar los 100 caracteres.';
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
     child: Scaffold(
-      appBar: AppBar(
-        title: Text(
-          'Elegir método',
-          style: editorialStyle.copyWith(fontSize: 27),
-        ),
-        leading: IconButton(
-          tooltip: 'Cancelar',
-          onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          icon: const Icon(Icons.arrow_back_ios_new_rounded),
+      appBar: ciclaAppBar(
+        context,
+        widget.current == null ? 'Elegir método' : 'Cambiar método',
+        backTooltip: 'Cancelar',
+        onBack: _saving ? () {} : () => Navigator.of(context).pop(),
+      ),
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+        child: Row(
+          children: [
+            Expanded(
+              child: TextButton(
+                onPressed: _saving ? null : () => Navigator.of(context).pop(),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 56),
+                  textStyle: const TextStyle(
+                    fontFamily: ciclaFontFamily,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                child: const Text('Cancelar'),
+              ),
+            ),
+            const SizedBox(width: CiclaSpace.xs),
+            Expanded(
+              flex: 2,
+              child: FilledButton(
+                onPressed: _saving || _loading || _methods.isEmpty
+                    ? null
+                    : _save,
+                child: Text(_saving ? 'Guardando…' : 'Guardar'),
+              ),
+            ),
+          ],
         ),
       ),
       body: CiclaPageBody(
@@ -125,153 +171,226 @@ class _ContraceptiveEditorState extends State<ContraceptiveEditor> {
             ? const Center(child: CircularProgressIndicator())
             : Form(
                 key: _form,
-                child: ListView(
+                child: SingleChildScrollView(
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.all(28),
-                  children: [
-                    Text(
-                      'Tu método actual',
-                      style: editorialStyle.copyWith(fontSize: 30),
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Elegí el método que usás. Si cambiás de método o de variante, conservamos el anterior en tu historial.',
-                      style: TextStyle(color: CiclaColors.muted, height: 1.6),
-                    ),
-                    const SizedBox(height: 28),
-                    if (_methods.isNotEmpty) ...[
-                      DropdownButtonFormField<String>(
-                        key: ValueKey('contraceptive-method-$_code'),
-                        initialValue: _code,
-                        isExpanded: true,
-                        decoration: InputDecoration(
-                          labelText: 'Método anticonceptivo',
-                          filled: true,
-                          fillColor: CiclaColors.surface,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(18),
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          'Elegí el método que usás. Si cambiás de método o de variante, conservamos el anterior en tu historial.',
+                          style: CiclaText.secondary,
+                        ),
+                      ),
+                      const SizedBox(height: CiclaSpace.md),
+                      if (_methods.isNotEmpty)
+                        FormField<String>(
+                          key: ValueKey('contraceptive-method-$_code'),
+                          initialValue: _code,
+                          validator: (_) =>
+                              _fieldErrors['methodCode'] ??
+                              (_code == null
+                                  ? 'Elegí un método anticonceptivo.'
+                                  : null),
+                          builder: (field) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _MethodGrid(
+                                methods: _methods,
+                                selected: _code,
+                                onSelect: _saving
+                                    ? null
+                                    : (code) => setState(() {
+                                        _code = code;
+                                        _fieldErrors.clear();
+                                        field.didChange(code);
+                                      }),
+                              ),
+                              if (field.errorText != null) ...[
+                                const SizedBox(height: CiclaSpace.xs),
+                                Text(
+                                  field.errorText!,
+                                  style: const TextStyle(
+                                    color: CiclaColors.error,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                        items: _methods
-                            .map(
-                              (method) => DropdownMenuItem(
-                                value: method.code,
+                      if (_code != null && _code != 'NONE') ...[
+                        const SizedBox(height: CiclaSpace.md),
+                        CiclaFieldLabel(
+                          label: _code == 'OTHER'
+                              ? 'Nombre del método *'
+                              : 'Nombre o variante (opcional)',
+                          child: TextFormField(
+                            key: const Key('contraceptive-name'),
+                            controller: _name,
+                            enabled: !_saving,
+                            textCapitalization: TextCapitalization.sentences,
+                            textInputAction: TextInputAction.done,
+                            onFieldSubmitted: (_) => _save(),
+                            decoration: const InputDecoration(
+                              helperText:
+                                  'Por ejemplo, la marca o el tipo de DIU.',
+                              helperMaxLines: 2,
+                            ),
+                            onChanged: (_) => _fieldErrors.remove('methodName'),
+                            validator: _validateName,
+                          ),
+                        ),
+                      ],
+                      if (_error != null) ...[
+                        const SizedBox(height: CiclaSpace.md),
+                        CiclaBanner(
+                          message: _error!,
+                          tone: CiclaBannerTone.error,
+                          children: [
+                            if (_methods.isEmpty || _unavailable)
+                              TextButton(
+                                onPressed: _saving ? null : _load,
                                 child: Text(
-                                  method.displayName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  _unavailable
+                                      ? 'Actualizar opciones'
+                                      : 'Reintentar',
                                 ),
                               ),
-                            )
-                            .toList(),
-                        onChanged: _saving
-                            ? null
-                            : (code) => setState(() {
-                                _code = code;
-                                _fieldErrors.clear();
-                              }),
-                        validator: (code) =>
-                            _fieldErrors['methodCode'] ??
-                            (code == null
-                                ? 'Elegí un método anticonceptivo.'
-                                : null),
-                      ),
-                      if (_code != null && _code != 'NONE') ...[
-                        const SizedBox(height: 24),
-                        TextFormField(
-                          key: const Key('contraceptive-name'),
-                          controller: _name,
-                          enabled: !_saving,
-                          textCapitalization: TextCapitalization.sentences,
-                          textInputAction: TextInputAction.done,
-                          onFieldSubmitted: (_) => _save(),
-                          decoration: InputDecoration(
-                            labelText: _code == 'OTHER'
-                                ? 'Nombre del método'
-                                : 'Nombre o variante (opcional)',
-                            helperText:
-                                'Por ejemplo, la marca o el tipo de DIU.',
-                            helperMaxLines: 2,
-                            filled: true,
-                            fillColor: CiclaColors.surface,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                          ),
-                          onChanged: (_) => _fieldErrors.remove('methodName'),
-                          validator: (value) {
-                            if (_fieldErrors.containsKey('methodName')) {
-                              return _fieldErrors['methodName'];
-                            }
-                            final name = (value ?? '')
-                                .replaceAll(RegExp(r'\s+', unicode: true), ' ')
-                                .trim();
-                            if (_code == 'OTHER' && name.isEmpty) {
-                              return 'Completá el nombre del método.';
-                            }
-                            if (name.runes.length > 100) {
-                              return 'El nombre no puede superar los 100 caracteres.';
-                            }
-                            return null;
-                          },
+                          ],
                         ),
                       ],
                     ],
-                    if (_error != null) ...[
-                      const SizedBox(height: 24),
-                      Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          _error!,
-                          style: const TextStyle(
-                            color: CiclaColors.error,
-                            height: 1.5,
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (_methods.isEmpty || _unavailable)
-                      TextButton(
-                        onPressed: _saving ? null : _load,
-                        child: Text(
-                          _unavailable ? 'Actualizar opciones' : 'Reintentar',
-                        ),
-                      ),
-                    const SizedBox(height: 32),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: _saving
-                                ? null
-                                : () => Navigator.of(context).pop(),
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 56),
-                              side: const BorderSide(
-                                color: CiclaColors.primary,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                            ),
-                            child: const Text('Cancelar'),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: _saving || _methods.isEmpty
-                                ? null
-                                : _save,
-                            child: Text(_saving ? 'Guardando…' : 'Guardar'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
               ),
+      ),
+    ),
+  );
+}
+
+/// Single-choice grid of the backend's methods, as round icons.
+class _MethodGrid extends StatelessWidget {
+  const _MethodGrid({
+    required this.methods,
+    required this.selected,
+    required this.onSelect,
+  });
+  final List<ContraceptiveMethod> methods;
+  final String? selected;
+  final ValueChanged<String>? onSelect;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(10, 18, 10, 14),
+    decoration: BoxDecoration(
+      color: CiclaColors.surface,
+      borderRadius: BorderRadius.circular(CiclaRadius.lg),
+      boxShadow: CiclaShadows.card,
+    ),
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 300 ? 3 : 2;
+        return Wrap(
+          runSpacing: CiclaSpace.md - 2,
+          children: [
+            for (final method in methods)
+              SizedBox(
+                width: constraints.maxWidth / columns,
+                child: _MethodOption(
+                  method: method,
+                  selected: method.code == selected,
+                  onTap: onSelect == null ? null : () => onSelect!(method.code),
+                ),
+              ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class _MethodOption extends StatelessWidget {
+  const _MethodOption({
+    required this.method,
+    required this.selected,
+    required this.onTap,
+  });
+  final ContraceptiveMethod method;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    inMutuallyExclusiveGroup: true,
+    label: method.displayName,
+    excludeSemantics: true,
+    child: InkResponse(
+      key: Key('contraceptive-option-${method.code}'),
+      onTap: onTap,
+      radius: 44,
+      child: Column(
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected ? CiclaColors.lilac : CiclaColors.surfaceSoft,
+                ),
+                child: Icon(
+                  contraceptiveIcon(method.code),
+                  size: 26,
+                  color: selected ? CiclaColors.surface : CiclaColors.muted,
+                ),
+              ),
+              if (selected)
+                Positioned(
+                  right: -2,
+                  top: -2,
+                  child: Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      color: CiclaColors.text,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: CiclaColors.surface, width: 2),
+                    ),
+                    child: const Icon(
+                      Icons.check_rounded,
+                      size: 13,
+                      color: CiclaColors.surface,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              method.displayName,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.25,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: selected ? CiclaColors.text : CiclaColors.muted,
+              ),
+            ),
+          ),
+        ],
       ),
     ),
   );

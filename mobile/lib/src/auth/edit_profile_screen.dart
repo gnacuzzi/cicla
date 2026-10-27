@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../calendar/cicla_date_picker.dart';
+import '../theme/cicla_app_bar.dart';
+import '../theme/cicla_banner.dart';
+import '../theme/cicla_field_label.dart';
 import '../theme/cicla_theme.dart';
 import '../theme/cicla_page_body.dart';
 
@@ -121,7 +124,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     textCapitalization: TextCapitalization.words,
     textInputAction: TextInputAction.done,
     onFieldSubmitted: (_) => _save(),
-    decoration: InputDecoration(labelText: label),
+    decoration: const InputDecoration(),
     onChanged: (_) {
       _serverErrors.remove(field);
     },
@@ -140,15 +143,39 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
     child: Scaffold(
-      appBar: AppBar(
-        title: Text(
-          'Editar ${widget.field.label.toLowerCase()}',
-          style: editorialStyle.copyWith(fontSize: 27),
-        ),
-        leading: IconButton(
-          tooltip: 'Cancelar',
-          onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          icon: const Icon(Icons.arrow_back_ios_new_rounded),
+      appBar: ciclaAppBar(
+        context,
+        'Editar ${widget.field.label.toLowerCase()}',
+        backTooltip: 'Cancelar',
+        onBack: _saving ? () {} : () => Navigator.of(context).pop(),
+      ),
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+        child: Row(
+          children: [
+            Expanded(
+              child: TextButton(
+                onPressed: _saving ? null : () => Navigator.of(context).pop(),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 56),
+                  textStyle: const TextStyle(
+                    fontFamily: ciclaFontFamily,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                child: const Text('Cancelar'),
+              ),
+            ),
+            const SizedBox(width: CiclaSpace.xs),
+            Expanded(
+              flex: 2,
+              child: FilledButton(
+                onPressed: _saving ? null : _save,
+                child: Text(_saving ? 'Guardando…' : 'Guardar cambios'),
+              ),
+            ),
+          ],
         ),
       ),
       body: CiclaPageBody(
@@ -156,76 +183,71 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           key: _form,
           child: ListView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.all(28),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
             children: [
-              if (widget.field == ProfileEditField.firstName)
-                _nameField('firstName', 'Nombre', _firstName),
-              if (widget.field == ProfileEditField.lastName)
-                _nameField('lastName', 'Apellido', _lastName),
-              if (widget.field == ProfileEditField.birthDate)
-                FormField<DateTime>(
-                  key: const Key('edit-birthDate'),
-                  validator: (_) {
-                    if (_serverErrors.containsKey('birthDate')) {
-                      return _serverErrors['birthDate'];
-                    }
-                    if (_birthDate == null) {
-                      return 'Debés completar la fecha de nacimiento.';
-                    }
-                    if (_birthDate!.isAfter(
-                      DateUtils.dateOnly(DateTime.now()),
-                    )) {
-                      return 'La fecha de nacimiento no puede ser posterior a hoy.';
-                    }
-                    return null;
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: CiclaColors.surface,
+                  borderRadius: BorderRadius.circular(CiclaRadius.lg),
+                  boxShadow: CiclaShadows.card,
+                ),
+                child: CiclaFieldLabel(
+                  label: widget.field.label,
+                  child: switch (widget.field) {
+                    ProfileEditField.firstName => _nameField(
+                      'firstName',
+                      'Nombre',
+                      _firstName,
+                    ),
+                    ProfileEditField.lastName => _nameField(
+                      'lastName',
+                      'Apellido',
+                      _lastName,
+                    ),
+                    ProfileEditField.birthDate => FormField<DateTime>(
+                      key: const Key('edit-birthDate'),
+                      validator: (_) {
+                        if (_serverErrors.containsKey('birthDate')) {
+                          return _serverErrors['birthDate'];
+                        }
+                        if (_birthDate == null) {
+                          return 'Debés completar la fecha de nacimiento.';
+                        }
+                        if (_birthDate!.isAfter(
+                          DateUtils.dateOnly(DateTime.now()),
+                        )) {
+                          return 'La fecha de nacimiento no puede ser posterior a hoy.';
+                        }
+                        return null;
+                      },
+                      builder: (field) => InkWell(
+                        onTap: _saving ? null : _pickBirthDate,
+                        borderRadius: BorderRadius.circular(CiclaRadius.md),
+                        child: InputDecorator(
+                          decoration: InputDecoration(
+                            errorText: field.errorText,
+                            suffixIcon: const Icon(
+                              Icons.calendar_today_outlined,
+                              size: 20,
+                            ),
+                            enabled: !_saving,
+                          ),
+                          child: Text(
+                            _birthDate == null
+                                ? 'Seleccionar fecha'
+                                : '${_birthDate!.day.toString().padLeft(2, '0')}/${_birthDate!.month.toString().padLeft(2, '0')}/${_birthDate!.year.toString().padLeft(4, '0')}',
+                          ),
+                        ),
+                      ),
+                    ),
                   },
-                  builder: (field) => InkWell(
-                    onTap: _saving ? null : _pickBirthDate,
-                    child: InputDecorator(
-                      decoration: InputDecoration(
-                        labelText: 'Fecha de nacimiento',
-                        errorText: field.errorText,
-                        suffixIcon: const Icon(Icons.calendar_today_outlined),
-                        enabled: !_saving,
-                      ),
-                      child: Text(
-                        _birthDate == null
-                            ? 'Seleccionar fecha'
-                            : '${_birthDate!.day.toString().padLeft(2, '0')}/${_birthDate!.month.toString().padLeft(2, '0')}/${_birthDate!.year.toString().padLeft(4, '0')}',
-                      ),
-                    ),
-                  ),
                 ),
-              const SizedBox(height: 28),
-              if (_error != null) ...[
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    _error!,
-                    style: const TextStyle(color: CiclaColors.error),
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _saving
-                          ? null
-                          : () => Navigator.of(context).pop(),
-                      child: const Text('Cancelar'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: _saving ? null : _save,
-                      child: Text(_saving ? 'Guardando…' : 'Guardar cambios'),
-                    ),
-                  ),
-                ],
               ),
+              if (_error != null) ...[
+                const SizedBox(height: CiclaSpace.md),
+                CiclaBanner(message: _error!, tone: CiclaBannerTone.error),
+              ],
             ],
           ),
         ),

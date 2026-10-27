@@ -115,14 +115,13 @@ void main() {
     await save(tester);
     await tester.pumpAndSettle();
     expect(find.byTooltip('Editar nombre'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('26 años'),
-      150,
-      scrollable: find.byType(Scrollable).first,
+    expect(
+      tester.widget<Text>(find.byKey(const Key('profile-summary'))).data,
+      endsWith('· 26 años'),
     );
-    expect(find.text('26 años'), findsOneWidget);
-    expect(find.text('15/03/2000'), findsOneWidget);
+    expect(find.text('15 de marzo de 2000'), findsOneWidget);
     expect(find.text('Pilar'), findsOneWidget);
+    expect(find.text('Pilar Pérez'), findsOneWidget);
   });
 
   testWidgets('cancel discards unsaved edits', (tester) async {

@@ -38,18 +38,14 @@ void main() {
       );
       expect(find.text(patient.email), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('31/12/1998'),
+        find.text('31 de diciembre de 1998'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('31/12/1998'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('27 años'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Edad'), findsOneWidget);
-      expect(find.text('27 años'), findsOneWidget);
+      expect(find.text('31 de diciembre de 1998'), findsOneWidget);
+      // Age sits next to the email under the name.
+      expect(find.text('${patient.email} · 27 años'), findsOneWidget);
+      expect(find.text('María Elena Fernández de los Santos'), findsOneWidget);
       expect(find.byType(TextFormField), findsNothing);
       expect(find.text('Contraseña'), findsNothing);
       await tester.scrollUntilVisible(
@@ -92,7 +88,7 @@ void main() {
     );
     expect(
       tester.getTopLeft(find.byKey(const Key('open-contraception'))).dy,
-      lessThan(tester.getTopLeft(find.text('Tu información')).dy),
+      lessThan(tester.getTopLeft(find.text('TUS DATOS')).dy),
     );
     await tester.tap(find.byKey(const Key('open-contraception')));
     await tester.pumpAndSettle();
@@ -119,14 +115,18 @@ void main() {
         ),
       );
       await tester.scrollUntilVisible(
-        find.text('Edad'),
+        find.text('TUS DATOS'),
         100,
         scrollable: find.byType(Scrollable).first,
       );
+      final summary = tester
+          .widget<Text>(find.byKey(const Key('profile-summary')))
+          .data;
       if (age == null) {
-        expect(find.text('Sin información'), findsNWidgets(2));
+        expect(find.text('Sin información'), findsOneWidget);
+        expect(summary, patient.email);
       } else {
-        expect(find.text(age == 1 ? '1 año' : '0 años'), findsOneWidget);
+        expect(summary, endsWith(age == 1 ? '· 1 año' : '· 0 años'));
       }
       expect(tester.takeException(), isNull);
     });

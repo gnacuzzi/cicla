@@ -26,12 +26,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Pastillas'), findsOneWidget);
-    expect(find.text('Marca A'), findsOneWidget);
+    expect(find.text('Pastillas · Marca A'), findsOneWidget);
     await tester.tap(find.byKey(const Key('open-contraception')));
     await tester.pumpAndSettle();
-    expect(find.text('Marca B'), findsOneWidget);
-    expect(find.text('Marca A'), findsNothing);
+    expect(find.text('Pastillas · Marca B'), findsOneWidget);
+    expect(find.textContaining('Marca A'), findsNothing);
   });
 
   testWidgets('explicit NONE is distinct from not having selected a method', (
