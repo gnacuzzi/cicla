@@ -1,11 +1,14 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 
 import 'cicla_theme.dart';
 
-/// Hero aura: soft pink, lilac and peach blobs behind [child].
+/// Hero aura: overlapping pink, lilac and peach blobs behind [child].
 ///
-/// Blobs are radial gradients that already fade out, so no blur filter is
-/// needed and the effect stays cheap on web.
+/// The blobs overlap and share a single blur so they read as one soft wash
+/// instead of separate circles. The layer is static, so it is cached in its
+/// own repaint boundary.
 class CiclaAuraBackground extends StatelessWidget {
   const CiclaAuraBackground({
     super.key,
@@ -20,31 +23,60 @@ class CiclaAuraBackground extends StatelessWidget {
     color: CiclaColors.background,
     child: Stack(
       children: [
-        Positioned(
-          left: -120,
-          top: -140,
-          child: _Blob(
-            color: CiclaColors.auraPink,
-            size: 380,
-            opacity: intensity,
-          ),
-        ),
-        Positioned(
-          right: -140,
-          top: -60,
-          child: _Blob(
-            color: CiclaColors.auraLilac,
-            size: 360,
-            opacity: intensity,
-          ),
-        ),
-        Positioned(
-          left: 60,
-          top: 150,
-          child: _Blob(
-            color: CiclaColors.auraPeach,
-            size: 300,
-            opacity: intensity,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: RepaintBoundary(
+                child: ImageFiltered(
+                  imageFilter: ImageFilter.blur(
+                    sigmaX: 40,
+                    sigmaY: 40,
+                    tileMode: TileMode.decal,
+                  ),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        left: -140,
+                        top: -160,
+                        child: _Blob(
+                          color: CiclaColors.auraPink,
+                          size: 460,
+                          opacity: intensity,
+                        ),
+                      ),
+                      Positioned(
+                        right: -160,
+                        top: -80,
+                        child: _Blob(
+                          color: CiclaColors.auraLilac,
+                          size: 460,
+                          opacity: intensity,
+                        ),
+                      ),
+                      Positioned(
+                        left: 20,
+                        top: 110,
+                        child: _Blob(
+                          color: CiclaColors.auraPeach,
+                          size: 420,
+                          opacity: intensity * 0.85,
+                        ),
+                      ),
+                      Positioned(
+                        right: -120,
+                        top: 320,
+                        child: _Blob(
+                          color: CiclaColors.auraPink,
+                          size: 380,
+                          opacity: intensity * 0.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
         Positioned.fill(child: child),
@@ -59,22 +91,18 @@ class _Blob extends StatelessWidget {
   final double size, opacity;
 
   @override
-  Widget build(BuildContext context) => IgnorePointer(
-    child: ExcludeSemantics(
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(
-            colors: [
-              color.withValues(alpha: opacity),
-              color.withValues(alpha: opacity * 0.45),
-              color.withValues(alpha: 0),
-            ],
-            stops: const [0, 0.35, 0.7],
-          ),
-        ),
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: RadialGradient(
+        colors: [
+          color.withValues(alpha: opacity),
+          color.withValues(alpha: opacity * 0.5),
+          color.withValues(alpha: 0),
+        ],
+        stops: const [0, 0.5, 1],
       ),
     ),
   );

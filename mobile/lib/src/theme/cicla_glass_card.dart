@@ -35,6 +35,7 @@ class CiclaGlassCard extends StatelessWidget {
           child: Container(
             padding: padding,
             decoration: BoxDecoration(
+              color: CiclaColors.surface.withValues(alpha: 0.55),
               borderRadius: radius,
               border: Border.all(
                 color: CiclaColors.surface.withValues(alpha: 0.9),
