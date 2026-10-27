@@ -232,7 +232,7 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('day-period-action')));
       await tester.tap(find.byKey(const Key('day-period-action')));
       await tester.pumpAndSettle();
-      expect(find.text('Confirmar inicio'), findsOneWidget);
+      expect(find.text('Editar períodos'), findsOneWidget);
       expect(api.writes, 0);
     },
   );
@@ -294,8 +294,8 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('day-period-action')));
       await tester.tap(find.byKey(const Key('day-period-action')));
       await tester.pumpAndSettle();
-      expect(find.text('Confirmar inicio'), findsOneWidget);
-      await tester.tap(find.text('Ahora no'));
+      expect(find.text('Editar períodos'), findsOneWidget);
+      await tester.tap(find.byTooltip('Cerrar'));
       await tester.pumpAndSettle();
       api.fails = false;
       api.symptoms = [

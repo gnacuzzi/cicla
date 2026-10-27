@@ -24,11 +24,7 @@ class _Api extends CiclaApiClient {
   Future<List<CompletedCycle>> getRecentCompletedCycles() async => cycles;
 }
 
-Future<CycleSync> _show(
-  WidgetTester tester,
-  _Api api, {
-  VoidCallback? onOpenToday,
-}) async {
+Future<CycleSync> _show(WidgetTester tester, _Api api) async {
   final sync = CycleSync();
   addTearDown(sync.dispose);
   await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -42,7 +38,6 @@ Future<CycleSync> _show(
         sync: sync,
         today: DateTime(2026, 10, 27),
         onOpenCalendar: () {},
-        onOpenToday: onOpenToday ?? () {},
       ),
     ),
   );
@@ -134,21 +129,9 @@ void main() {
     );
   });
 
-  testWidgets('the period button opens today and changes reload Inicio', (
+  testWidgets('Editar período opens the period editor on today', (
     tester,
   ) async {
-    var requests = 0;
-    final api = _Api();
-    final sync = await _show(tester, api, onOpenToday: () => requests++);
-    await tester.tap(find.text('Registrar período'));
-    expect(requests, 1);
-    final reads = api.periodReads;
-    sync.periodsChanged();
-    await tester.pumpAndSettle();
-    expect(api.periodReads, reads + 1);
-  });
-
-  testWidgets('during a period the button says Ver período', (tester) async {
     await _show(
       tester,
       _Api(
@@ -157,7 +140,21 @@ void main() {
         ],
       ),
     );
-    expect(find.text('Ver período'), findsOneWidget);
-    expect(find.text('Registrar período'), findsNothing);
+    // Same label with or without a period in course.
+    expect(find.text('Editar período'), findsOneWidget);
+    expect(find.text('Ver período'), findsNothing);
+    await tester.tap(find.byKey(const Key('home-period-action')));
+    await tester.pumpAndSettle();
+    expect(find.text('Editar períodos'), findsOneWidget);
+    expect(find.byKey(const Key('edit-day-2026-10-27')), findsOneWidget);
+  });
+
+  testWidgets('changes elsewhere reload Inicio', (tester) async {
+    final api = _Api();
+    final sync = await _show(tester, api);
+    final reads = api.periodReads;
+    sync.periodsChanged();
+    await tester.pumpAndSettle();
+    expect(api.periodReads, reads + 1);
   });
 }

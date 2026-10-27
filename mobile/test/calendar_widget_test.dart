@@ -71,7 +71,7 @@ Future<void> selectDay(WidgetTester tester, String date) async {
   await tester.pumpAndSettle();
 }
 
-/// Selects a day and opens its period sheet from the day card.
+/// Selects a day and opens the period editor from the day card.
 Future<void> tapDay(WidgetTester tester, String date) async {
   await selectDay(tester, date);
   final action = find.byKey(const Key('day-period-action'));
@@ -116,10 +116,11 @@ void main() {
       find.text('Todavía no registraste síntomas este día.'),
       findsOneWidget,
     );
-    expect(find.text('Ver período'), findsOneWidget);
+    expect(find.text('Editar período'), findsOneWidget);
     await selectDay(tester, '2026-10-20');
     expect(find.text('Sin período registrado'), findsOneWidget);
-    expect(find.text('Registrar período'), findsOneWidget);
+    // The same action whether or not the day has a period.
+    expect(find.text('Editar período'), findsOneWidget);
     expect(api.savedDates, isEmpty);
   });
 
@@ -138,9 +139,7 @@ void main() {
   ) async {
     final api = _CalendarApi();
     await showCalendar(tester, api);
-    await tapDay(tester, '2026-09-30');
-    await tester.tap(find.text('Ahora no'));
-    await tester.pumpAndSettle();
+    await selectDay(tester, '2026-09-30');
     await tester.ensureVisible(find.text('Administrar síntomas'));
     await tester.tap(find.text('Administrar síntomas'));
     await tester.pumpAndSettle();
@@ -167,8 +166,8 @@ void main() {
     ];
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tapDay(tester, '2026-10-09');
-    expect(find.text('Período'), findsOneWidget);
+    await selectDay(tester, '2026-10-09');
+    expect(find.text('Período · día 3'), findsOneWidget);
     expect(api.savedDates, isEmpty);
   });
 
@@ -258,48 +257,10 @@ void main() {
       isNot(contains('período registrado')),
     );
     semantics.dispose();
-    await tapDay(tester, '2027-01-02');
-    expect(find.text('Duración: 5 días'), findsOneWidget);
-    expect(
-      tester.widget<Text>(find.byKey(const Key('registration-date'))).data,
-      '30 de diciembre de 2026',
-    );
-    expect(
-      find.text('Hasta el 3 de enero de 2027, inclusive.'),
-      findsOneWidget,
-    );
-    expect(find.text('Confirmar inicio'), findsNothing);
+    await selectDay(tester, '2027-01-02');
+    expect(find.text('Período · día 4'), findsOneWidget);
     expect(api.savedDates, isEmpty);
   });
-
-  testWidgets(
-    'one confirmation marks five days without separate daily requests',
-    (tester) async {
-      final semantics = tester.ensureSemantics();
-      final api = _CalendarApi();
-      await showCalendar(tester, api);
-      await tapDay(tester, '2026-10-07');
-      expect(find.text('Duración asignada: 5 días'), findsOneWidget);
-      await tester.tap(find.text('Confirmar inicio'));
-      await tester.pumpAndSettle();
-      expect(api.saveCalls, 1);
-      for (var day = 7; day <= 11; day++) {
-        final key = Key('day-2026-10-${day.toString().padLeft(2, '0')}');
-        expect(
-          tester.getSemantics(find.byKey(key)).label,
-          contains('período registrado'),
-        );
-      }
-      expect(
-        tester.getSemantics(find.byKey(const Key('day-2026-10-12'))).label,
-        isNot(contains('período registrado')),
-      );
-      semantics.dispose();
-      await tapDay(tester, '2026-10-09');
-      expect(find.text('Confirmar inicio'), findsNothing);
-      expect(api.saveCalls, 1);
-    },
-  );
 
   testWidgets('opens login as the app home without exposing the calendar', (
     tester,
@@ -346,124 +307,6 @@ void main() {
     expect(find.text('2027'), findsOneWidget);
   });
 
-  testWidgets('renders leap day and saves the actual tapped date', (
-    tester,
-  ) async {
-    final api = _CalendarApi();
-    await showCalendar(tester, api, today: DateTime(2024, 2, 10));
-    await tapDay(tester, '2024-02-29');
-    expect(find.text('29 de febrero de 2024'), findsOneWidget);
-    await tester.tap(find.text('Confirmar inicio'));
-    await tester.pumpAndSettle();
-    expect(api.savedDates, [DateTime(2024, 2, 29)]);
-    await tapDay(tester, '2024-02-29');
-    expect(find.text('Período'), findsOneWidget);
-    expect(find.text('Confirmar inicio'), findsNothing);
-  });
-
-  testWidgets('selects adjacent-month days using their actual month', (
-    tester,
-  ) async {
-    final api = _CalendarApi();
-    await showCalendar(tester, api);
-    await tapDay(tester, '2026-09-30');
-    expect(find.text('30 de septiembre de 2026'), findsOneWidget);
-    await tester.tap(find.text('Confirmar inicio'));
-    await tester.pumpAndSettle();
-    expect(api.savedDates.single, DateTime(2026, 9, 30));
-    expect(find.text('Septiembre'), findsOneWidget);
-  });
-
-  testWidgets(
-    'loads saved starts and avoids a second registration for the same day',
-    (tester) async {
-      final api = _CalendarApi(
-        periods: [
-          const PeriodRegistration(
-            id: 1,
-            patientId: 1,
-            startDate: '2026-10-07',
-          ),
-        ],
-      );
-      await showCalendar(tester, api);
-      await tapDay(tester, '2026-10-07');
-      expect(find.text('Período'), findsOneWidget);
-      await tester.tap(find.text('Listo'));
-      await tester.pumpAndSettle();
-      expect(api.savedDates, isEmpty);
-    },
-  );
-
-  testWidgets('cancel does not save a period', (tester) async {
-    final api = _CalendarApi();
-    await showCalendar(tester, api);
-    await tapDay(tester, '2026-10-07');
-    await tester.tap(find.text('Ahora no'));
-    await tester.pumpAndSettle();
-    expect(api.savedDates, isEmpty);
-    expect(find.text('Confirmar inicio'), findsNothing);
-    final day = tester.widget<Semantics>(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Semantics &&
-            widget.properties.label?.startsWith('7 de octubre de 2026') == true,
-      ),
-    );
-    // The day stays selected so its card below the calendar shows it.
-    expect(day.properties.selected, isTrue);
-    await tapDay(tester, '2026-10-07');
-    await tester.tap(find.byTooltip('Cerrar'));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<Semantics>(
-            find.byWidgetPredicate(
-              (widget) =>
-                  widget is Semantics &&
-                  widget.properties.label?.startsWith('7 de octubre de 2026') ==
-                      true,
-            ),
-          )
-          .properties
-          .selected,
-      isTrue,
-    );
-    expect(api.savedDates, isEmpty);
-  });
-
-  testWidgets('a failed save stays open and can be retried', (tester) async {
-    final api = _CalendarApi()..saveFails = true;
-    await showCalendar(tester, api);
-    await tapDay(tester, '2026-10-07');
-    await tester.tap(find.text('Confirmar inicio'));
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining('No pudimos guardar el inicio.'),
-      findsOneWidget,
-    );
-    expect(find.text('Confirmar inicio'), findsOneWidget);
-    api.saveFails = false;
-    await tester.tap(find.text('Confirmar inicio'));
-    await tester.pumpAndSettle();
-    expect(api.savedDates, [DateTime(2026, 10, 7)]);
-    expect(find.text('Confirmar inicio'), findsNothing);
-  });
-
-  testWidgets('disables confirmation while a save is pending', (tester) async {
-    final api = _CalendarApi()..pendingSave = Completer<void>();
-    await showCalendar(tester, api);
-    await tapDay(tester, '2026-10-07');
-    await tester.tap(find.text('Confirmar inicio'));
-    await tester.pump();
-    await tester.tap(find.text('Guardando…'));
-    await tester.pump();
-    expect(api.saveCalls, 1);
-    api.pendingSave!.complete();
-    await tester.pumpAndSettle();
-    expect(api.savedDates.length, 1);
-  });
-
   testWidgets(
     'failed history load shows retry and keeps registration disabled',
     (tester) async {
@@ -476,13 +319,13 @@ void main() {
       );
       expect(find.text('No pudimos cargar tus registros.'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Registrar período'),
+        find.text('Editar período'),
         150,
         scrollable: find.byType(Scrollable).first,
       );
       final button = tester.widget<ButtonStyleButton>(
         find.ancestor(
-          of: find.text('Registrar período'),
+          of: find.text('Editar período'),
           matching: find.byWidgetPredicate(
             (widget) => widget is ButtonStyleButton,
           ),
@@ -494,193 +337,17 @@ void main() {
       await tester.tap(find.text('Reintentar'));
       await tester.pumpAndSettle();
       await tapDay(tester, '2026-10-07');
-      expect(find.text('Confirmar inicio'), findsOneWidget);
+      expect(find.text('Editar períodos'), findsOneWidget);
     },
   );
 
-  testWidgets(
-    'during a period Inicio says Ver período and opens that registered period',
-    (tester) async {
-      final api = _CalendarApi(
-        periods: [
-          const PeriodRegistration(
-            id: 7,
-            patientId: 1,
-            startDate: '2026-10-07',
-          ),
-        ],
-      );
-      await showShell(tester, api);
-      expect(find.text('Ver período'), findsOneWidget);
-      await openTodayFromHome(tester);
-      expect(find.byKey(const Key('month-label')), findsOneWidget);
-      expect(find.text('Período'), findsOneWidget);
-      expect(find.text('Confirmar inicio'), findsNothing);
-      expect(find.byKey(const Key('period-duration-more')), findsOneWidget);
-      await tester.tap(find.text('Listo'));
-      await tester.pumpAndSettle();
-      expect(api.savedDates, isEmpty);
-    },
-  );
-
-  testWidgets(
-    'Inicio registers today with the same sheet and Ahora no saves nothing',
-    (tester) async {
-      final api = _CalendarApi();
-      await showShell(tester, api);
-      await openTodayFromHome(tester);
-      expect(find.text('Un nuevo comienzo.'), findsOneWidget);
-      expect(find.text('8 de octubre de 2026'), findsOneWidget);
-      await tester.tap(find.text('Ahora no'));
-      await tester.pumpAndSettle();
-      expect(api.saveCalls, 0);
-      expect(find.text('Confirmar inicio'), findsNothing);
-    },
-  );
-
-  testWidgets(
-    'one or two days after a period offers extension; three days does not',
-    (tester) async {
-      final api = _CalendarApi(
-        periods: [
-          const PeriodRegistration(
-            id: 7,
-            patientId: 1,
-            startDate: '2026-12-28',
-          ),
-        ],
-      );
-      await showShell(tester, api, today: DateTime(2027, 1, 8));
-      await openCalendarTab(tester);
-      for (final date in ['2027-01-02', '2027-01-03']) {
-        await tapDay(tester, date);
-        expect(find.text('Agregar día'), findsOneWidget);
-        expect(find.text('Confirmar inicio'), findsNothing);
-        expect(find.text('Registrar un nuevo período'), findsNothing);
-        expect(
-          tester
-              .widget<FilledButton>(
-                find.widgetWithText(FilledButton, 'Agregar día'),
-              )
-              .onPressed,
-          isNotNull,
-        );
-        await tester.tap(find.byTooltip('Cerrar'));
-        await tester.pumpAndSettle();
-      }
-      await tapDay(tester, '2027-01-04');
-      expect(find.text('Agregar día'), findsNothing);
-      await tester.tap(find.byTooltip('Cerrar'));
-      await tester.pumpAndSettle();
-      // Today, a week after the period, is a new start from Inicio.
-      await openTodayFromHome(tester);
-      expect(find.text('8 de enero de 2027'), findsOneWidget);
-      expect(find.text('Confirmar inicio'), findsOneWidget);
-      expect(find.text('Un nuevo comienzo.'), findsOneWidget);
-      expect(api.saveCalls, 0);
-    },
-  );
-
-  testWidgets(
-    'adding tapped day directly updates original period without a second calendar',
-    (tester) async {
-      final semantics = tester.ensureSemantics();
-      final api = _CalendarApi(
-        periods: [
-          const PeriodRegistration(
-            id: 7,
-            patientId: 1,
-            startDate: '2026-12-28',
-          ),
-        ],
-      );
-      await showCalendar(tester, api, today: DateTime(2027, 1, 8));
-      await tapDay(tester, '2027-01-03');
-      await tester.tap(find.text('Ahora no'));
-      await tester.pumpAndSettle();
-      expect(api.updateCalls, 0);
-      await tapDay(tester, '2027-01-03');
-      await tester.ensureVisible(find.text('Agregar día'));
-      await tester.tap(find.text('Agregar día'));
-      await tester.pumpAndSettle();
-      expect(find.text('Guardar'), findsNothing);
-      expect(find.text('Cancelar'), findsNothing);
-      expect(api.updateCalls, 1);
-      expect(api.saveCalls, 0);
-      expect(api.periods.single.id, 7);
-      expect(api.periods.single.durationDays, 7);
-      expect(
-        tester.getSemantics(find.byKey(const Key('day-2027-01-03'))).label,
-        contains('período registrado'),
-      );
-      await tapDay(tester, '2027-01-03');
-      expect(find.text('Período'), findsOneWidget);
-      expect(find.text('Agregar día'), findsNothing);
-      semantics.dispose();
-    },
-  );
-
-  testWidgets(
-    'adding day disables duplicate submission and preserves failed selection for retry',
-    (tester) async {
-      final api = _CalendarApi(
-        periods: [
-          const PeriodRegistration(
-            id: 7,
-            patientId: 1,
-            startDate: '2026-12-28',
-          ),
-        ],
-      );
-      api.pendingUpdate = Completer<void>();
-      api.updateFails = true;
-      await showCalendar(tester, api, today: DateTime(2027, 1, 8));
-      await tapDay(tester, '2027-01-02');
-      await tester.tap(find.text('Agregar día'));
-      await tester.pump();
-      expect(find.text('Guardando…'), findsOneWidget);
-      expect(
-        tester
-            .widget<FilledButton>(
-              find.widgetWithText(FilledButton, 'Guardando…'),
-            )
-            .onPressed,
-        isNull,
-      );
-      await tester.tap(find.text('Guardando…'));
-      expect(api.updateCalls, 1);
-      api.pendingUpdate!.complete();
-      await tester.pumpAndSettle();
-      expect(
-        find.text(
-          'No pudimos agregar el día. Revisá la conexión e intentá de nuevo.',
-        ),
-        findsOneWidget,
-      );
-      expect(api.periods.single.durationDays, 5);
-      expect(
-        find.text(
-          'Tu período quedará registrado hasta el 2 de enero de 2027, inclusive.',
-        ),
-        findsOneWidget,
-      );
-      api.updateFails = false;
-      api.pendingUpdate = null;
-      await tester.tap(find.text('Agregar día'));
-      await tester.pumpAndSettle();
-      expect(api.updateCalls, 2);
-      expect(api.periods.single.durationDays, 6);
-      expect(api.saveCalls, 0);
-    },
-  );
-
-  testWidgets('calendar and sheet fit with larger accessibility text', (
+  testWidgets('calendar and period editor fit with larger accessibility text', (
     tester,
   ) async {
     await showCalendar(tester, _CalendarApi(), textScale: 1.8);
     expect(tester.takeException(), isNull);
     await tapDay(tester, '2026-10-07');
-    expect(find.text('Un nuevo comienzo.'), findsOneWidget);
+    expect(find.text('Editar períodos'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

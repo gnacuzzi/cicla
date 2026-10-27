@@ -1,5 +1,4 @@
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
-import 'package:cicla_mobile/src/calendar/cycle_calendar_screen.dart';
 import 'package:cicla_mobile/src/calendar/cicla_date_picker.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/history/period_history_screen.dart';
@@ -124,75 +123,23 @@ void main() {
   );
 
   testWidgets(
-    'calendar shortens registered days immediately and cancellation does not write',
-    (tester) async {
-      final api = _Api();
-      final semantics = tester.ensureSemantics();
-
-      await showPage(
-        tester,
-        CycleCalendarScreen(
-          config: config,
-          apiClient: api,
-          today: DateTime(2026, 10, 8),
-        ),
-      );
-      await tap(tester, find.byKey(const Key('day-2026-10-09')));
-      await tap(tester, find.byKey(const Key('day-period-action')));
-      expect(find.text('Duración: 5 días'), findsOneWidget);
-      expect(
-        find.text('Hasta el 12 de octubre de 2026, inclusive.'),
-        findsOneWidget,
-      );
-      await tap(tester, find.byKey(const Key('period-duration-less')));
-      await tap(tester, find.byKey(const Key('period-duration-less')));
-      expect(
-        find.text('Hasta el 10 de octubre de 2026, inclusive.'),
-        findsOneWidget,
-      );
-      await tap(tester, find.byKey(const Key('period-discard-changes')));
-      expect(find.text('Duración: 5 días'), findsOneWidget);
-      expect(api.writes, 0);
-      await tap(tester, find.byKey(const Key('period-duration-less')));
-      await tap(tester, find.byKey(const Key('period-duration-less')));
-      await tap(tester, find.byKey(const Key('period-save-changes')));
-      await tap(tester, find.text('Confirmar'));
-      expect(api.writes, 1);
-      expect(api.period.durationDays, 3);
-      expect(find.text('Período actualizado'), findsOneWidget);
-      expect(
-        tester.getSemantics(find.byKey(const Key('day-2026-10-10'))).label,
-        contains('período registrado'),
-      );
-      expect(
-        tester.getSemantics(find.byKey(const Key('day-2026-10-11'))).label,
-        isNot(contains('período registrado')),
-      );
-      expect(tester.takeException(), isNull);
-      semantics.dispose();
-    },
-  );
-
-  testWidgets(
-    'editing through history retries errors, updates day list and refreshes history',
+    'shortening from history retries errors, updates day list and refreshes history',
     (tester) async {
       final api = _Api()..fail = true;
       await showPage(tester, PeriodHistoryScreen(apiClient: api));
       await tap(tester, find.byKey(const Key('history-period-1')));
       await tap(tester, find.byTooltip('Editar período'));
-      await tap(tester, find.byKey(const Key('period-duration-less')));
-      await tap(tester, find.byKey(const Key('period-duration-less')));
-      await tap(tester, find.byKey(const Key('period-duration-less')));
-      await tap(tester, find.byKey(const Key('period-duration-less')));
-      await tap(tester, find.byKey(const Key('period-save-changes')));
+      // A middle day ends the period the day before.
+      await tap(tester, find.byKey(const Key('edit-day-2026-10-09')));
+      await tap(tester, find.byKey(const Key('save-periods')));
       await tap(tester, find.text('Confirmar'));
       expect(
-        find.text('No pudimos guardar el período. Intentá de nuevo.'),
+        find.text('No pudimos guardar todos los cambios. Intentá de nuevo.'),
         findsOneWidget,
       );
       expect(api.period.durationDays, 5);
       api.fail = false;
-      await tap(tester, find.byKey(const Key('period-save-changes')));
+      await tap(tester, find.byKey(const Key('save-periods')));
       await tap(tester, find.text('Confirmar'));
       expect(
         find.byKey(const Key('period-detail-day-2026-10-08')),

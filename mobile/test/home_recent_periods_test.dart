@@ -184,7 +184,8 @@ void main() {
 
     // Register today from Inicio.
     await _tap(tester, find.byKey(const Key('home-period-action')));
-    await _tap(tester, find.text('Confirmar inicio'));
+    await _tap(tester, find.byKey(const Key('edit-day-2026-10-21')));
+    await _tap(tester, find.byKey(const Key('save-periods')));
     await _openTab(tester, 'inicio');
     await tester.ensureVisible(find.byKey(const Key('recent-periods')));
     expect(
@@ -196,8 +197,8 @@ void main() {
     await _openTab(tester, 'calendario');
     await _tap(tester, find.byKey(const Key('day-2026-10-02')));
     await _tap(tester, find.byKey(const Key('day-period-action')));
-    await _tap(tester, find.byKey(const Key('period-start-later')));
-    await _tap(tester, find.byKey(const Key('period-save-changes')));
+    await _tap(tester, find.byKey(const Key('edit-day-2026-10-01')));
+    await _tap(tester, find.byKey(const Key('save-periods')));
     await _tap(tester, find.text('Confirmar'));
     await _openTab(tester, 'inicio');
     await tester.ensureVisible(find.byKey(const Key('recent-periods')));

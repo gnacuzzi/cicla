@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../symptoms/symptom_screen.dart';
-import '../calendar/period_inline_editor.dart';
+import '../calendar/period_calendar_editor.dart';
 import '../calendar/period_delete_dialog.dart';
 import '../theme/cicla_app_bar.dart';
 import '../theme/cicla_theme.dart';
@@ -31,22 +31,11 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
   bool _failed = false;
   int _loadVersion = 0;
 
-  /// The card shows a summary; the -/+ controls appear after tapping edit.
-  bool _editing = false;
-  late final _edit = PeriodEditController(widget.period, widget.apiClient)
-    ..addListener(() => setState(() {}));
-
   @override
   void initState() {
     super.initState();
     _period = widget.period;
     _load();
-  }
-
-  @override
-  void dispose() {
-    _edit.dispose();
-    super.dispose();
   }
 
   Future<void> _load() async {
@@ -76,11 +65,6 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
     if (mounted) await _load();
   }
 
-  void _cancelEditing() => setState(() {
-    _edit.discard();
-    _editing = false;
-  });
-
   Future<void> _delete() async {
     final deleted = await deletePeriodWithConfirmation(
       context,
@@ -90,13 +74,23 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
     if (mounted && deleted) Navigator.of(context).pop();
   }
 
-  Future<void> _savePeriod() async {
-    final updated = await _edit.save(context);
-    if (updated == null || !mounted) return;
-    setState(() {
-      _period = updated;
-      _editing = false;
-    });
+  /// Edits in the shared period calendar; afterwards this period may have
+  /// new dates, or be gone if its days were removed or joined another one.
+  Future<void> _editPeriods() async {
+    final saved = await openPeriodEditor(
+      context,
+      apiClient: widget.apiClient,
+      focus: _period.start,
+    );
+    if (!saved || !mounted) return;
+    final periods = await widget.apiClient.getPeriods();
+    if (!mounted) return;
+    final same = periods.where((period) => period.id == _period.id);
+    if (same.isEmpty) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() => _period = same.first);
     await _load();
   }
 
@@ -110,60 +104,23 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
       appBar: ciclaAppBar(
         context,
         'Período',
-        actions: _editing
-            ? null
-            : [
-                _HeaderAction(
-                  tooltip: 'Editar período',
-                  icon: Icons.edit_outlined,
-                  color: CiclaColors.primaryStrong,
-                  onPressed: () => setState(() => _editing = true),
-                ),
-                const SizedBox(width: CiclaSpace.xs),
-                _HeaderAction(
-                  tooltip: 'Eliminar período',
-                  icon: Icons.delete_outline,
-                  color: CiclaColors.error,
-                  onPressed: _delete,
-                ),
-                const SizedBox(width: CiclaSpace.md),
-              ],
+        actions: [
+          _HeaderAction(
+            tooltip: 'Editar período',
+            icon: Icons.edit_outlined,
+            color: CiclaColors.primaryStrong,
+            onPressed: _editPeriods,
+          ),
+          const SizedBox(width: CiclaSpace.xs),
+          _HeaderAction(
+            tooltip: 'Eliminar período',
+            icon: Icons.delete_outline,
+            color: CiclaColors.error,
+            onPressed: _delete,
+          ),
+          const SizedBox(width: CiclaSpace.md),
+        ],
       ),
-      bottomNavigationBar: _editing
-          ? DecoratedBox(
-              decoration: const BoxDecoration(
-                color: CiclaColors.surface,
-                border: Border(top: BorderSide(color: CiclaColors.border)),
-              ),
-              child: SafeArea(
-                minimum: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextButton(
-                        key: const Key('period-discard-changes'),
-                        onPressed: _edit.saving ? null : _cancelEditing,
-                        child: const Text('Cancelar'),
-                      ),
-                    ),
-                    const SizedBox(width: CiclaSpace.xs),
-                    Expanded(
-                      flex: 2,
-                      child: FilledButton(
-                        key: const Key('period-save-changes'),
-                        onPressed: _edit.saving || !_edit.dirty
-                            ? null
-                            : _savePeriod,
-                        child: Text(
-                          _edit.saving ? 'Guardando…' : 'Guardar cambios',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          : null,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -176,69 +133,65 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
                 children: [
                   Container(
                     key: const Key('period-summary'),
-                    padding: EdgeInsets.fromLTRB(18, 18, 18, _editing ? 4 : 18),
+                    padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
                       color: CiclaColors.surface,
                       borderRadius: BorderRadius.circular(CiclaRadius.lg),
                       boxShadow: CiclaShadows.card,
                     ),
-                    child: _editing
-                        ? InlinePeriodEditor(controller: _edit)
-                        : Row(
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: CiclaColors.menstruationSoft,
+                            borderRadius: BorderRadius.circular(CiclaRadius.sm),
+                          ),
+                          child: const Icon(
+                            Icons.water_drop_outlined,
+                            size: 22,
+                            color: CiclaColors.menstruation,
+                          ),
+                        ),
+                        const SizedBox(width: CiclaSpace.sm + 2),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                width: 48,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  color: CiclaColors.menstruationSoft,
-                                  borderRadius: BorderRadius.circular(
-                                    CiclaRadius.sm,
-                                  ),
+                              Text(
+                                rangeLabel(
+                                  _period.start,
+                                  _period.end,
+                                  withYear: true,
                                 ),
-                                child: const Icon(
-                                  Icons.water_drop_outlined,
-                                  size: 22,
-                                  color: CiclaColors.menstruation,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              const SizedBox(width: CiclaSpace.sm + 2),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      rangeLabel(
-                                        _period.start,
-                                        _period.end,
-                                        withYear: true,
-                                      ),
-                                      style: const TextStyle(
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    if (ongoing) ...[
-                                      const SizedBox(height: 2),
-                                      const Text(
-                                        'En curso',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: CiclaColors.primaryStrong,
-                                        ),
-                                      ),
-                                    ],
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Duración: $days ${days == 1 ? 'día' : 'días'}',
-                                      key: const Key('period-duration'),
-                                      style: CiclaText.secondary,
-                                    ),
-                                  ],
+                              if (ongoing) ...[
+                                const SizedBox(height: 2),
+                                const Text(
+                                  'En curso',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: CiclaColors.primaryStrong,
+                                  ),
                                 ),
+                              ],
+                              const SizedBox(height: 2),
+                              Text(
+                                'Duración: $days ${days == 1 ? 'día' : 'días'}',
+                                key: const Key('period-duration'),
+                                style: CiclaText.secondary,
                               ),
                             ],
                           ),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: CiclaSpace.lg),
                   Semantics(

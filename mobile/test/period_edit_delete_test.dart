@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
-import 'package:cicla_mobile/src/calendar/cycle_calendar_screen.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/history/period_history_screen.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
@@ -160,27 +159,27 @@ void main() {
   );
 
   testWidgets(
-    'start correction can cancel symptom removal, retry and refresh history',
+    'start correction in the period calendar warns, retries and refreshes history',
     (tester) async {
       final api = _Api();
       await _show(tester, PeriodHistoryScreen(apiClient: api));
       await _tap(tester, find.byKey(const Key('history-period-7')));
       await _tap(tester, find.byTooltip('Editar período'));
-      await _tap(tester, find.byKey(const Key('period-start-later')));
-      await _tap(tester, find.byKey(const Key('period-start-later')));
-      await _tap(tester, find.byKey(const Key('period-save-changes')));
+      await _tap(tester, find.byKey(const Key('edit-day-2026-10-08')));
+      await _tap(tester, find.byKey(const Key('edit-day-2026-10-09')));
+      await _tap(tester, find.byKey(const Key('save-periods')));
       expect(find.textContaining('Se eliminarán los síntomas'), findsOneWidget);
       await _tap(tester, find.text('Cancelar').last);
       expect(api.writes, 0);
       api.fail = true;
-      await _tap(tester, find.byKey(const Key('period-save-changes')));
+      await _tap(tester, find.byKey(const Key('save-periods')));
       await _tap(tester, find.text('Confirmar'));
       expect(
-        find.text('No pudimos guardar el período. Intentá de nuevo.'),
+        find.text('No pudimos guardar todos los cambios. Intentá de nuevo.'),
         findsOneWidget,
       );
       api.fail = false;
-      await _tap(tester, find.byKey(const Key('period-save-changes')));
+      await _tap(tester, find.byKey(const Key('save-periods')));
       await _tap(tester, find.text('Confirmar'));
       expect(api.period.startDate, '2026-10-10');
       expect(api.period.durationDays, 3);
@@ -188,6 +187,7 @@ void main() {
         find.byKey(const Key('period-detail-day-2026-10-08')),
         findsNothing,
       );
+      expect(find.text('10 – 12 de octubre de 2026'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
       // The history row shows the new duration (the average card does too).
@@ -232,148 +232,4 @@ void main() {
       expect(find.text('Todavía no registraste períodos.'), findsOneWidget);
     },
   );
-
-  testWidgets('calendar start correction and deletion refresh day markers', (
-    tester,
-  ) async {
-    final api = _Api();
-    await _show(
-      tester,
-      CycleCalendarScreen(
-        config: _config,
-        apiClient: api,
-        today: DateTime(2026, 10, 8),
-      ),
-    );
-    await _tap(tester, find.byKey(const Key('day-2026-10-08')));
-    await _tap(tester, find.byKey(const Key('day-period-action')));
-    await _tap(tester, find.byKey(const Key('period-start-later')));
-    await _tap(tester, find.byKey(const Key('period-start-later')));
-    await _tap(tester, find.byKey(const Key('period-save-changes')));
-    await _tap(tester, find.text('Confirmar'));
-    final semantics = tester.ensureSemantics();
-    expect(
-      tester.getSemantics(find.byKey(const Key('day-2026-10-08'))).label,
-      isNot(contains('período registrado')),
-    );
-    await _tap(tester, find.byKey(const Key('day-2026-10-10')));
-    await _tap(tester, find.byKey(const Key('day-period-action')));
-    await _tap(tester, find.text('Eliminar período'));
-    await _tap(tester, find.text('Eliminar'));
-    expect(api.deleted, isTrue);
-    expect(
-      tester.getSemantics(find.byKey(const Key('day-2026-10-10'))).label,
-      isNot(contains('período registrado')),
-    );
-    expect(tester.takeException(), isNull);
-    semantics.dispose();
-  });
-  testWidgets('start and duration are adjusted in place and saved once', (
-    tester,
-  ) async {
-    final api = _Api();
-    await _show(tester, PeriodHistoryScreen(apiClient: api));
-    await _tap(tester, find.byKey(const Key('history-period-7')));
-    // The card is a summary; edit and delete live in the header.
-    expect(find.text('8 – 12 de octubre de 2026'), findsOneWidget);
-    expect(find.byKey(const Key('period-start-later')), findsNothing);
-    expect(find.byTooltip('Eliminar período'), findsOneWidget);
-    expect(find.byKey(const Key('period-save-changes')), findsNothing);
-    final duration = find.byKey(const Key('period-duration'));
-    expect(tester.widget<Text>(duration).data, 'Duración: 5 días');
-
-    // Editing shows the -/+ in the card, with no dialog.
-    await _tap(tester, find.byTooltip('Editar período'));
-    expect(find.byType(Dialog), findsNothing);
-    expect(find.byTooltip('Eliminar período'), findsNothing);
-    expect(
-      tester
-          .widget<ButtonStyleButton>(
-            find.byKey(const Key('period-save-changes')),
-          )
-          .onPressed,
-      isNull,
-    );
-
-    await _tap(tester, find.byKey(const Key('period-start-later')));
-    expect(find.text('9 de octubre de 2026'), findsOneWidget);
-    expect(tester.widget<Text>(duration).data, 'Duración: 4 días');
-    await _tap(tester, find.byKey(const Key('period-duration-more')));
-    await _tap(tester, find.byKey(const Key('period-duration-more')));
-    expect(tester.widget<Text>(duration).data, 'Duración: 6 días');
-    expect(
-      find.text('Hasta el 14 de octubre de 2026, inclusive.'),
-      findsOneWidget,
-    );
-    expect(api.writes, 0);
-
-    api.pending = Completer<void>();
-    await _tap(tester, find.byKey(const Key('period-save-changes')));
-    await _tap(tester, find.text('Confirmar'));
-    expect(api.writes, 1);
-    expect(find.text('Guardando…'), findsOneWidget);
-    expect(
-      tester
-          .widget<IconButton>(
-            find.descendant(
-              of: find.byKey(const Key('period-start-earlier')),
-              matching: find.byType(IconButton),
-            ),
-          )
-          .onPressed,
-      isNull,
-    );
-    api.pending!.complete();
-    await tester.pumpAndSettle();
-    expect(api.period.startDate, '2026-10-09');
-    expect(api.period.durationDays, 6);
-    expect(api.period.end, DateTime(2026, 10, 14));
-    expect(find.byKey(const Key('period-save-changes')), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('editing keeps every control in place', (tester) async {
-    final api = _Api();
-    await _show(
-      tester,
-      CycleCalendarScreen(
-        config: _config,
-        apiClient: api,
-        today: DateTime(2026, 10, 8),
-      ),
-    );
-    await _tap(tester, find.byKey(const Key('day-2026-10-08')));
-    await _tap(tester, find.byKey(const Key('day-period-action')));
-    final more = find.byKey(const Key('period-duration-more'));
-    final stepper = tester.getTopLeft(more);
-    final primary = tester.getTopLeft(
-      find.widgetWithText(FilledButton, 'Listo'),
-    );
-    final secondary = tester.getTopLeft(find.text('Eliminar período'));
-    await tester.tap(more);
-    await tester.pumpAndSettle();
-    // The bottom button becomes "Guardar cambios" and "Eliminar" becomes
-    // "Descartar cambios", each in the same place.
-    expect(tester.getTopLeft(more), stepper);
-    expect(find.text('Listo'), findsNothing);
-    expect(
-      tester.getTopLeft(find.byKey(const Key('period-save-changes'))),
-      primary,
-    );
-    expect(tester.getTopLeft(find.text('Descartar cambios')).dy, secondary.dy);
-    await _tap(tester, find.byKey(const Key('period-discard-changes')));
-    expect(find.text('Listo'), findsOneWidget);
-    expect(api.writes, 0);
-
-    await tester.tap(find.byTooltip('Cerrar'));
-    await tester.pumpAndSettle();
-    await _show(tester, PeriodHistoryScreen(apiClient: api));
-    await _tap(tester, find.byKey(const Key('history-period-7')));
-    await _tap(tester, find.byTooltip('Editar período'));
-    final detailStepper = tester.getTopLeft(more);
-    await tester.tap(more);
-    await tester.pumpAndSettle();
-    expect(tester.getTopLeft(more), detailStepper);
-    expect(find.byKey(const Key('period-save-changes')), findsOneWidget);
-  });
 }

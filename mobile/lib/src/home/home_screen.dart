@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
+import '../calendar/period_calendar_editor.dart';
 import '../history/period_history_screen.dart';
 import '../history/period_row.dart';
 import '../symptoms/symptom_screen.dart';
@@ -18,7 +19,6 @@ class HomeScreen extends StatefulWidget {
     required this.firstName,
     required this.sync,
     required this.onOpenCalendar,
-    required this.onOpenToday,
     this.today,
   });
 
@@ -29,8 +29,6 @@ class HomeScreen extends StatefulWidget {
   final CycleSync sync;
   final VoidCallback onOpenCalendar;
 
-  /// Opens today's period sheet in the calendar, as its day card does.
-  final VoidCallback onOpenToday;
   final DateTime? today;
 
   @override
@@ -95,6 +93,17 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
 
+  /// The same period editor as the calendar, on today's month.
+  Future<void> _editPeriods() async {
+    final saved = await openPeriodEditor(
+      context,
+      apiClient: widget.apiClient,
+      focus: _today,
+      today: _today,
+    );
+    if (saved && mounted) widget.sync.periodsChanged();
+  }
+
   Future<void> _openHistory() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -120,7 +129,6 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final latest = _loading || _failed ? null : _latest;
-    final inPeriod = latest != null && !_today.isAfter(latest.end);
     final weekday = weekdayNames[_today.weekday - 1];
     return Scaffold(
       body: SafeArea(
@@ -182,10 +190,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     Expanded(
                       child: FilledButton.icon(
                         key: const Key('home-period-action'),
-                        onPressed: widget.onOpenToday,
-                        icon: const Icon(Icons.water_drop_outlined, size: 18),
-                        label: Text(
-                          inPeriod ? 'Ver período' : 'Registrar período',
+                        onPressed: _loading ? null : _editPeriods,
+                        icon: const Icon(
+                          Icons.edit_calendar_outlined,
+                          size: 18,
+                        ),
+                        label: const Text(
+                          'Editar período',
                           textAlign: TextAlign.center,
                         ),
                         style: FilledButton.styleFrom(

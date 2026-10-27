@@ -9,7 +9,7 @@ import '../symptoms/symptom_screen.dart';
 import '../theme/cicla_banner.dart';
 import '../theme/cicla_theme.dart';
 import 'calendar_dates.dart';
-import 'period_start_sheet.dart';
+import 'period_calendar_editor.dart';
 
 class CycleCalendarScreen extends StatefulWidget {
   const CycleCalendarScreen({
@@ -40,7 +40,6 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
   final Map<DateTime, PeriodRegistration> _periodsByDay = {};
   bool _loading = true;
   bool _loadFailed = false;
-  DateTime? _pendingDay;
   int _symptomsRevision = 0;
   int _seenRevision = 0;
   double _dragDistance = 0;
@@ -53,14 +52,12 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     _month = DateTime(_today.year, _today.month);
     _seenRevision = widget.sync?.revision.value ?? 0;
     widget.sync?.revision.addListener(_onSyncRevision);
-    widget.sync?.openDayRequests.addListener(_onOpenDayRequest);
     _loadPeriods();
   }
 
   @override
   void dispose() {
     widget.sync?.revision.removeListener(_onSyncRevision);
-    widget.sync?.openDayRequests.removeListener(_onOpenDayRequest);
     super.dispose();
   }
 
@@ -69,16 +66,6 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     if (revision == _seenRevision) return;
     _seenRevision = revision;
     _loadPeriods();
-  }
-
-  void _onOpenDayRequest() {
-    final day = widget.sync!.openDayRequests.value?.$2;
-    if (day == null) return;
-    if (_loading) {
-      _pendingDay = day;
-    } else {
-      _openDay(day);
-    }
   }
 
   /// Tells Inicio that periods changed, without reloading this tab again.
@@ -109,11 +96,6 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
       if (mounted) setState(() => _loadFailed = true);
     } finally {
       if (mounted) setState(() => _loading = false);
-    }
-    final pending = _pendingDay;
-    if (mounted && pending != null && !_loadFailed) {
-      _pendingDay = null;
-      await _openDay(pending);
     }
   }
 
@@ -167,75 +149,18 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     _month = DateTime(day.year, day.month);
   });
 
-  PeriodRegistration? _previousPeriod(DateTime day) {
-    final candidates =
-        _periods.values.where((period) {
-          final end = period.end;
-          final gap = DateTime.utc(
-            day.year,
-            day.month,
-            day.day,
-          ).difference(DateTime.utc(end.year, end.month, end.day)).inDays;
-          return gap == 1 || gap == 2;
-        }).toList()..sort((a, b) {
-          final byEnd = b.end.compareTo(a.end);
-          return byEnd == 0 ? b.id.compareTo(a.id) : byEnd;
-        });
-    return candidates.isEmpty ? null : candidates.first;
-  }
-
-  Future<void> _openDay(DateTime day, {bool offerExtension = true}) async {
-    if (_loading || _loadFailed) return;
-    setState(() {
-      _selected = day;
-      _month = DateTime(day.year, day.month);
-    });
-    bool deleted = false;
-    bool changed = false;
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (context) => PeriodStartSheet(
-        date: day,
-        apiClient: widget.apiClient,
-        registration: _periodsByDay[day],
-        previousPeriod: offerExtension && !_periodsByDay.containsKey(day)
-            ? _previousPeriod(day)
-            : null,
-        onDeleted: () => deleted = true,
-        onUpdated: (updated) {
-          changed = true;
-          setState(() {
-            _periods[updated.id] = updated;
-            final periods = _periods.values.toList();
-            _periodStarts.clear();
-            _periodsByDay.clear();
-            for (final period in periods) {
-              _addPeriod(period);
-            }
-          });
-        },
-        onSave: () async {
-          final registration = await widget.apiClient.createPeriod(day);
-          changed = true;
-          if (mounted) {
-            setState(() => _addPeriod(registration));
-          }
-        },
-      ),
+  /// Opens the period editor on the selected day's month; every period is
+  /// edited there.
+  Future<void> _editPeriods() async {
+    final saved = await openPeriodEditor(
+      context,
+      apiClient: widget.apiClient,
+      focus: _selected,
+      today: _today,
     );
-    if (!mounted) return;
-    if (deleted) await _loadPeriods();
-    if (deleted || changed) _notifyPeriodsChanged();
-    if (!mounted) return;
-    if (saved == true) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Inicio de período guardado · ${dateLabel(day)}'),
-        ),
-      );
-    }
+    if (!saved || !mounted) return;
+    await _loadPeriods();
+    _notifyPeriodsChanged();
   }
 
   @override
@@ -454,7 +379,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                   period: ready ? _periodsByDay[_selected] : null,
                   apiClient: widget.apiClient,
                   symptomsRevision: _symptomsRevision,
-                  onPeriodAction: ready ? () => _openDay(_selected) : null,
+                  onPeriodAction: ready ? _editPeriods : null,
                   onRegisterSymptom: _openSymptoms,
                 ),
               ],
@@ -561,11 +486,8 @@ class _SelectedDayCard extends StatelessWidget {
                 child: OutlinedButton.icon(
                   key: const Key('day-period-action'),
                   onPressed: onPeriodAction,
-                  icon: const Icon(Icons.water_drop_outlined, size: 18),
-                  label: Text(
-                    period == null ? 'Registrar período' : 'Ver período',
-                    textAlign: TextAlign.center,
-                  ),
+                  icon: const Icon(Icons.edit_calendar_outlined, size: 18),
+                  label: Text('Editar período', textAlign: TextAlign.center),
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
                       horizontal: CiclaSpace.sm,
