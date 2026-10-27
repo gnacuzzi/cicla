@@ -165,6 +165,7 @@ void main() {
       final api = _Api();
       await _show(tester, PeriodHistoryScreen(apiClient: api));
       await _tap(tester, find.byKey(const Key('history-period-7')));
+      await _tap(tester, find.byTooltip('Editar período'));
       await _tap(tester, find.byKey(const Key('period-start-later')));
       await _tap(tester, find.byKey(const Key('period-start-later')));
       await _tap(tester, find.byKey(const Key('period-save-changes')));
@@ -208,10 +209,10 @@ void main() {
       final api = _Api();
       await _show(tester, PeriodHistoryScreen(apiClient: api));
       await _tap(tester, find.byKey(const Key('history-period-7')));
-      await _tap(tester, find.text('Eliminar período'));
+      await _tap(tester, find.byTooltip('Eliminar período'));
       await _tap(tester, find.text('Cancelar'));
       expect(api.writes, 0);
-      await _tap(tester, find.text('Eliminar período'));
+      await _tap(tester, find.byTooltip('Eliminar período'));
       api.fail = true;
       await _tap(tester, find.text('Eliminar'));
       expect(
@@ -273,15 +274,26 @@ void main() {
     final api = _Api();
     await _show(tester, PeriodHistoryScreen(apiClient: api));
     await _tap(tester, find.byKey(const Key('history-period-7')));
-    expect(
-      tester.getCenter(find.widgetWithText(TextButton, 'Eliminar período')).dx,
-      closeTo(195, 0.1),
-    );
-    // No editing dialog: the -/+ live in the card itself.
-    expect(find.byTooltip('Editar período'), findsNothing);
+    // The card is a summary; edit and delete live in the header.
+    expect(find.text('8 – 12 de octubre de 2026'), findsOneWidget);
+    expect(find.byKey(const Key('period-start-later')), findsNothing);
+    expect(find.byTooltip('Eliminar período'), findsOneWidget);
     expect(find.byKey(const Key('period-save-changes')), findsNothing);
     final duration = find.byKey(const Key('period-duration'));
     expect(tester.widget<Text>(duration).data, 'Duración: 5 días');
+
+    // Editing shows the -/+ in the card, with no dialog.
+    await _tap(tester, find.byTooltip('Editar período'));
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.byTooltip('Eliminar período'), findsNothing);
+    expect(
+      tester
+          .widget<ButtonStyleButton>(
+            find.byKey(const Key('period-save-changes')),
+          )
+          .onPressed,
+      isNull,
+    );
 
     await _tap(tester, find.byKey(const Key('period-start-later')));
     expect(find.text('9 de octubre de 2026'), findsOneWidget);
@@ -357,6 +369,7 @@ void main() {
     await tester.pumpAndSettle();
     await _show(tester, PeriodHistoryScreen(apiClient: api));
     await _tap(tester, find.byKey(const Key('history-period-7')));
+    await _tap(tester, find.byTooltip('Editar período'));
     final detailStepper = tester.getTopLeft(more);
     await tester.tap(more);
     await tester.pumpAndSettle();

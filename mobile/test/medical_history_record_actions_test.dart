@@ -104,6 +104,7 @@ void registerMedicalHistoryRecordActionsTests() {
       );
 
       // Shortening a period preserves the shared warning about removed symptoms.
+      await _tap(tester, find.byTooltip('Editar período'));
       await _tap(tester, find.byKey(const Key('period-start-later')));
       final writesBeforeCorrection = backend.writes.length;
       await _tap(tester, find.byKey(const Key('period-save-changes')));
@@ -131,10 +132,10 @@ void registerMedicalHistoryRecordActionsTests() {
       );
       expect(find.text('Duración: 4 días'), findsOneWidget);
 
-      await _tap(tester, find.text('Eliminar período'));
+      await _tap(tester, find.byTooltip('Eliminar período'));
       await _tap(tester, find.text('Cancelar'));
       expect(backend.periods.map((period) => period['id']), [7, 8]);
-      await _tap(tester, find.text('Eliminar período'));
+      await _tap(tester, find.byTooltip('Eliminar período'));
       backend.failOnce.add('DELETE /api/periods/7');
       await _tap(tester, find.text('Eliminar'));
       expect(
@@ -383,7 +384,7 @@ void registerMedicalHistoryDeletionTests() {
           tester,
           find.byKey(const Key('medical-history-menstruation-7')),
         );
-        await _tap(tester, find.text('Eliminar período'));
+        await _tap(tester, find.byTooltip('Eliminar período'));
         await _tap(tester, find.text('Eliminar'));
         expect(
           find.byKey(const Key('medical-history-menstruation-7')),

@@ -209,7 +209,7 @@ void main() {
     // Delete one through the history.
     await _tap(tester, find.text('Ver todos'));
     await _tap(tester, find.byKey(const Key('history-period-2')));
-    await _tap(tester, find.text('Eliminar período'));
+    await _tap(tester, find.byTooltip('Eliminar período'));
     await _tap(tester, find.text('Eliminar'));
     await tester.pageBack();
     await tester.pumpAndSettle();

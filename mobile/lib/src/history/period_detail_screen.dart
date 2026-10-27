@@ -30,6 +30,9 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
   bool _loading = true;
   bool _failed = false;
   int _loadVersion = 0;
+
+  /// The card shows a summary; the -/+ controls appear after tapping edit.
+  bool _editing = false;
   late final _edit = PeriodEditController(widget.period, widget.apiClient)
     ..addListener(() => setState(() {}));
 
@@ -73,6 +76,11 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
     if (mounted) await _load();
   }
 
+  void _cancelEditing() => setState(() {
+    _edit.discard();
+    _editing = false;
+  });
+
   Future<void> _delete() async {
     final deleted = await deletePeriodWithConfirmation(
       context,
@@ -85,7 +93,10 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
   Future<void> _savePeriod() async {
     final updated = await _edit.save(context);
     if (updated == null || !mounted) return;
-    setState(() => _period = updated);
+    setState(() {
+      _period = updated;
+      _editing = false;
+    });
     await _load();
   }
 
@@ -94,10 +105,31 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
     final today = DateUtils.dateOnly(DateTime.now());
     final ongoing =
         !_period.start.isAfter(today) && !today.isAfter(_period.end);
+    final days = _period.durationDays;
     return Scaffold(
-      appBar: ciclaAppBar(context, 'Período'),
-      // Appears at the bottom while editing, so the card above never moves.
-      bottomNavigationBar: _edit.dirty
+      appBar: ciclaAppBar(
+        context,
+        'Período',
+        actions: _editing
+            ? null
+            : [
+                _HeaderAction(
+                  tooltip: 'Editar período',
+                  icon: Icons.edit_outlined,
+                  color: CiclaColors.primaryStrong,
+                  onPressed: () => setState(() => _editing = true),
+                ),
+                const SizedBox(width: CiclaSpace.xs),
+                _HeaderAction(
+                  tooltip: 'Eliminar período',
+                  icon: Icons.delete_outline,
+                  color: CiclaColors.error,
+                  onPressed: _delete,
+                ),
+                const SizedBox(width: CiclaSpace.md),
+              ],
+      ),
+      bottomNavigationBar: _editing
           ? DecoratedBox(
               decoration: const BoxDecoration(
                 color: CiclaColors.surface,
@@ -110,8 +142,8 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
                     Expanded(
                       child: TextButton(
                         key: const Key('period-discard-changes'),
-                        onPressed: _edit.saving ? null : _edit.discard,
-                        child: const Text('Descartar'),
+                        onPressed: _edit.saving ? null : _cancelEditing,
+                        child: const Text('Cancelar'),
                       ),
                     ),
                     const SizedBox(width: CiclaSpace.xs),
@@ -119,7 +151,9 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
                       flex: 2,
                       child: FilledButton(
                         key: const Key('period-save-changes'),
-                        onPressed: _edit.saving ? null : _savePeriod,
+                        onPressed: _edit.saving || !_edit.dirty
+                            ? null
+                            : _savePeriod,
                         child: Text(
                           _edit.saving ? 'Guardando…' : 'Guardar cambios',
                         ),
@@ -141,77 +175,70 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
                 children: [
                   Container(
-                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 4),
+                    key: const Key('period-summary'),
+                    padding: EdgeInsets.fromLTRB(18, 18, 18, _editing ? 4 : 18),
                     decoration: BoxDecoration(
                       color: CiclaColors.surface,
                       borderRadius: BorderRadius.circular(CiclaRadius.lg),
                       boxShadow: CiclaShadows.card,
                     ),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 48,
-                              height: 48,
-                              decoration: BoxDecoration(
-                                color: CiclaColors.menstruationSoft,
-                                borderRadius: BorderRadius.circular(
-                                  CiclaRadius.sm,
+                    child: _editing
+                        ? InlinePeriodEditor(controller: _edit)
+                        : Row(
+                            children: [
+                              Container(
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: CiclaColors.menstruationSoft,
+                                  borderRadius: BorderRadius.circular(
+                                    CiclaRadius.sm,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.water_drop_outlined,
+                                  size: 22,
+                                  color: CiclaColors.menstruation,
                                 ),
                               ),
-                              child: const Icon(
-                                Icons.water_drop_outlined,
-                                size: 22,
-                                color: CiclaColors.menstruation,
-                              ),
-                            ),
-                            const SizedBox(width: CiclaSpace.sm + 2),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    rangeLabel(
-                                      _period.start,
-                                      _period.end,
-                                      withYear: true,
-                                    ),
-                                    style: const TextStyle(
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  if (ongoing) ...[
-                                    const SizedBox(height: 2),
-                                    const Text(
-                                      'En curso',
-                                      style: TextStyle(
-                                        fontSize: 13,
+                              const SizedBox(width: CiclaSpace.sm + 2),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      rangeLabel(
+                                        _period.start,
+                                        _period.end,
+                                        withYear: true,
+                                      ),
+                                      style: const TextStyle(
+                                        fontSize: 17,
                                         fontWeight: FontWeight.w700,
-                                        color: CiclaColors.primaryStrong,
                                       ),
                                     ),
+                                    if (ongoing) ...[
+                                      const SizedBox(height: 2),
+                                      const Text(
+                                        'En curso',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: CiclaColors.primaryStrong,
+                                        ),
+                                      ),
+                                    ],
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Duración: $days ${days == 1 ? 'día' : 'días'}',
+                                      key: const Key('period-duration'),
+                                      style: CiclaText.secondary,
+                                    ),
                                   ],
-                                ],
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: CiclaSpace.sm),
-                        const Divider(height: 1, color: CiclaColors.border),
-                        InlinePeriodEditor(controller: _edit),
-                        const Divider(height: 1, color: CiclaColors.border),
-                        TextButton.icon(
-                          onPressed: _edit.dirty ? null : _delete,
-                          style: TextButton.styleFrom(
-                            foregroundColor: CiclaColors.error,
+                            ],
                           ),
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          label: const Text('Eliminar período'),
-                        ),
-                      ],
-                    ),
                   ),
                   const SizedBox(height: CiclaSpace.lg),
                   Semantics(
@@ -252,4 +279,35 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
       ),
     );
   }
+}
+
+/// Round action in the header, matching the back button.
+class _HeaderAction extends StatelessWidget {
+  const _HeaderAction({
+    required this.tooltip,
+    required this.icon,
+    required this.color,
+    required this.onPressed,
+  });
+  final String tooltip;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: const BoxDecoration(
+      shape: BoxShape.circle,
+      boxShadow: CiclaShadows.card,
+    ),
+    child: IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        backgroundColor: CiclaColors.surface,
+        minimumSize: const Size(44, 44),
+      ),
+      icon: Icon(icon, size: 20, color: color),
+    ),
+  );
 }

@@ -179,6 +179,7 @@ void main() {
       final api = _Api()..fail = true;
       await showPage(tester, PeriodHistoryScreen(apiClient: api));
       await tap(tester, find.byKey(const Key('history-period-1')));
+      await tap(tester, find.byTooltip('Editar período'));
       await tap(tester, find.byKey(const Key('period-duration-less')));
       await tap(tester, find.byKey(const Key('period-duration-less')));
       await tap(tester, find.byKey(const Key('period-duration-less')));
