@@ -409,23 +409,6 @@ class CiclaApiClient {
     }
   }
 
-  Future<CycleSymptomSummary> getCycleSymptoms(DateTime startDate) async {
-    final response = await _personalRequest(
-      (headers) => _httpClient.get(
-        config.cycleSymptomsUri(_formatDate(startDate)),
-        headers: headers,
-      ),
-    );
-    if (response.statusCode != 200) {
-      throw CiclaApiException(
-        'Cycle symptoms failed with status ${response.statusCode}',
-      );
-    }
-    return CycleSymptomSummary.fromJson(
-      jsonDecode(response.body) as Map<String, dynamic>,
-    );
-  }
-
   Future<List<CompletedCycle>> getRecentCompletedCycles() async {
     final response = await _personalRequest(
       (headers) => _httpClient.get(config.recentCyclesUri, headers: headers),
@@ -944,42 +927,6 @@ class SymptomFrequency {
       SymptomFrequency(
         symptom: json['symptom'] as String,
         days: json['days'] as int,
-      );
-}
-
-class CycleSymptomSummary {
-  const CycleSymptomSummary({
-    required this.startDate,
-    required this.endDate,
-    required this.throughDate,
-    required this.symptoms,
-    required this.frequencies,
-  });
-  final String startDate;
-  final String? endDate;
-  final String throughDate;
-  final List<SymptomRegistration> symptoms;
-  final List<SymptomFrequency> frequencies;
-  DateTime get start => DateTime.parse(startDate);
-  DateTime get through => DateTime.parse(throughDate);
-  bool get isCurrent => endDate == null;
-
-  factory CycleSymptomSummary.fromJson(Map<String, dynamic> json) =>
-      CycleSymptomSummary(
-        startDate: json['startDate'] as String,
-        endDate: json['endDate'] as String?,
-        throughDate: json['throughDate'] as String,
-        symptoms: (json['symptoms'] as List<dynamic>)
-            .map(
-              (item) =>
-                  SymptomRegistration.fromJson(item as Map<String, dynamic>),
-            )
-            .toList(),
-        frequencies: (json['frequencies'] as List<dynamic>)
-            .map(
-              (item) => SymptomFrequency.fromJson(item as Map<String, dynamic>),
-            )
-            .toList(),
       );
 }
 
