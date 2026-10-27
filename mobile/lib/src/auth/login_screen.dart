@@ -5,6 +5,7 @@ import '../theme/cicla_aura_scaffold.dart';
 import '../theme/cicla_banner.dart';
 import '../theme/cicla_field_label.dart';
 import '../theme/cicla_glass_card.dart';
+import '../theme/cicla_logo.dart';
 import '../theme/cicla_theme.dart';
 import 'registration_screen.dart';
 import 'forgot_password_screen.dart';
@@ -173,6 +174,8 @@ class _LoginScreenState extends State<LoginScreen> {
         onPressed: _sending ? null : _register,
       ),
       children: [
+        const Center(child: CiclaLogo(size: 76)),
+        const SizedBox(height: CiclaSpace.md),
         Text(
           'cicla',
           textAlign: TextAlign.center,
