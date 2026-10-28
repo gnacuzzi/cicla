@@ -21,16 +21,66 @@ Future<void> _show(
   WidgetTester tester,
   CiclaApiClient api, {
   double width = 390,
+  String code = 'glucose',
+  bool settle = true,
 }) async {
   await tester.binding.setSurfaceSize(Size(width, 844));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     MaterialApp(
       theme: buildCiclaTheme(),
-      home: BiomarkerEvolutionScreen(apiClient: api),
+      home: BiomarkerMeasurementsScreen(apiClient: api, biomarkerCode: code),
     ),
   );
+  if (settle) await tester.pumpAndSettle();
+}
+
+/// Pull to refresh, as the screen has no refresh button.
+Future<void> _refresh(WidgetTester tester, {bool settle = true}) async {
+  unawaited(
+    tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh(),
+  );
+  if (settle) await tester.pumpAndSettle();
+}
+
+Future<void> _openRow(WidgetTester tester, int resultId) async {
+  final row = find.byKey(Key('evolution-measurement-$resultId'));
+  await tester.scrollUntilVisible(
+    row,
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  // Tall rows (multiline ranges) are tapped on their date line.
+  final date = find.descendant(of: row, matching: find.byType(Text)).first;
+  await tester.ensureVisible(date);
   await tester.pumpAndSettle();
+  await tester.tap(date);
+  await tester.pumpAndSettle();
+}
+
+Finder _inSheet(Finder finder) =>
+    find.descendant(of: find.byType(BottomSheet), matching: finder);
+
+/// Measurement rows from top to bottom.
+List<Key> _rowOrder(WidgetTester tester) {
+  final rows = find.byWidgetPredicate(
+    (widget) =>
+        widget.key is ValueKey<String> &&
+        (widget.key as ValueKey<String>).value.startsWith(
+          'evolution-measurement-',
+        ),
+    skipOffstage: false,
+  );
+  final elements = rows.evaluate().toList()
+    ..sort(
+      (a, b) => tester
+          .getTopLeft(find.byWidget(a.widget, skipOffstage: false))
+          .dy
+          .compareTo(
+            tester.getTopLeft(find.byWidget(b.widget, skipOffstage: false)).dy,
+          ),
+    );
+  return [for (final element in elements) element.widget.key!];
 }
 
 void main() {
@@ -155,45 +205,13 @@ void main() {
         } else {
           expect(point, findsNothing);
         }
-        final openTable = find.byKey(
-          const ValueKey('open-measurements-glucose'),
-        );
-        await tester.scrollUntilVisible(
-          openTable,
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.ensureVisible(openTable);
-        await tester.pumpAndSettle();
-        await tester.tap(openTable);
-        await tester.pumpAndSettle();
-        final tableReason = find.descendant(
-          of: find.byType(DataTable),
-          matching: find.text(scenario.message),
-        );
-        await tester.ensureVisible(tableReason);
-        await tester.pumpAndSettle();
-        await tester.tap(tableReason);
-        await tester.pumpAndSettle();
-        final sheet = find.byType(BottomSheet);
-        final sheetReason = find.descendant(
-          of: sheet,
-          matching: find.text(scenario.message),
-        );
+        await _openRow(tester, 501);
+        final sheetReason = _inSheet(find.text(scenario.message));
         expect(sheetReason, findsOneWidget);
         expect(tester.widget<Text>(sheetReason).maxLines, isNull);
-        expect(
-          find.descendant(of: sheet, matching: find.text('Sin clasificar')),
-          findsOneWidget,
-        );
+        expect(_inSheet(find.text('Sin clasificar')), findsOneWidget);
         if (scenario.reason == 'AMBIGUOUS_REFERENCE_RANGE') {
-          expect(
-            find.descendant(
-              of: sheet,
-              matching: find.text('Rango de referencia: $ambiguousRange'),
-            ),
-            findsOneWidget,
-          );
+          expect(_inSheet(find.text(ambiguousRange)), findsOneWidget);
         }
         final openAnalysis = find.byKey(const Key('evolution-open-analysis'));
         await tester.ensureVisible(openAnalysis);
@@ -276,13 +294,13 @@ void main() {
           findsOneWidget,
         );
       }
-      // A tap on a symbol retains the existing chart-to-table navigation.
-      await tester.tap(
-        find.byKey(const ValueKey('chart-point-glucose|mg/dL-503')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(BiomarkerMeasurementsScreen), findsOneWidget);
-      expect(tester.widget<DataTable>(find.byType(DataTable)).rows.length, 6);
+      // Every measurement, plotted or not, is listed below the chart.
+      for (final id in [501, 502, 503, 504, 505, 506]) {
+        expect(
+          find.byKey(Key('evolution-measurement-$id'), skipOffstage: false),
+          findsOneWidget,
+        );
+      }
       semantics.dispose();
       expect(tester.takeException(), isNull);
     },
@@ -313,8 +331,7 @@ void main() {
             ..['classificationReason'] = 'AMBIGUOUS_REFERENCE_RANGE',
         ],
       );
-      await tester.tap(find.byKey(const Key('refresh-evolution')));
-      await tester.pumpAndSettle();
+      await _refresh(tester);
       expect(
         tester.getSemantics(point).label,
         '01/08/2026: 120 mg/dL. Sin clasificar. El rango informado es ambiguo o depende de condiciones.',
@@ -348,7 +365,8 @@ void main() {
                   child: BiomarkerEvolutionChart(
                     series: evolution.series.single,
                     measurements: evolution.measurements,
-                    onOpen: () {},
+                    referenceRange:
+                        evolution.measurements.single.referenceRange,
                   ),
                 ),
               ),
@@ -357,9 +375,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      for (final label in ['Alto', 'Bajo', 'En rango', 'Sin clasificar']) {
-        expect(find.text(label), findsOneWidget);
-      }
+      // The legend only names the classifications in the chart.
+      expect(find.text('Alto'), findsOneWidget);
+      expect(find.text('Bajo'), findsNothing);
       final point = find.byKey(const ValueKey('chart-point-glucose|mg/dL-501'));
       await tester.longPress(point);
       await tester.pumpAndSettle();
@@ -401,7 +419,7 @@ void main() {
     ),
   ]) {
     testWidgets(
-      'keeps ${scenario.classification} consistent across table, measurement and analysis',
+      'keeps ${scenario.classification} consistent across list, measurement and analysis',
       (tester) async {
         final backend = _Backend();
         final measurement = _measurement(501, '2026-08-01', scenario.value)
@@ -439,11 +457,6 @@ void main() {
           ),
         ];
         await _show(tester, backend.client, width: 320);
-        final chart = find.byKey(const ValueKey('open-chart-glucose|mg/dL'));
-        await tester.ensureVisible(chart);
-        await tester.pumpAndSettle();
-        await tester.tap(chart);
-        await tester.pumpAndSettle();
 
         void checkBadge(Finder badge) {
           final label = find.descendant(of: badge, matching: find.byType(Text));
@@ -451,18 +464,22 @@ void main() {
           expect(tester.widget<Text>(label).style?.color, scenario.color);
         }
 
-        expect(find.text('Clasificación'), findsOneWidget);
-        final tableBadge = find.byKey(
+        final listBadge = find.byKey(
           const ValueKey('evolution-classification-501'),
         );
-        checkBadge(tableBadge);
-        // The new classification cell also opens the selected measurement.
-        await tester.ensureVisible(tableBadge);
+        await tester.scrollUntilVisible(
+          listBadge,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        checkBadge(listBadge);
+        // The badge belongs to the row, so it also opens the measurement.
+        await tester.ensureVisible(listBadge);
         await tester.pumpAndSettle();
-        await tester.tap(tableBadge);
+        await tester.tap(listBadge);
         await tester.pumpAndSettle();
         checkBadge(find.byKey(const Key('measurement-classification')));
-        expect(find.text('${scenario.value} mg/dL'), findsOneWidget);
+        expect(_inSheet(find.text('${scenario.value} mg/dL')), findsOneWidget);
         final openAnalysis = find.byKey(const Key('evolution-open-analysis'));
         await tester.ensureVisible(openAnalysis);
         await tester.tap(openAnalysis);
@@ -479,87 +496,63 @@ void main() {
   }
 
   testWidgets(
-    'overview lists all stored biomarkers with their own graphs and no single selector',
+    'shows the latest measurement first, then the chart and the list newest first',
     (tester) async {
       final backend = _Backend();
-      backend.analyses = [
-        _analysis(
-          results: [
-            _result(501, 'Glucosa', 'glucose'),
-            _result(601, 'TSH', 'tsh'),
-          ],
-        ),
-      ];
       await _show(tester, backend.client);
-      expect(find.text('Tus biomarcadores'), findsOneWidget);
       expect(find.text('Glucosa plasmática'), findsOneWidget);
-      expect(find.byType(DropdownButtonFormField<String>), findsNothing);
-      expect(find.byType(DataTable), findsNothing);
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('open-measurements-tsh')),
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Tirotrofina'), findsOneWidget);
+      expect(find.text('2 mediciones'), findsOneWidget);
+      final latest = find.byKey(const Key('evolution-latest'));
       expect(
-        backend.requests,
-        containsAll([
-          '/api/biomarkers/glucose/evolution',
-          '/api/biomarkers/tsh/evolution',
-        ]),
+        find.descendant(of: latest, matching: find.text('105 mg/dL')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: latest,
+          matching: find.text('1 de octubre de 2026 · Rango 70 - 110'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(DataTable), findsNothing);
+      expect(_rowOrder(tester), [
+        const Key('evolution-measurement-502'),
+        const Key('evolution-measurement-501'),
+      ]);
+      // Every column fits at phone width: nothing scrolls sideways.
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.right,
+        ),
+        findsNothing,
       );
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets(
-    'graph opens the chronological table and a row opens the result for that date',
-    (tester) async {
-      final backend = _Backend();
-      backend.evolutions['glucose'] = _evolution(
-        'glucose',
-        'Glucosa plasmática',
-        [
-          _measurement(502, '2026-10-01', 105),
-          _measurement(501, '2026-08-01', 92),
-        ],
-      );
-      await _show(tester, backend.client);
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('open-chart-glucose|mg/dL')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('open-chart-glucose|mg/dL')));
-      await tester.pumpAndSettle();
-      expect(find.byType(BiomarkerMeasurementsScreen), findsOneWidget);
-      expect(find.byType(BiomarkerEvolutionChart), findsNothing);
-      final table = tester.widget<DataTable>(find.byType(DataTable));
-      expect(
-        table.rows.map((row) => (row.cells.first.child as TextButton).key),
-        [
-          const Key('evolution-measurement-501'),
-          const Key('evolution-measurement-502'),
-        ],
-      );
-      // Clicking the value, rather than only the date button, selects the row.
-      await tester.tap(find.text('105'));
-      await tester.pumpAndSettle();
-      expect(find.text('Detalle de la medición'), findsOneWidget);
-      expect(find.text('105 mg/dL'), findsOneWidget);
-      expect(find.text('1 de octubre de 2026'), findsOneWidget);
-      expect(find.text('Rango de referencia: 70 - 110'), findsOneWidget);
-      expect(find.text('octubre.pdf'), findsOneWidget);
-      backend.failDocument = true;
-      await tester.tap(find.byKey(const Key('evolution-open-document')));
-      await tester.pumpAndSettle();
-      final viewer = tester.widget<BloodAnalysisDocumentScreen>(
-        find.byType(BloodAnalysisDocumentScreen),
-      );
-      expect(viewer.analysisId, 58);
-      expect(viewer.fileName, 'octubre.pdf');
-      expect(backend.requests.last, '/api/analyses/58/document');
-    },
-  );
+  testWidgets('a row opens the result for that date and its original PDF', (
+    tester,
+  ) async {
+    final backend = _Backend();
+    await _show(tester, backend.client);
+    await _openRow(tester, 502);
+    expect(_inSheet(find.text('1 de octubre de 2026')), findsOneWidget);
+    expect(_inSheet(find.text('Glucosa en sangre')), findsOneWidget);
+    expect(_inSheet(find.text('105 mg/dL')), findsOneWidget);
+    expect(_inSheet(find.text('70 - 110')), findsOneWidget);
+    expect(_inSheet(find.text('octubre.pdf')), findsOneWidget);
+    backend.failDocument = true;
+    await tester.tap(find.byKey(const Key('evolution-open-document')));
+    await tester.pumpAndSettle();
+    final viewer = tester.widget<BloodAnalysisDocumentScreen>(
+      find.byType(BloodAnalysisDocumentScreen),
+    );
+    expect(viewer.analysisId, 58);
+    expect(viewer.fileName, 'octubre.pdf');
+    expect(backend.requests.last, '/api/analyses/58/document');
+  });
 
   testWidgets(
     'opens each selected study and PDF while preserving complete conditional and ambiguous ranges',
@@ -617,28 +610,17 @@ void main() {
         measurements.reversed.toList(),
       );
       await _show(tester, backend.client, width: 320);
-      final chart = find.byKey(const ValueKey('open-chart-glucose|mg/dL'));
-      await tester.ensureVisible(chart);
-      await tester.pumpAndSettle();
-      await tester.tap(chart);
-      await tester.pumpAndSettle();
 
-      // Select the newer study first so the test cannot rely on list order.
-      for (final index in [1, 0]) {
+      // Select the older study first so the test cannot rely on list order.
+      for (final index in [0, 1]) {
         final measurement = measurements[index];
         final analysisId = measurement['analysisId'] as int;
         final fileName = (measurement['document'] as Map)['fileName'] as String;
-        final row = find.byKey(
-          Key('evolution-measurement-${measurement['resultId']}'),
-        );
 
         Future<void> openMeasurement() async {
-          await tester.ensureVisible(row);
-          await tester.pumpAndSettle();
-          await tester.tap(row);
-          await tester.pumpAndSettle();
+          await _openRow(tester, measurement['resultId'] as int);
           expect(
-            find.text('Rango de referencia: ${ranges[index]}'),
+            _inSheet(find.text(ranges[index], skipOffstage: false)),
             findsOneWidget,
           );
         }
@@ -754,13 +736,13 @@ void main() {
         {'minimum': '0', 'maximum': '5', 'originalText': ' '},
       ];
       const expectedRanges = [
-        '70,0 – 100,0 mg/dL',
-        '70 – 110',
-        'Desde 90',
-        'Hasta 200',
-        'No informado',
-        'No informado',
-        '0 – 5',
+        'Rango 70,0 – 100,0 mg/dL',
+        'Rango 70 – 110',
+        'Rango Desde 90',
+        'Rango Hasta 200',
+        'Rango no informado',
+        'Rango no informado',
+        'Rango 0 – 5',
       ];
       final backend = _Backend();
       backend.evolutions['glucose'] = _evolution(
@@ -776,29 +758,29 @@ void main() {
         ],
       );
       await _show(tester, backend.client);
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('open-chart-glucose|mg/dL')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('open-chart-glucose|mg/dL')));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Rango de referencia'), findsOneWidget);
       for (var index = 0; index < expectedRanges.length; index++) {
         final range = tester.widget<Text>(
-          find.byKey(ValueKey('evolution-range-${501 + index}')),
+          find.byKey(
+            ValueKey('evolution-range-${501 + index}'),
+            skipOffstage: false,
+          ),
         );
         expect(range.data, expectedRanges[index]);
       }
-      // A tap on the range cell selects that date's result, just like the other cells.
-      final rangeCell = find.byKey(const ValueKey('evolution-range-502'));
-      await tester.ensureVisible(rangeCell);
+      // A tap on the range selects that date's result, like the rest of the row.
+      final rangeText = find.byKey(const ValueKey('evolution-range-502'));
+      await tester.scrollUntilVisible(
+        rangeText,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(rangeText);
       await tester.pumpAndSettle();
-      await tester.tap(rangeCell);
+      await tester.tap(rangeText);
       await tester.pumpAndSettle();
-      expect(find.text('2 de octubre de 2026'), findsOneWidget);
-      expect(find.text('91 mg/dL'), findsOneWidget);
-      expect(find.text('Rango de referencia: 70 – 110'), findsOneWidget);
+      expect(_inSheet(find.text('2 de octubre de 2026')), findsOneWidget);
+      expect(_inSheet(find.text('91 mg/dL')), findsOneWidget);
+      expect(_inSheet(find.text('70 – 110')), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -812,11 +794,6 @@ void main() {
         _analysis(id: 58, results: [_result(502, 'Glucosa', 'glucose')]),
       ];
       await _show(tester, backend.client);
-      final chart = find.byKey(const ValueKey('open-chart-glucose|mg/dL'));
-      await tester.ensureVisible(chart);
-      await tester.pumpAndSettle();
-      await tester.tap(chart);
-      await tester.pumpAndSettle();
 
       Future<void> checkRanges(String octoberRange) async {
         for (final study in [
@@ -838,39 +815,31 @@ void main() {
           expect(
             tester
                 .widget<Text>(
-                  find.byKey(ValueKey('evolution-range-${study.id}')),
+                  find.byKey(
+                    ValueKey('evolution-range-${study.id}'),
+                    skipOffstage: false,
+                  ),
                 )
                 .data,
-            study.range,
+            'Rango ${study.range}',
           );
-          final row = find.byKey(Key('evolution-measurement-${study.id}'));
-          await tester.ensureVisible(row);
-          await tester.pumpAndSettle();
-          await tester.tap(row);
-          await tester.pumpAndSettle();
-          expect(find.text(study.value), findsOneWidget);
-          expect(find.text(study.date), findsOneWidget);
-          expect(find.text(study.file), findsOneWidget);
+          await _openRow(tester, study.id);
+          expect(_inSheet(find.text(study.value)), findsOneWidget);
+          expect(_inSheet(find.text(study.date)), findsOneWidget);
+          expect(_inSheet(find.text(study.file)), findsOneWidget);
+          expect(_inSheet(find.text(study.range)), findsOneWidget);
           expect(
-            find.text('Rango de referencia: ${study.range}'),
-            findsOneWidget,
-          );
-          expect(
-            find.text(
-              'Rango de referencia: ${study.id == 501 ? octoberRange : '70 - 100'}',
-            ),
+            _inSheet(find.text(study.id == 501 ? octoberRange : '70 - 100')),
             findsNothing,
           );
-          // Dismiss only the measurement sheet, keeping the table open.
-          Navigator.of(tester.element(find.text('Detalle de la medición')))
-              .pop();
+          // Dismiss only the measurement sheet, keeping the list open.
+          Navigator.of(tester.element(find.byType(BottomSheet))).pop();
           await tester.pumpAndSettle();
         }
       }
 
       await checkRanges('70 - 110');
-      await tester.tap(find.byTooltip('Actualizar mediciones'));
-      await tester.pumpAndSettle();
+      await _refresh(tester);
       await checkRanges('70 - 110');
 
       // Only October changes on the server; August must retain its own range.
@@ -887,8 +856,7 @@ void main() {
           _measurement(501, '2026-08-01', 92),
         ],
       );
-      await tester.tap(find.byTooltip('Actualizar mediciones'));
-      await tester.pumpAndSettle();
+      await _refresh(tester);
       await checkRanges('75 - 115');
       expect(
         backend.requests
@@ -901,7 +869,7 @@ void main() {
   );
 
   testWidgets(
-    'keeps the complete multiline laboratory range readable in a narrow table and its measurement detail',
+    'keeps the complete multiline laboratory range readable in a narrow list and its measurement detail',
     (tester) async {
       const original =
           'Rangos informados por el laboratorio:\n'
@@ -926,32 +894,31 @@ void main() {
         ],
       );
       await _show(tester, backend.client, width: 320);
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('open-chart-glucose|mg/dL')),
+      final rangeText = find.byKey(const ValueKey('evolution-range-501'));
+      await tester.scrollUntilVisible(
+        rangeText,
+        200,
+        scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(rangeText);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('open-chart-glucose|mg/dL')));
-      await tester.pumpAndSettle();
-      final rangeCell = find.byKey(const ValueKey('evolution-range-501'));
-      await tester.ensureVisible(rangeCell);
-      await tester.pumpAndSettle();
-      expect(tester.widget<Text>(rangeCell).data, original);
-      // The original eight-line range must expand the row beyond the old height limit.
-      final textHeight = tester.getSize(rangeCell).height;
+      expect(tester.widget<Text>(rangeText).data, 'Rango $original');
+      // The eight lines are shown in full, growing the row.
+      final textHeight = tester.getSize(rangeText).height;
       expect(textHeight, greaterThan(88));
-      final cell = find
-          .ancestor(of: rangeCell, matching: find.byType(TableRowInkWell))
-          .first;
-      expect(tester.getSize(cell).height, greaterThanOrEqualTo(textHeight));
-      await tester.tap(rangeCell);
-      await tester.pumpAndSettle();
-      expect(find.text('Rango de referencia: $original'), findsOneWidget);
+      final row = find.byKey(const Key('evolution-measurement-501'));
+      expect(tester.getSize(row).height, greaterThan(textHeight));
+      await _openRow(tester, 501);
+      expect(
+        _inSheet(find.text(original, skipOffstage: false)),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'keeps different units in separate graphs within the same biomarker and retains bounded results in its table',
+    'chooses between units of the same biomarker and retains bounded results in its list',
     (tester) async {
       final backend = _Backend();
       backend.evolutions['glucose'] = _evolution(
@@ -972,14 +939,28 @@ void main() {
         ],
       );
       await _show(tester, backend.client);
-      final charts = tester
-          .widgetList<BiomarkerEvolutionChart>(
-            find.byType(BiomarkerEvolutionChart),
-          )
-          .toList();
-      expect(charts.map((chart) => chart.series.unit), ['mg/dL', 'mmol/L']);
-      expect(charts.first.series.points.map((point) => point.resultId), [501]);
-      expect(charts.last.series.points.map((point) => point.resultId), [502]);
+      BiomarkerEvolutionChart chart() => tester.widget<BiomarkerEvolutionChart>(
+        find.byType(BiomarkerEvolutionChart),
+      );
+      // The latest measurement's unit is shown first; units never share axes.
+      expect(find.byType(ChoiceChip), findsNWidgets(2));
+      expect(chart().series.unit, 'mmol/L');
+      expect(chart().series.points.map((point) => point.resultId), [502]);
+      expect(
+        tester
+            .widget<Semantics>(
+              find.byKey(const ValueKey('chart-point-glucose|mmol/L-502')),
+            )
+            .properties
+            .label,
+        '01/10/2026: 5.2 mmol/L. Bajo.',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('evolution-unit-glucose|mg/dL')),
+      );
+      await tester.pumpAndSettle();
+      expect(chart().series.unit, 'mg/dL');
+      expect(chart().series.points.map((point) => point.resultId), [501]);
       expect(
         tester
             .widget<Semantics>(
@@ -990,217 +971,44 @@ void main() {
         '01/08/2026: 92 mg/dL. En rango.',
       );
       expect(
-        tester
-            .widget<Semantics>(
-              find.byKey(const ValueKey('chart-point-glucose|mmol/L-502')),
-            )
-            .properties
-            .label,
-        '01/10/2026: 5.2 mmol/L. Bajo.',
-      );
-      expect(
         find.byKey(const ValueKey('chart-point-glucose|mg/dL-503')),
         findsNothing,
       );
-      expect(find.byType(ChoiceChip), findsNothing);
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('open-measurements-glucose')),
-        300,
-        scrollable: find.byType(Scrollable).first,
+      expect(
+        find.text('Fuera del gráfico: valor con límite, sin valor exacto'),
+        findsOneWidget,
       );
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('open-measurements-glucose')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('open-measurements-glucose')));
-      await tester.pumpAndSettle();
-      expect(tester.widget<DataTable>(find.byType(DataTable)).rows.length, 3);
-      await tester.ensureVisible(
-        find.byKey(const Key('evolution-measurement-503')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('evolution-measurement-503')));
-      await tester.pumpAndSettle();
-      expect(find.text('< 5 mg/dL'), findsOneWidget);
-      expect(find.textContaining('Fuera del gráfico:'), findsOneWidget);
+      await _openRow(tester, 503);
+      expect(_inSheet(find.text('< 5 mg/dL')), findsOneWidget);
+      expect(_inSheet(find.text('Fuera del gráfico')), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets(
-    'one biomarker can fail and retry without preventing the others from loading',
-    (tester) async {
-      final backend = _Backend();
-      backend.analyses = [
-        _analysis(
-          results: [
-            _result(501, 'Glucosa', 'glucose'),
-            _result(601, 'TSH', 'tsh'),
-          ],
-        ),
-      ];
-      backend.failedCodes.add('glucose');
-      await _show(tester, backend.client);
-      expect(
-        find.byKey(const ValueKey('retry-biomarker-glucose')),
-        findsOneWidget,
-      );
-      expect(find.text('Tirotrofina'), findsOneWidget);
-      backend.failedCodes.clear();
-      await tester.tap(find.byKey(const ValueKey('retry-biomarker-glucose')));
-      await tester.pumpAndSettle();
-      expect(find.text('Glucosa plasmática'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('retry-biomarker-glucose')),
-        findsNothing,
-      );
-    },
-  );
-
-  testWidgets('a late card response cannot overwrite the refreshed overview', (
-    tester,
-  ) async {
+  testWidgets('refreshes the list after leaving an analysis', (tester) async {
     final backend = _Backend();
-    final delayed = Completer<http.Response>();
-    backend.delayedGlucose = delayed;
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildCiclaTheme(),
-        home: BiomarkerEvolutionScreen(apiClient: backend.client),
-      ),
-    );
-    await tester.pump();
-    await tester.pump();
-    backend.delayedGlucose = null;
+    await _show(tester, backend.client);
+    await _openRow(tester, 501);
+    await tester.tap(find.byKey(const Key('evolution-open-analysis')));
+    await tester.pumpAndSettle();
+    expect(find.byType(BloodAnalysisDetailScreen), findsOneWidget);
+    backend.analyses = [];
     backend.evolutions['glucose'] = _evolution(
       'glucose',
-      'Glucosa actualizada',
-      [_measurement(505, '2026-10-10', 99)],
+      'Glucosa plasmática',
+      [],
     );
-    await tester.tap(find.byKey(const Key('refresh-evolution')));
+    await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('Glucosa actualizada'), findsOneWidget);
-    delayed.complete(
-      http.Response(
-        jsonEncode(
-          _evolution('glucose', 'Respuesta anterior', [
-            _measurement(501, '2026-08-01', 92),
-          ]),
-        ),
-        200,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Glucosa actualizada'), findsOneWidget);
-    expect(find.text('Respuesta anterior'), findsNothing);
     expect(
-      tester
-          .widget<BiomarkerEvolutionChart>(find.byType(BiomarkerEvolutionChart))
-          .series
-          .points
-          .single
-          .resultId,
-      505,
+      find.text('Este biomarcador todavía no tiene mediciones confirmadas.'),
+      findsOneWidget,
     );
+    expect(find.byType(BiomarkerEvolutionChart), findsNothing);
   });
 
   testWidgets(
-    'shows ambiguous and unmatched results separately and excludes drafts',
-    (tester) async {
-      final backend = _Backend();
-      backend.analyses = [
-        _analysis(
-          results: [
-            _result(501, 'Glucosa', 'glucose'),
-            _result(701, 'Resultado ambiguo', null, status: 'AMBIGUOUS'),
-            _result(702, 'Resultado sin asociación', null, status: 'UNMATCHED'),
-          ],
-        ),
-        _analysis(
-          id: 99,
-          status: 'PENDING_REVIEW',
-          results: [_result(999, 'Borrador', 'draft')],
-        ),
-      ];
-      await _show(tester, backend.client);
-      expect(find.text('Borrador'), findsNothing);
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('unassociated-result-701')),
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Resultado ambiguo'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('unassociated-result-702')),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Resultado sin asociación'), findsOneWidget);
-      expect(backend.requests.any((path) => path.contains('/draft/')), isFalse);
-    },
-  );
-
-  testWidgets(
-    'refreshes the table after leaving an analysis and the overview after leaving the table',
-    (tester) async {
-      final backend = _Backend();
-      await _show(tester, backend.client);
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('open-measurements-glucose')),
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('open-measurements-glucose')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('open-measurements-glucose')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('evolution-measurement-501')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('evolution-open-analysis')));
-      await tester.pumpAndSettle();
-      expect(find.text('Análisis'), findsOneWidget);
-      backend.analyses = [];
-      backend.evolutions['glucose'] = _evolution(
-        'glucose',
-        'Glucosa plasmática',
-        [],
-      );
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Este biomarcador todavía no tiene mediciones confirmadas.'),
-        findsOneWidget,
-      );
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      expect(
-        find.textContaining('Todavía no tenés resultados confirmados'),
-        findsOneWidget,
-      );
-      expect(find.byType(BiomarkerEvolutionChart), findsNothing);
-    },
-  );
-
-  testWidgets(
-    'handles an empty account without requesting an arbitrary biomarker',
-    (tester) async {
-      final backend = _Backend()..analyses = [];
-      await _show(tester, backend.client, width: 320);
-      expect(
-        find.textContaining('Todavía no tenés resultados confirmados'),
-        findsOneWidget,
-      );
-      expect(backend.requests, ['/api/analyses']);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'biomarkers without comparable points still open their ordered table with missing dates last',
+    'biomarkers without comparable points still list measurements with missing dates last',
     (tester) async {
       final backend = _Backend();
       backend.evolutions['glucose'] = _evolution(
@@ -1229,44 +1037,20 @@ void main() {
         find.textContaining('No hay mediciones comparables'),
         findsOneWidget,
       );
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('open-measurements-glucose')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('open-measurements-glucose')));
-      await tester.pumpAndSettle();
-      final table = tester.widget<DataTable>(find.byType(DataTable));
-      expect(
-        table.rows.map((row) => (row.cells.first.child as TextButton).key),
-        [
-          const Key('evolution-measurement-501'),
-          const Key('evolution-measurement-502'),
-          const Key('evolution-measurement-503'),
-        ],
-      );
+      expect(find.byType(BiomarkerEvolutionChart), findsNothing);
+      expect(_rowOrder(tester), [
+        const Key('evolution-measurement-502'),
+        const Key('evolution-measurement-501'),
+        const Key('evolution-measurement-503'),
+      ]);
+      expect(find.text('Sin fecha', skipOffstage: false), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets('can retry the source list and a table load independently', (
-    tester,
-  ) async {
-    final backend = _Backend()..failSources = true;
+  testWidgets('a failed load can be retried', (tester) async {
+    final backend = _Backend()..failEvolution = true;
     await _show(tester, backend.client);
-    expect(find.text('No pudimos cargar tus biomarcadores.'), findsOneWidget);
-    backend.failSources = false;
-    await tester.tap(find.text('Reintentar'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('open-measurements-glucose')),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.byKey(const ValueKey('open-measurements-glucose')));
-    await tester.pumpAndSettle();
-    backend.failEvolution = true;
-    await tester.tap(find.byTooltip('Actualizar mediciones'));
-    await tester.pumpAndSettle();
     expect(
       find.text('No pudimos cargar las mediciones de este biomarcador.'),
       findsOneWidget,
@@ -1274,7 +1058,16 @@ void main() {
     backend.failEvolution = false;
     await tester.tap(find.text('Reintentar'));
     await tester.pumpAndSettle();
-    expect(find.byType(DataTable), findsOneWidget);
+    expect(
+      find.byKey(const Key('evolution-measurement-501'), skipOffstage: false),
+      findsOneWidget,
+    );
+    backend.failEvolution = true;
+    await _refresh(tester);
+    expect(
+      find.text('No pudimos cargar las mediciones de este biomarcador.'),
+      findsOneWidget,
+    );
   });
 
   test('evolution requests reuse session expiry and reject previous-session responses', () async {
@@ -1458,12 +1251,10 @@ void registerCombinedEvolutionFlowTest({bool nativePdf = false}) {
             .length,
         cases.length,
       );
-      await _show(tester, backend.client);
-      expect(find.text('Borrador'), findsNothing);
-      final chart = find.byKey(const ValueKey('open-chart-glucose|mg/dL'));
+      await _show(tester, backend.client, settle: false);
+      final chart = find.byType(BiomarkerEvolutionChart);
       await _waitForEvolutionFlowWidget(tester, chart);
-      await tester.ensureVisible(chart);
-      await tester.pumpAndSettle();
+      expect(find.text('Borrador'), findsNothing);
       for (var index = 0; index < cases.length; index++) {
         final point = find.byKey(
           ValueKey('chart-point-glucose|mg/dL-${501 + index}'),
@@ -1473,54 +1264,42 @@ void registerCombinedEvolutionFlowTest({bool nativePdf = false}) {
           contains(cases[index].label),
         );
       }
-      await tester.tap(chart);
-      await _waitForEvolutionFlowWidget(tester, find.byType(DataTable));
-      final table = tester.widget<DataTable>(find.byType(DataTable));
-      expect(table.rows.length, cases.length);
-      expect(
-        table.rows.map((row) => (row.cells.first.child as TextButton).key),
-        [
-          for (var index = 0; index < cases.length; index++)
-            Key('evolution-measurement-${501 + index}'),
-        ],
-      );
+      expect(_rowOrder(tester), [
+        for (var index = cases.length - 1; index >= 0; index--)
+          Key('evolution-measurement-${501 + index}'),
+      ]);
+      String listedRange(String range) =>
+          range == 'No informado' ? 'Rango no informado' : 'Rango $range';
       for (var index = 0; index < cases.length; index++) {
         final item = cases[index];
         final id = 501 + index;
         final analysisId = 101 + index;
         expect(
-          tester.widget<Text>(find.byKey(ValueKey('evolution-range-$id'))).data,
-          item.range,
+          tester
+              .widget<Text>(
+                find.byKey(
+                  ValueKey('evolution-range-$id'),
+                  skipOffstage: false,
+                ),
+              )
+              .data,
+          listedRange(item.range),
         );
-        final badge = find.byKey(ValueKey('evolution-classification-$id'));
-        expect(
-          find.descendant(of: badge, matching: find.text(item.label)),
-          findsOneWidget,
-        );
-        final row = find.byKey(Key('evolution-measurement-$id'));
-        await tester.ensureVisible(row);
-        await tester.pumpAndSettle();
-        await tester.tap(row);
-        await tester.pumpAndSettle();
-        final sheet = find.byType(BottomSheet);
-        expect(
-          find.descendant(
-            of: sheet,
-            matching: find.text('${item.value} mg/dL'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: sheet, matching: find.text(item.label)),
-          findsOneWidget,
+        final badge = find.byKey(
+          ValueKey('evolution-classification-$id'),
+          skipOffstage: false,
         );
         expect(
           find.descendant(
-            of: sheet,
-            matching: find.text('Rango de referencia: ${item.range}'),
+            of: badge,
+            matching: find.text(item.label, skipOffstage: false),
           ),
           findsOneWidget,
         );
+        await _openRow(tester, id);
+        expect(_inSheet(find.text('${item.value} mg/dL')), findsOneWidget);
+        expect(_inSheet(find.text(item.label)), findsOneWidget);
+        expect(_inSheet(find.text(item.range)), findsOneWidget);
         final openAnalysis = find.byKey(const Key('evolution-open-analysis'));
         await tester.ensureVisible(openAnalysis);
         await tester.tap(openAnalysis);
@@ -1590,18 +1369,27 @@ void registerCombinedEvolutionFlowTest({bool nativePdf = false}) {
         await tester.pageBack();
         await _waitForEvolutionFlowWidget(tester, result);
         await tester.pageBack();
-        await _waitForEvolutionFlowWidget(tester, find.byType(DataTable));
+        await _waitForEvolutionFlowWidget(
+          tester,
+          find.byType(BiomarkerMeasurementsScreen),
+        );
       }
-      await tester.tap(find.byTooltip('Actualizar mediciones'));
-      await _waitForEvolutionFlowWidget(tester, find.byType(DataTable));
+      await _refresh(tester, settle: false);
+      await _waitForEvolutionFlowWidget(
+        tester,
+        find.byKey(const ValueKey('evolution-range-501'), skipOffstage: false),
+      );
       for (var index = 0; index < cases.length; index++) {
         expect(
           tester
               .widget<Text>(
-                find.byKey(ValueKey('evolution-range-${501 + index}')),
+                find.byKey(
+                  ValueKey('evolution-range-${501 + index}'),
+                  skipOffstage: false,
+                ),
               )
               .data,
-          cases[index].range,
+          listedRange(cases[index].range),
         );
       }
       expect(tester.takeException(), isNull);

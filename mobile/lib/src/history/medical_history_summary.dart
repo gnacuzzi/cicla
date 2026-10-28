@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
-import '../cycles/cycle_symptom_frequency_card.dart';
 import '../theme/cicla_theme.dart';
 import 'medical_history_state.dart';
+import 'period_row.dart';
 
 class MedicalHistoryContraceptiveSummary extends StatelessWidget {
   const MedicalHistoryContraceptiveSummary({
@@ -19,50 +19,64 @@ class MedicalHistoryContraceptiveSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final current = selection;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: current == null
-              ? const Text(
-                  'Todavía no registraste un método anticonceptivo.',
-                  style: TextStyle(color: CiclaColors.muted, height: 1.6),
-                )
-              : Wrap(
-                  spacing: 8,
-                  runSpacing: 2,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      current.methodDisplayName,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (current.methodName case final name?)
-                      Text(
-                        name,
-                        style: const TextStyle(color: CiclaColors.muted),
-                      ),
-                  ],
-                ),
-        ),
-        IconButton(
-          key: const Key('history-edit-contraceptive'),
-          tooltip: current == null ? 'Elegir método' : 'Cambiar método',
-          onPressed: onEdit,
-          icon: Icon(
-            current == null ? Icons.add_rounded : Icons.edit_outlined,
-            color: CiclaColors.primary,
-            size: 21,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: const BoxDecoration(
+              color: CiclaColors.lilacSoft,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.medication_outlined,
+              size: 22,
+              color: CiclaColors.lilac,
+            ),
           ),
-        ),
-      ],
+          const SizedBox(width: 14),
+          Expanded(
+            child: current == null
+                ? Text(
+                    'Todavía no registraste un método anticonceptivo.',
+                    style: CiclaText.secondary,
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        current.methodDisplayName,
+                        style: CiclaText.body.copyWith(
+                          fontWeight: FontWeight.w700,
+                          height: 1.3,
+                        ),
+                      ),
+                      if (current.methodName case final name?)
+                        Text(name, style: CiclaText.secondary),
+                    ],
+                  ),
+          ),
+          const SizedBox(width: CiclaSpace.xs),
+          TextButton(
+            key: const Key('history-edit-contraceptive'),
+            onPressed: onEdit,
+            style: TextButton.styleFrom(
+              backgroundColor: CiclaColors.surfaceSoft,
+              foregroundColor: CiclaColors.primaryStrong,
+              minimumSize: const Size(0, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+            ),
+            child: Text(current == null ? 'Elegir' : 'Cambiar'),
+          ),
+        ],
+      ),
     );
   }
 }
 
+/// A menstruation as a row: its dates, length and most frequent symptoms.
 class MedicalHistoryMenstruationSummary extends StatelessWidget {
   const MedicalHistoryMenstruationSummary({
     super.key,
@@ -76,58 +90,64 @@ class MedicalHistoryMenstruationSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final period = menstruation.period;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onOpen,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return InkWell(
+      onTap: onOpen,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: 12,
-                    runSpacing: 2,
-                    children: [
-                      Text(
-                        'Inicio: ${shortDateLabel(period.start)}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          height: 1.5,
-                        ),
-                      ),
-                      Text(
-                        'Fin: ${shortDateLabel(period.end)}',
-                        style: const TextStyle(height: 1.5),
-                      ),
-                      Text(
-                        '${period.durationDays} ${period.durationDays == 1 ? 'día' : 'días'}',
-                        style: const TextStyle(
-                          color: CiclaColors.muted,
-                          height: 1.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Icon(Icons.chevron_right_rounded, size: 20),
-              ],
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: CiclaColors.menstruationSoft,
+                borderRadius: BorderRadius.circular(CiclaRadius.sm),
+              ),
+              child: const Icon(
+                Icons.water_drop_outlined,
+                size: 20,
+                color: CiclaColors.menstruation,
+              ),
             ),
-            const SizedBox(height: 8),
-            CycleSymptomFrequencyCard(
-              key: ValueKey('menstruation-symptoms-${period.id}'),
-              frequencies: menstruation.frequencies,
-              compact: true,
-              emptyMessage:
-                  'No registraste síntomas durante esta menstruación.',
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    rangeLabel(period.start, period.end),
+                    style: CiclaText.body.copyWith(
+                      fontWeight: FontWeight.w700,
+                      height: 1.3,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${durationLabel(period.durationDays)} · ${symptomsLabel(menstruation.frequencies)}',
+                    style: CiclaText.secondary,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: CiclaSpace.xs),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: CiclaColors.muted,
+              size: 20,
             ),
           ],
         ),
       ),
     );
   }
+}
+
+/// "Cólicos, Cansancio y 2 más": the two most frequent, then how many others.
+String symptomsLabel(List<SymptomFrequency> frequencies) {
+  if (frequencies.isEmpty) return 'Sin síntomas';
+  final names = [
+    for (final frequency in frequencies.take(2)) frequency.symptom,
+  ];
+  final others = frequencies.length - names.length;
+  return others > 0 ? '${names.join(', ')} y $others más' : names.join(', ');
 }

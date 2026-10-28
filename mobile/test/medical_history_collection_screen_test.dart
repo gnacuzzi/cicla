@@ -43,8 +43,7 @@ void main() {
                 controller: controller,
                 apiClient: api,
                 onOpenStudy: (_) {},
-                onEditOtherStudy: (_) {},
-                onOpenMeasurements: (_) {},
+                onOpenBiomarker: (_) {},
               ),
             ),
           );
@@ -52,42 +51,29 @@ void main() {
           final content = collection == MedicalHistoryCollection.documents
               ? find.byKey(const Key('history-document-otherStudy-7'))
               : find.text(
-                  'No hay biomarcadores asociados a los PDFs seleccionados.',
+                  'No hay biomarcadores en los análisis de los filtros elegidos.',
                 );
           expect(content, findsOneWidget);
 
           // Four successful sources cannot mask the remaining incomplete query.
           final pending = Completer<List<SymptomRegistration>>();
           api.symptoms = pending.future;
-          await tester.tap(
-            find.byWidgetPredicate(
-              (widget) =>
-                  widget is IconButton &&
-                  widget.tooltip == 'Actualizar historia médica',
-            ),
+          // Pull to refresh.
+          unawaited(
+            tester
+                .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+                .onRefresh(),
           );
           await tester.pump();
           expect(find.byType(CircularProgressIndicator), findsOneWidget);
           expect(find.byType(MedicalHistoryDocuments), findsNothing);
           expect(find.byType(MedicalHistoryBiomarkers), findsNothing);
           expect(
-            find.text('No hay PDFs para los filtros elegidos.'),
+            find.text('No hay estudios para los filtros elegidos.'),
             findsNothing,
           );
           expect(content, findsNothing);
           expect(controller.state.snapshot, isNull);
-          expect(
-            tester
-                .widget<IconButton>(
-                  find.byWidgetPredicate(
-                    (widget) =>
-                        widget is IconButton &&
-                        widget.tooltip == 'Actualizar historia médica',
-                  ),
-                )
-                .onPressed,
-            isNull,
-          );
 
           pending.completeError(
             const CiclaApiException('No se pudo consultar síntomas.'),

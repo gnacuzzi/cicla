@@ -216,7 +216,7 @@ void main() {
             )
             .first,
       );
-      expect(find.text('Anticonceptivo actual'), findsOneWidget);
+      expect(find.text('ANTICONCEPTIVO ACTUAL'), findsOneWidget);
 
       // Each tab keeps its own place.
       await tester.tap(find.byKey(const Key('tab-calendario')));

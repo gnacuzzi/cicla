@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
-import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_history_screen.dart';
 import 'package:cicla_mobile/src/calendar/calendar_dates.dart';
 import 'package:cicla_mobile/src/home/cicla_shell.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
+import 'package:cicla_mobile/src/history/medical_history_biomarker_row.dart';
 import 'package:cicla_mobile/src/history/medical_history_screen.dart';
 import 'package:cicla_mobile/src/history/medical_history_filters.dart';
 import 'package:cicla_mobile/src/history/medical_history_state.dart';
@@ -215,7 +215,8 @@ void registerMedicalHistoryRecordActionsTests() {
       );
       await _tap(tester, find.byKey(const Key('delete-analysis')));
       await _tap(tester, find.byKey(const Key('confirm-delete-analysis')));
-      expect(find.text('Historia médica'), findsOneWidget);
+      expect(find.byType(MedicalHistoryScreen), findsOneWidget);
+      expect(find.text('Eliminamos el estudio.'), findsOneWidget);
       expect(backend.analyses.single['id'], 8);
       expect(backend.periods.map((period) => period['id']), [7, 8]);
       expect(tester.takeException(), isNull);
@@ -265,8 +266,8 @@ void registerMedicalHistoryDeletionTests() {
         );
         await tester.pumpAndSettle();
         tester
-            .widget<MedicalHistoryFilterBar>(
-              find.byType(MedicalHistoryFilterBar),
+            .widget<MedicalHistoryFilterButton>(
+              find.byType(MedicalHistoryFilterButton),
             )
             .onApply(
               MedicalHistoryFilters(
@@ -281,10 +282,16 @@ void registerMedicalHistoryDeletionTests() {
               ),
             );
         await tester.pumpAndSettle();
-        await _tap(tester, find.byKey(const Key('open-measurements-glucose')));
+        await _tap(tester, find.byKey(const Key('history-biomarker-glucose')));
         expect(find.byKey(const Key('edit-confirmed-analysis')), findsNothing);
         expect(find.byKey(const Key('delete-analysis')), findsNothing);
-        await _tap(tester, find.byKey(const Key('evolution-measurement-701')));
+        await _tap(
+          tester,
+          find.byKey(
+            const Key('evolution-measurement-701'),
+            skipOffstage: false,
+          ),
+        );
         expect(
           find.byKey(const Key('evolution-open-analysis')),
           findsOneWidget,
@@ -304,7 +311,10 @@ void registerMedicalHistoryDeletionTests() {
         await _tap(tester, find.byKey(const Key('delete-analysis')));
         await _tap(tester, find.byKey(const Key('confirm-delete-analysis')));
         expect(
-          find.byKey(const Key('evolution-measurement-701')),
+          find.byKey(
+            const Key('evolution-measurement-701'),
+            skipOffstage: false,
+          ),
           findsNothing,
         );
         if (lastMeasurement) {
@@ -316,7 +326,10 @@ void registerMedicalHistoryDeletionTests() {
           );
         } else {
           expect(
-            find.byKey(const Key('evolution-measurement-801')),
+            find.byKey(
+              const Key('evolution-measurement-801'),
+              skipOffstage: false,
+            ),
             findsOneWidget,
           );
         }
@@ -334,19 +347,16 @@ void registerMedicalHistoryDeletionTests() {
           );
           expect(
             find.text(
-              'No hay biomarcadores asociados a los PDFs seleccionados.',
+              'No hay biomarcadores en los análisis de los filtros elegidos.',
             ),
             findsOneWidget,
           );
         } else {
-          final chart = tester.widget<BiomarkerEvolutionChart>(
-            find.byKey(const Key('evolution-chart-glucose-glucose|mg/dL')),
+          final row = tester.widget<MedicalHistoryBiomarkerRow>(
+            find.byKey(const Key('history-biomarker-glucose')),
           );
-          expect(
-            chart.measurements.map((measurement) => measurement.analysisId),
-            [8],
-          );
-          expect(chart.series.points.map((point) => point.resultId), [801]);
+          expect(row.biomarker.count, 1);
+          expect(row.biomarker.latest.id, 801);
         }
         await tester.scrollUntilVisible(
           find.byKey(const Key('medical-history-documents')),
@@ -360,7 +370,8 @@ void registerMedicalHistoryDeletionTests() {
           find.byKey(const Key('history-document-otherStudy-7')),
           findsOneWidget,
         );
-        await tester.pageBack();
+        // Historia is a tab without a back button; this is the system back.
+        Navigator.of(tester.element(find.byType(MedicalHistoryScreen))).pop();
         await tester.pumpAndSettle();
         expect(find.text('Estudios'), findsOneWidget);
         expect(find.byKey(const Key('blood-analysis-7')), findsNothing);

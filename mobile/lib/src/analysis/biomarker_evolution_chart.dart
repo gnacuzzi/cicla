@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
+import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
 import 'result_classification.dart';
 
@@ -12,12 +13,14 @@ class BiomarkerEvolutionChart extends StatelessWidget {
     super.key,
     required this.series,
     required this.measurements,
-    required this.onOpen,
+    this.referenceRange,
   });
 
   final BiomarkerSeries series;
   final List<BiomarkerMeasurement> measurements;
-  final VoidCallback onOpen;
+
+  /// Shaded behind the line where it can be read as numbers in this unit.
+  final BloodAnalysisReferenceRange? referenceRange;
 
   @override
   Widget build(BuildContext context) {
@@ -39,47 +42,41 @@ class BiomarkerEvolutionChart extends StatelessWidget {
       children: [
         Text(
           'Valores en ${series.unit}',
-          style: const TextStyle(fontWeight: FontWeight.w600),
+          style: CiclaText.secondary.copyWith(fontSize: 12),
         ),
         const SizedBox(height: 8),
         SizedBox(
-          height: 200,
-          child: InkWell(
-            key: ValueKey('open-chart-${series.key}'),
-            onTap: onOpen,
-            child: Semantics(
-              explicitChildNodes: true,
-              label:
-                  'Gráfico en ${series.unit}. ${points.length} mediciones. Abrir tabla por fecha.',
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final geometry = _ChartGeometry(
-                    points,
-                    Size(constraints.maxWidth, 200),
-                  );
-                  return Stack(
-                    children: [
-                      CustomPaint(
-                        size: Size(constraints.maxWidth, 200),
-                        painter: _EvolutionPainter(
-                          geometry,
-                          Theme.of(context).textTheme.bodySmall!
-                              .copyWith(color: CiclaColors.muted, fontSize: 10),
-                        ),
+          height: 190,
+          child: Semantics(
+            explicitChildNodes: true,
+            label: 'Gráfico en ${series.unit}. ${points.length} mediciones.',
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final geometry = _ChartGeometry(
+                  points,
+                  Size(constraints.maxWidth, 190),
+                  _bound(referenceRange?.minimum),
+                  _bound(referenceRange?.maximum),
+                );
+                return Stack(
+                  children: [
+                    CustomPaint(
+                      size: Size(constraints.maxWidth, 190),
+                      painter: _EvolutionPainter(
+                        geometry,
+                        Theme.of(context).textTheme.bodySmall!
+                            .copyWith(color: CiclaColors.muted, fontSize: 10),
                       ),
-                      for (final point in points)
-                        Positioned(
-                          left: geometry.position(point).dx - 9,
-                          top: geometry.position(point).dy - 9,
-                          child: _pointMarker(
-                            point,
-                            byResultId[point.resultId],
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
+                    ),
+                    for (final point in points)
+                      Positioned(
+                        left: geometry.position(point).dx - 9,
+                        top: geometry.position(point).dy - 9,
+                        child: _pointMarker(point, byResultId[point.resultId]),
+                      ),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -90,19 +87,26 @@ class BiomarkerEvolutionChart extends StatelessWidget {
           runSpacing: 8,
           children: [
             for (final classification in ResultClassification.values)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _ClassificationMarker(classification: classification),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      classification.label,
-                      style: const TextStyle(fontSize: 12),
+              if (points.any(
+                (point) =>
+                    ResultClassification.fromApi(
+                      byResultId[point.resultId]?.classification,
+                    ) ==
+                    classification,
+              ))
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _ClassificationMarker(classification: classification),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        classification.label,
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
           ],
         ),
         if (points.length == 1) ...[
@@ -194,8 +198,8 @@ class _MarkerPainter extends CustomPainter {
 }
 
 class _ChartGeometry {
-  _ChartGeometry(this.points, Size size)
-    : plot = Rect.fromLTRB(60, 22, size.width - 24, size.height - 46) {
+  _ChartGeometry(this.points, Size size, this.rangeMinimum, this.rangeMaximum)
+    : plot = Rect.fromLTRB(44, 12, size.width - 12, size.height - 28) {
     // Scale before subtracting values to keep the axis finite for large numbers.
     scale = points.fold<double>(
       1,
@@ -214,6 +218,8 @@ class _ChartGeometry {
   }
 
   final List<BiomarkerPoint> points;
+  final double? rangeMinimum;
+  final double? rangeMaximum;
   final Rect plot;
   late final double scale;
   late final double lower;
@@ -226,6 +232,23 @@ class _ChartGeometry {
     date.month,
     date.day,
   ).millisecondsSinceEpoch.toDouble();
+
+  double y(double value) =>
+      plot.bottom - (value / scale - lower) / (upper - lower) * plot.height;
+
+  /// The reference range clipped to the plot, or null when it is not visible.
+  Rect? get rangeBand {
+    if (rangeMinimum == null && rangeMaximum == null) return null;
+    final top = rangeMaximum == null ? plot.top : y(rangeMaximum!);
+    final bottom = rangeMinimum == null ? plot.bottom : y(rangeMinimum!);
+    final band = Rect.fromLTRB(
+      plot.left,
+      top.clamp(plot.top, plot.bottom),
+      plot.right,
+      bottom.clamp(plot.top, plot.bottom),
+    );
+    return band.height < 1 ? null : band;
+  }
 
   Offset position(BiomarkerPoint point) => Offset(
     firstDay == lastDay
@@ -245,6 +268,12 @@ class _EvolutionPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final plot = geometry.plot;
+    if (geometry.rangeBand case final band?) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(band, const Radius.circular(8)),
+        Paint()..color = const Color(0xFFE4F1ED),
+      );
+    }
     final grid = Paint()
       ..color = CiclaColors.border
       ..strokeWidth = 1;
@@ -259,11 +288,10 @@ class _EvolutionPainter extends CustomPainter {
         canvas,
         _axisNumber(value),
         Offset(0, y - 7),
-        width: 50,
+        width: 38,
         align: TextAlign.right,
       );
     }
-    canvas.drawLine(plot.topLeft, plot.bottomLeft, grid);
     if (geometry.firstDay == geometry.lastDay) {
       _text(
         canvas,
@@ -276,24 +304,17 @@ class _EvolutionPainter extends CustomPainter {
       _text(
         canvas,
         _shortDate(geometry.points.first.date),
-        Offset(plot.left - 6, plot.bottom + 10),
+        Offset(plot.left - 12, plot.bottom + 10),
         width: 80,
       );
       _text(
         canvas,
         _shortDate(geometry.points.last.date),
-        Offset(plot.right - 74, plot.bottom + 10),
+        Offset(plot.right - 68, plot.bottom + 10),
         width: 80,
         align: TextAlign.right,
       );
     }
-    _text(
-      canvas,
-      'Fecha',
-      Offset(plot.center.dx - 35, size.height - 14),
-      width: 70,
-      align: TextAlign.center,
-    );
 
     final line = Paint()
       ..color = CiclaColors.primary
@@ -332,8 +353,12 @@ class _EvolutionPainter extends CustomPainter {
       geometry != oldDelegate.geometry || axisStyle != oldDelegate.axisStyle;
 }
 
-String _shortDate(DateTime date, {bool fullYear = false}) =>
-    '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${fullYear ? date.year : (date.year % 100).toString().padLeft(2, '0')}';
+String _shortDate(DateTime date, {bool fullYear = false}) => fullYear
+    ? '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}'
+    : '${date.day} ${monthNames[date.month - 1].substring(0, 3)} ${(date.year % 100).toString().padLeft(2, '0')}';
+
+double? _bound(String? text) =>
+    text == null ? null : double.tryParse(text.trim().replaceAll(',', '.'));
 
 String _axisNumber(double value) {
   if (value == 0) return '0';

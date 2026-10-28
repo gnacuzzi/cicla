@@ -3,9 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../analysis/biomarker_evolution_screen.dart';
-import '../analysis/blood_analysis_detail_screen.dart';
-import '../analysis/blood_analysis_document_screen.dart';
-import '../analysis/other_study_edit_screen.dart';
+import '../analysis/study_list.dart';
 import '../api/cicla_api_client.dart';
 import '../contraception/contraceptive_editor.dart';
 import '../theme/cicla_feedback_panel.dart';
@@ -18,6 +16,7 @@ import 'medical_history_filters.dart';
 import 'medical_history_state.dart';
 import 'medical_history_summary.dart';
 import 'period_detail_screen.dart';
+import 'period_history_screen.dart';
 
 class MedicalHistoryScreen extends StatefulWidget {
   const MedicalHistoryScreen({
@@ -69,26 +68,32 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
     super.dispose();
   }
 
-  Future<BiomarkerEvolution> _reloadEvolution(String code) async {
-    await _controller.load();
-    final view = _controller.state.view;
-    if (view == null) {
-      throw const CiclaApiException(
-        'No pudimos actualizar tu historia médica.',
-      );
-    }
-    final evolution = await widget.apiClient.getBiomarkerEvolution(code);
-    return view.restrictEvolution(evolution);
+  /// The evolution restricted to the history's PDFs. Except for the first
+  /// load, the history reloads too: an analysis may have changed meanwhile.
+  BiomarkerEvolutionLoader _evolutionLoader(String code) {
+    var first = true;
+    return () async {
+      if (!first) await _controller.load();
+      first = false;
+      final view = _controller.state.view;
+      if (view == null) {
+        throw const CiclaApiException(
+          'No pudimos actualizar tu historia médica.',
+        );
+      }
+      final evolution = await widget.apiClient.getBiomarkerEvolution(code);
+      return view.restrictEvolution(evolution);
+    };
   }
 
-  Future<void> _openMeasurements(BiomarkerEvolution evolution) async {
+  Future<void> _openBiomarker(MedicalHistoryBiomarker biomarker) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => BiomarkerMeasurementsScreen(
           apiClient: widget.apiClient,
-          biomarkerCode: evolution.code,
-          initialEvolution: evolution,
-          loadEvolution: () => _reloadEvolution(evolution.code),
+          biomarkerCode: biomarker.code,
+          name: biomarker.name,
+          loadEvolution: _evolutionLoader(biomarker.code),
         ),
       ),
     );
@@ -127,32 +132,8 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
     }
   }
 
-  Future<void> _openStudy(MedicalHistoryStudy study) async {
-    if (study is MedicalHistoryBloodAnalysis) {
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => BloodAnalysisDetailScreen(
-            apiClient: widget.apiClient,
-            analysisId: study.analysis.id,
-          ),
-        ),
-      );
-      if (mounted) await _controller.load();
-      return;
-    }
-    final otherStudy = (study as MedicalHistoryOtherStudy).study;
-    final deleted = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => BloodAnalysisDocumentScreen(
-          apiClient: widget.apiClient,
-          analysisId: otherStudy.id,
-          fileName: otherStudy.document.fileName,
-          isOtherStudy: true,
-          displayName: otherStudy.name,
-          allowDeletion: true,
-        ),
-      ),
-    );
+  Future<void> _openStudy(StudyListEntry entry) async {
+    final deleted = await openStudyDetail(context, widget.apiClient, entry);
     if (!mounted) return;
     await _controller.load();
     if (mounted && deleted == true) {
@@ -162,22 +143,13 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
     }
   }
 
-  Future<void> _editOtherStudy(OtherStudy study) async {
-    final updated = await Navigator.of(context).push<OtherStudy>(
+  Future<void> _openPeriods() async {
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) =>
-            OtherStudyEditScreen(apiClient: widget.apiClient, study: study),
+        builder: (_) => PeriodHistoryScreen(apiClient: widget.apiClient),
       ),
     );
-    if (!mounted) return;
-    await _controller.load();
-    if (mounted && updated != null) {
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(
-          const SnackBar(content: Text('Actualizamos el estudio.')),
-        );
-    }
+    if (mounted) await _controller.load();
   }
 
   void _openCollection(MedicalHistoryCollection collection) {
@@ -188,8 +160,7 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
           controller: _controller,
           apiClient: widget.apiClient,
           onOpenStudy: _openStudy,
-          onEditOtherStudy: _editOtherStudy,
-          onOpenMeasurements: _openMeasurements,
+          onOpenBiomarker: _openBiomarker,
         ),
       ),
     );
@@ -201,177 +172,150 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
     builder: (context, _) {
       final state = _controller.state;
       final view = state.view;
+      final biomarkers = view?.biomarkerSummaries ?? const [];
       return Scaffold(
-        appBar: AppBar(
-          title: Text(
-            'Historia médica',
-            style: editorialStyle.copyWith(fontSize: 24),
-          ),
-          actions: [
-            IconButton(
-              key: const Key('refresh-medical-history'),
-              tooltip: 'Actualizar historia médica',
-              onPressed:
-                  _controller.state.status == MedicalHistoryLoadStatus.loading
-                  ? null
-                  : _controller.load,
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-          ],
-        ),
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680),
-              child: CiclaRetainedScrollView(
-                key: const PageStorageKey('medical-history'),
-                contentReady: state.status == MedicalHistoryLoadStatus.ready,
-                resetKey: (widget.apiClient, state.filters),
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                children: [
-                  if (_controller.state.status ==
-                      MedicalHistoryLoadStatus.loading)
-                    const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Center(
-                        child: CircularProgressIndicator(
-                          key: Key('medical-history-loading'),
-                          semanticsLabel: 'Cargando tu historia médica',
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: RefreshIndicator(
+                onRefresh: _controller.load,
+                child: CiclaRetainedScrollView(
+                  key: const PageStorageKey('medical-history'),
+                  contentReady: state.status == MedicalHistoryLoadStatus.ready,
+                  resetKey: (widget.apiClient, state.filters),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Semantics(
+                            header: true,
+                            child: Text(
+                              'Historia médica',
+                              style: Theme.of(context).textTheme.headlineMedium,
+                            ),
+                          ),
+                        ),
+                        MedicalHistoryFilterButton(
+                          key: const Key('medical-history-filters'),
+                          filters: state.filters,
+                          onApply: _controller.setFilters,
+                        ),
+                      ],
+                    ),
+                    if (state.filters.isActive) ...[
+                      const SizedBox(height: CiclaSpace.sm),
+                      MedicalHistoryActiveFilters(
+                        filters: state.filters,
+                        onApply: _controller.setFilters,
+                      ),
+                    ],
+                    const SizedBox(height: CiclaSpace.md),
+                    if (state.status == MedicalHistoryLoadStatus.loading)
+                      const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            key: Key('medical-history-loading'),
+                            semanticsLabel: 'Cargando tu historia médica',
+                          ),
+                        ),
+                      )
+                    else if (state.status == MedicalHistoryLoadStatus.failure)
+                      CiclaFeedbackPanel(
+                        key: const Key('medical-history-load-error'),
+                        icon: Icons.cloud_off_outlined,
+                        title: 'No pudimos cargar tu historia médica.',
+                        description: 'Revisá tu conexión e intentá de nuevo.',
+                        actionLabel: 'Reintentar',
+                        onAction: _controller.load,
+                      ),
+                    if (view != null) ...[
+                      MedicalHistorySection(
+                        key: const Key('medical-history-contraceptive'),
+                        title: 'Anticonceptivo actual',
+                        child: MedicalHistoryCard(
+                          child: MedicalHistoryContraceptiveSummary(
+                            selection: view.currentContraceptive,
+                            onEdit: _openingContraceptiveEditor
+                                ? null
+                                : () => _editContraceptive(
+                                    view.currentContraceptive,
+                                  ),
+                          ),
                         ),
                       ),
-                    )
-                  else if (_controller.state.status ==
-                      MedicalHistoryLoadStatus.failure)
-                    CiclaFeedbackPanel(
-                      key: const Key('medical-history-load-error'),
-                      icon: Icons.cloud_off_outlined,
-                      title: 'No pudimos cargar tu historia médica.',
-                      actionLabel: 'Reintentar',
-                      onAction: _controller.load,
-                    ),
-                  if (state.status != MedicalHistoryLoadStatus.ready)
-                    const SizedBox(height: 12),
-                  MedicalHistoryFilterBar(
-                    key: const Key('medical-history-filters'),
-                    filters: state.filters,
-                    onApply: _controller.setFilters,
-                  ),
-                  const SizedBox(height: 12),
-                  if (view != null) ...[
-                    MedicalHistorySection(
-                      key: const Key('medical-history-contraceptive'),
-                      icon: Icons.medication_outlined,
-                      title: 'Anticonceptivo actual',
-                      child: MedicalHistoryContraceptiveSummary(
-                        selection: view.currentContraceptive,
-                        onEdit: _openingContraceptiveEditor
-                            ? null
-                            : () =>
-                                  _editContraceptive(view.currentContraceptive),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    MedicalHistorySection(
-                      key: const Key('medical-history-menstruations'),
-                      icon: Icons.water_drop_outlined,
-                      title: 'Últimas tres menstruaciones',
-                      child: view.menstruations.isEmpty
-                          ? Text(
-                              state.filters.dateRange != null
-                                  ? 'No hay menstruaciones para el intervalo elegido.'
-                                  : 'Todavía no registraste menstruaciones.',
-                              style: const TextStyle(
-                                color: CiclaColors.muted,
-                                height: 1.6,
-                              ),
-                            )
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                for (
-                                  var index = 0;
-                                  index < view.menstruations.length;
-                                  index++
-                                ) ...[
-                                  if (index > 0)
-                                    const Padding(
-                                      padding: EdgeInsets.symmetric(
-                                        vertical: 12,
+                      MedicalHistorySection(
+                        key: const Key('medical-history-menstruations'),
+                        title: 'Últimas menstruaciones',
+                        action: TextButton(
+                          key: const Key('history-all-periods'),
+                          onPressed: _openPeriods,
+                          child: const Text('Ver todas'),
+                        ),
+                        child: view.menstruations.isEmpty
+                            ? MedicalHistoryEmptyCard(
+                                state.filters.dateRange != null
+                                    ? 'No hay menstruaciones para el intervalo elegido.'
+                                    : 'Todavía no registraste menstruaciones.',
+                              )
+                            : MedicalHistoryCard(
+                                children: [
+                                  for (final menstruation in view.menstruations)
+                                    MedicalHistoryMenstruationSummary(
+                                      key: ValueKey(
+                                        'medical-history-menstruation-${menstruation.period.id}',
                                       ),
-                                      child: Divider(
-                                        height: 1,
-                                        color: CiclaColors.border,
-                                      ),
+                                      menstruation: menstruation,
+                                      onOpen: () =>
+                                          _openPeriod(menstruation.period),
                                     ),
-                                  MedicalHistoryMenstruationSummary(
-                                    key: ValueKey(
-                                      'medical-history-menstruation-${view.menstruations[index].period.id}',
-                                    ),
-                                    menstruation: view.menstruations[index],
-                                    onOpen: () => _openPeriod(
-                                      view.menstruations[index].period,
-                                    ),
-                                  ),
                                 ],
-                              ],
-                            ),
-                    ),
-                    const SizedBox(height: 12),
-                    MedicalHistorySection(
-                      key: const Key('medical-history-biomarkers'),
-                      icon: Icons.show_chart_rounded,
-                      title: 'Biomarcadores',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          MedicalHistoryBiomarkers(
-                            view: view,
-                            apiClient: widget.apiClient,
-                            filtered: state.filters.isActive,
-                            onOpen: _openMeasurements,
-                            limit: 3,
-                          ),
-                          if (view.biomarkers.length > 3)
-                            TextButton(
-                              key: const Key('history-all-biomarkers'),
-                              onPressed: () => _openCollection(
-                                MedicalHistoryCollection.biomarkers,
                               ),
-                              child: Text(
-                                'Ver todos (${view.biomarkers.length})',
-                              ),
-                            ),
-                        ],
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    MedicalHistorySection(
-                      key: const Key('medical-history-documents'),
-                      icon: Icons.picture_as_pdf_outlined,
-                      title: 'PDFs cargados',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          MedicalHistoryDocuments(
-                            studies: view.studies.take(3).toList(),
-                            onOpen: _openStudy,
-                            onEditOtherStudy: _editOtherStudy,
-                            compact: true,
-                            filtered: state.filters.isActive,
-                          ),
-                          if (view.studies.length > 3)
-                            TextButton(
-                              key: const Key('history-all-documents'),
-                              onPressed: () => _openCollection(
-                                MedicalHistoryCollection.documents,
-                              ),
-                              child: Text('Ver todos (${view.studies.length})'),
-                            ),
-                        ],
+                      MedicalHistorySection(
+                        key: const Key('medical-history-biomarkers'),
+                        title: 'Biomarcadores',
+                        action: biomarkers.length > 3
+                            ? TextButton(
+                                key: const Key('history-all-biomarkers'),
+                                onPressed: () => _openCollection(
+                                  MedicalHistoryCollection.biomarkers,
+                                ),
+                                child: Text('Ver todos (${biomarkers.length})'),
+                              )
+                            : null,
+                        child: MedicalHistoryBiomarkers(
+                          biomarkers: biomarkers.take(3).toList(),
+                          filtered: state.filters.isActive,
+                          onOpen: _openBiomarker,
+                        ),
                       ),
-                    ),
+                      MedicalHistorySection(
+                        key: const Key('medical-history-documents'),
+                        title: 'Estudios',
+                        action: view.studies.length > 3
+                            ? TextButton(
+                                key: const Key('history-all-documents'),
+                                onPressed: () => _openCollection(
+                                  MedicalHistoryCollection.documents,
+                                ),
+                                child: Text(
+                                  'Ver todos (${view.studies.length})',
+                                ),
+                              )
+                            : null,
+                        child: MedicalHistoryDocuments(
+                          studies: view.studies.take(3).toList(),
+                          onOpen: _openStudy,
+                          filtered: state.filters.isActive,
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -381,60 +325,91 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
   );
 }
 
-/// Sections share the screen's scroll; their content is inserted in place.
+/// Sections share the screen's scroll: a small uppercase title, an optional
+/// action at its end and the section's card.
 class MedicalHistorySection extends StatelessWidget {
   const MedicalHistorySection({
     super.key,
-    required this.icon,
     required this.title,
-    this.description,
-    this.child,
+    required this.child,
+    this.action,
   });
 
-  final IconData icon;
   final String title;
-  final String? description;
+  final Widget child;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: CiclaSpace.md),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      title.toUpperCase(),
+                      style: CiclaText.secondary.copyWith(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (action != null) Flexible(child: action!),
+            ],
+          ),
+        ),
+        child,
+      ],
+    ),
+  );
+}
+
+/// White card for a section; [children] are separated by dividers.
+class MedicalHistoryCard extends StatelessWidget {
+  const MedicalHistoryCard({super.key, this.child, this.children})
+    : assert((child == null) != (children == null));
+
   final Widget? child;
+  final List<Widget>? children;
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
       color: CiclaColors.surface,
-      borderRadius: BorderRadius.circular(24),
-      border: Border.all(color: CiclaColors.border),
+      borderRadius: BorderRadius.circular(CiclaRadius.lg),
+      boxShadow: CiclaShadows.card,
     ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Icon(icon, color: CiclaColors.primary, size: 22),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Semantics(
-                header: true,
-                child: Text(
-                  title,
-                  style: editorialStyle.copyWith(fontSize: 21),
-                ),
-              ),
-            ),
-          ],
-        ),
-        if (description != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            description!,
-            style: const TextStyle(color: CiclaColors.muted, height: 1.5),
+    clipBehavior: Clip.antiAlias,
+    child: Material(
+      type: MaterialType.transparency,
+      child:
+          child ??
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, row) in children!.indexed) ...[
+                if (index > 0)
+                  const Divider(
+                    height: 1,
+                    indent: 16,
+                    endIndent: 16,
+                    color: CiclaColors.border,
+                  ),
+                row,
+              ],
+            ],
           ),
-        ],
-        if (child != null) ...[const SizedBox(height: 12), child!],
-      ],
     ),
   );
 }

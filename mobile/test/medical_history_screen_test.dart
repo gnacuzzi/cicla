@@ -86,7 +86,10 @@ void main() {
               : null;
         await _showHistory(tester, api: backend.api);
         expect(
-          find.byTooltip(explicitNone ? 'Cambiar método' : 'Elegir método'),
+          find.descendant(
+            of: find.byKey(const Key('history-edit-contraceptive')),
+            matching: find.text(explicitNone ? 'Cambiar' : 'Elegir'),
+          ),
           findsOneWidget,
         );
         await tester.tap(find.byKey(const Key('history-edit-contraceptive')));
@@ -192,13 +195,9 @@ void main() {
         for (final id in [4, 3, 2]) {
           final summary = find.byKey(Key('medical-history-menstruation-$id'));
           await tester.scrollUntilVisible(summary, 180);
-          final start = find.descendant(
-            of: summary,
-            matching: find.textContaining('Inicio:'),
-          );
-          await tester.ensureVisible(start);
+          await tester.ensureVisible(summary);
           await tester.pumpAndSettle();
-          await tester.tap(start);
+          await tester.tap(summary);
           await tester.pumpAndSettle();
 
           final detail = tester.widget<PeriodDetailScreen>(
@@ -240,35 +239,26 @@ void main() {
               .map((summary) => summary.menstruation.period.id),
           [4, 3, 2],
         );
-        expect(find.text('Inicio: 30 may 2026'), findsNothing);
-        expect(find.text('Síntoma fuera de menstruación'), findsNothing);
+        expect(find.text('30 de mayo – 3 de junio'), findsNothing);
+        expect(
+          find.textContaining('Síntoma fuera de menstruación'),
+          findsNothing,
+        );
 
         final latest = find.byKey(const Key('medical-history-menstruation-4'));
         expect(
           find.descendant(
             of: latest,
-            matching: find.text('Inicio: 30 ago 2026'),
+            matching: find.text('30 de agosto – 3 de septiembre'),
           ),
           findsOneWidget,
         );
+        // The most frequent symptoms come first.
         expect(
-          find.descendant(of: latest, matching: find.text('Fin: 3 sep 2026')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: latest, matching: find.text('Cansancio')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: latest, matching: find.text('2 días')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: latest, matching: find.text('Dolor abdominal')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: latest, matching: find.text('1 día')),
+          find.descendant(
+            of: latest,
+            matching: find.text('5 días · Cansancio, Dolor abdominal'),
+          ),
           findsOneWidget,
         );
 
@@ -282,15 +272,9 @@ void main() {
         expect(
           find.descendant(
             of: oldest,
-            matching: find.text(
-              'No registraste síntomas durante esta menstruación.',
-            ),
+            matching: find.text('5 días · Sin síntomas'),
           ),
           findsOneWidget,
-        );
-        expect(
-          find.text('No registraste síntomas en este ciclo.'),
-          findsNothing,
         );
         expect(find.byType(Scrollable), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -341,12 +325,6 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('medical-history-loading')), findsOneWidget);
     expect(find.byType(MedicalHistorySection), findsNothing);
-    expect(
-      tester
-          .widget<IconButton>(find.byKey(const Key('refresh-medical-history')))
-          .onPressed,
-      isNull,
-    );
 
     symptoms.complete(http.Response('[]', 200));
     await tester.pumpAndSettle();
@@ -417,7 +395,7 @@ void main() {
     ) async {
       await _showHistory(tester, textScale: textScale);
 
-      expect(find.text('Historia médica'), findsOneWidget);
+      expect(find.text('Historia médica', skipOffstage: false), findsOneWidget);
       expect(find.byType(Scrollable), findsOneWidget);
       expect(find.byType(TabBar), findsNothing);
       expect(find.text('Otros resultados'), findsNothing);
@@ -433,14 +411,14 @@ void main() {
         await tester.ensureVisible(find.byKey(Key(section)));
         expect(tester.takeException(), isNull);
       }
-      expect(find.text('PDFs cargados').hitTestable(), findsOneWidget);
+      expect(find.text('ESTUDIOS').hitTestable(), findsOneWidget);
 
       await tester.scrollUntilVisible(
         find.byKey(const Key('medical-history-contraceptive')),
         -150,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Anticonceptivo actual').hitTestable(), findsOneWidget);
+      expect(find.text('ANTICONCEPTIVO ACTUAL').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

@@ -39,145 +39,152 @@ Future<void> _show(
   await tester.pumpAndSettle();
 }
 
-Future<void> _openTable(WidgetTester tester) async {
-  final button = find.byKey(const ValueKey('open-measurements-glucose'));
-  await tester.ensureVisible(button);
+Future<void> _openBiomarker(WidgetTester tester, String code) async {
+  final row = find.byKey(ValueKey('history-biomarker-$code'));
+  await tester.scrollUntilVisible(row, 200);
+  await tester.ensureVisible(row);
   await tester.pumpAndSettle();
-  await tester.tap(button);
+  await tester.tap(row);
   await tester.pumpAndSettle();
 }
 
 Future<void> _openMeasurement(WidgetTester tester, int id) async {
   final row = find.byKey(Key('evolution-measurement-$id'));
+  await tester.scrollUntilVisible(
+    row,
+    200,
+    scrollable: find.byType(Scrollable).last,
+  );
   await tester.ensureVisible(row);
+  await tester.pumpAndSettle();
   await tester.tap(row);
   await tester.pumpAndSettle();
 }
 
-void main() {
-  testWidgets(
-    'measurement refresh keeps the selected vertical and horizontal table position',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(390, 844));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final measurements = [
-        for (var id = 1000; id < 1020; id++) _measurement(id, 47),
-      ];
-      final pending = Completer<BiomarkerEvolution>();
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildCiclaTheme(),
-          home: BiomarkerMeasurementsScreen(
-            apiClient: _Backend().api,
-            biomarkerCode: 'glucose',
-            initialEvolution: BiomarkerEvolution.fromJson(
-              _evolution('glucose', measurements),
-            ),
-            loadEvolution: () => pending.future,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final row = find.byKey(const Key('evolution-measurement-1015'));
-      await tester.ensureVisible(row);
-      await tester.pumpAndSettle();
-      final vertical = tester
-          .state<ScrollableState>(find.byType(Scrollable).first)
-          .position;
-      await tester.dragFrom(
-        Offset(
-          tester.getCenter(find.byType(ListView)).dx,
-          tester.getCenter(row).dy,
-        ),
-        const Offset(-350, 0),
-      );
-      await tester.pumpAndSettle();
-      final horizontal = tester
-          .state<ScrollableState>(find.byType(Scrollable).last)
-          .position;
-      final before = (vertical.pixels, horizontal.pixels);
-      expect(before.$1, greaterThan(0));
-      expect(before.$2, greaterThan(0));
-      await tester.tap(find.byTooltip('Actualizar mediciones'));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.byType(DataTable), findsNothing);
-      measurements[15] = {...measurements[15], 'value': '99'};
-      pending.complete(
-        BiomarkerEvolution.fromJson(_evolution('glucose', measurements)),
-      );
-      await tester.pumpAndSettle();
-      expect(vertical.pixels, closeTo(before.$1, 0.1));
-      expect(
-        tester
-            .state<ScrollableState>(find.byType(Scrollable).last)
-            .position
-            .pixels,
-        closeTo(before.$2, 0.1),
-      );
-      expect(find.text('99'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
+/// Pull to refresh on the screen on top.
+Future<void> _refresh(WidgetTester tester) async {
+  unawaited(
+    tester
+        .widget<RefreshIndicator>(find.byType(RefreshIndicator).last)
+        .onRefresh(),
   );
+  await tester.pumpAndSettle();
+}
+
+Finder _inSheet(Finder finder) =>
+    find.descendant(of: find.byType(BottomSheet), matching: finder);
+
+void main() {
+  testWidgets('measurement refresh keeps the list position', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final measurements = [
+      for (var id = 1000; id < 1020; id++) _measurement(id, 47),
+    ];
+    final pending = Completer<BiomarkerEvolution>();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: BiomarkerMeasurementsScreen(
+          apiClient: _Backend().api,
+          biomarkerCode: 'glucose',
+          initialEvolution: BiomarkerEvolution.fromJson(
+            _evolution('glucose', measurements),
+          ),
+          loadEvolution: () => pending.future,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final row = find.byKey(const Key('evolution-measurement-1004'));
+    await tester.scrollUntilVisible(row, 200);
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    final vertical = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    final before = vertical.pixels;
+    expect(before, greaterThan(0));
+    unawaited(
+      tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .onRefresh(),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('evolution-measurement-1004')), findsNothing);
+    measurements[4] = {...measurements[4], 'value': '99'};
+    pending.complete(
+      BiomarkerEvolution.fromJson(_evolution('glucose', measurements)),
+    );
+    await tester.pumpAndSettle();
+    expect(vertical.pixels, closeTo(before, 0.1));
+    expect(find.text('99 mg/dL'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   for (final scale in [1.0, 2.0]) {
     testWidgets(
-      'graphs are inline with source-only measurements at scale $scale',
+      'rows summarize each biomarker from the history alone at scale $scale',
       (tester) async {
         final backend = _Backend();
         await _show(tester, backend, scale: scale);
 
-        expect(find.text('Historia médica'), findsOneWidget);
         expect(find.text('Otros resultados'), findsNothing);
         expect(find.text('Resultado sin asociación'), findsNothing);
         expect(find.text('Resultado ambiguo'), findsNothing);
-        expect(find.text('2 mediciones registradas'), findsOneWidget);
-        final chart = tester.widget<BiomarkerEvolutionChart>(
-          find.byKey(const ValueKey('evolution-chart-glucose-glucose|mg/dL')),
-        );
-        expect(chart.measurements.map((item) => item.resultId), [501, 502]);
-        expect(chart.series.points.map((point) => point.resultId), [501, 502]);
+        final glucose = find.byKey(const ValueKey('history-biomarker-glucose'));
+        // The draft result of a pending review is not counted.
+        for (final text in ['Glucosa', '2 mediciones · 1 oct', '105 mg/dL']) {
+          expect(
+            find.descendant(of: glucose, matching: find.text(text)),
+            findsOneWidget,
+          );
+        }
         expect(
-          chart.measurements.map((item) => item.referenceRange!.originalText),
-          ['70 - 100', '70 - 110'],
+          find.descendant(of: glucose, matching: find.text('En rango')),
+          findsOneWidget,
+        );
+        final tsh = find.byKey(const ValueKey('history-biomarker-tsh'));
+        await tester.scrollUntilVisible(tsh, 200);
+        expect(
+          find.descendant(of: tsh, matching: find.text('1 medición · 1 ago')),
+          findsOneWidget,
+        );
+        expect(
+          tester.getTopLeft(glucose).dy,
+          lessThan(tester.getTopLeft(tsh).dy),
+        );
+        expect(find.byType(BiomarkerEvolutionChart), findsNothing);
+        expect(
+          backend.requests.where((path) => path.startsWith('/api/biomarkers')),
+          isEmpty,
         );
         expect(find.byType(Scrollable), findsOneWidget);
-
-        final tsh = find.byKey(const ValueKey('evolution-chart-tsh-tsh|mUI/L'));
-        await tester.ensureVisible(tsh);
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<BiomarkerEvolutionChart>(tsh).series.unit,
-          'mUI/L',
-        );
-        expect(
-          backend.requests,
-          containsAll([
-            '/api/biomarkers/glucose/evolution',
-            '/api/biomarkers/tsh/evolution',
-          ]),
-        );
         expect(tester.takeException(), isNull);
       },
     );
   }
 
   testWidgets(
-    'graph opens table, measurement, original study and matching PDF',
+    'a row opens the chart, measurement, original study and matching PDF',
     (tester) async {
       final backend = _Backend();
       await _show(tester, backend);
-      final chart = find.descendant(
-        of: find.byKey(const ValueKey('evolution-chart-glucose-glucose|mg/dL')),
-        matching: find.byKey(const ValueKey('open-chart-glucose|mg/dL')),
+      await _openBiomarker(tester, 'glucose');
+      expect(find.byType(BiomarkerMeasurementsScreen), findsOneWidget);
+      expect(find.text('Glucosa plasmática'), findsOneWidget);
+      final chart = tester.widget<BiomarkerEvolutionChart>(
+        find.byKey(const ValueKey('evolution-chart-glucose-glucose|mg/dL')),
       );
-      await tester.ensureVisible(chart);
-      await tester.tap(chart);
-      await tester.pumpAndSettle();
-      expect(find.byType(DataTable), findsOneWidget);
-      expect(find.byKey(const Key('evolution-measurement-999')), findsNothing);
+      expect(chart.measurements.map((item) => item.resultId), [501, 502]);
+      expect(chart.series.points.map((point) => point.resultId), [501, 502]);
+      expect(
+        find.byKey(const Key('evolution-measurement-999'), skipOffstage: false),
+        findsNothing,
+      );
       await _openMeasurement(tester, 502);
-      expect(find.text('105 mg/dL'), findsOneWidget);
-      expect(find.text('Rango de referencia: 70 - 110'), findsOneWidget);
+      expect(_inSheet(find.text('105 mg/dL')), findsOneWidget);
+      expect(_inSheet(find.text('70 - 110')), findsOneWidget);
 
       final analysis = find.byKey(const Key('evolution-open-analysis'));
       await tester.ensureVisible(analysis);
@@ -205,6 +212,7 @@ void main() {
       await tester.ensureVisible(firstAnalysis);
       await tester.tap(firstAnalysis);
       await tester.pumpAndSettle();
+      // Results outside the catalog stay in their study.
       await tester.scrollUntilVisible(
         find.text('Resultado sin asociación'),
         200,
@@ -221,7 +229,7 @@ void main() {
   ) async {
     final backend = _Backend();
     await _show(tester, backend);
-    await _openTable(tester);
+    await _openBiomarker(tester, 'glucose');
     await _openMeasurement(tester, 501);
     final button = find.byKey(const Key('evolution-open-document'));
     await tester.ensureVisible(button);
@@ -235,96 +243,85 @@ void main() {
     expect(backend.requests.last, '/api/analyses/47/document');
   });
 
-  testWidgets(
-    'one failed graph can retry while other sections remain available',
-    (tester) async {
-      final backend = _Backend()..failGlucose = true;
-      await _show(tester, backend);
-      expect(
-        find.text('No pudimos cargar la evolución de este biomarcador.'),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('evolution-chart-tsh-tsh|mUI/L')),
-        findsOneWidget,
-      );
-
-      backend.failGlucose = false;
-      final retry = find.byKey(const ValueKey('retry-biomarker-glucose'));
-      await tester.ensureVisible(retry);
-      await tester.tap(retry);
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('evolution-chart-glucose-glucose|mg/dL')),
-        findsOneWidget,
-      );
-      expect(
-        find.text('No pudimos cargar la evolución de este biomarcador.'),
-        findsNothing,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('a failed evolution can be retried from its screen', (
+    tester,
+  ) async {
+    final backend = _Backend()..failGlucose = true;
+    await _show(tester, backend);
+    await _openBiomarker(tester, 'glucose');
+    expect(
+      find.text('No pudimos cargar las mediciones de este biomarcador.'),
+      findsOneWidget,
+    );
+    backend.failGlucose = false;
+    await tester.tap(find.text('Reintentar'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('evolution-chart-glucose-glucose|mg/dL')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
-    'table refresh uses current study associations and preserves source restrictions',
+    'refresh uses current study associations and preserves source restrictions',
     (tester) async {
       final backend = _Backend();
       await _show(tester, backend);
-      await _openTable(tester);
+      await _openBiomarker(tester, 'glucose');
       expect(
-        find.byKey(const Key('evolution-measurement-502')),
+        find.byKey(const Key('evolution-measurement-502'), skipOffstage: false),
         findsOneWidget,
       );
       backend.removeOctoberResult = true;
-      await tester.tap(find.byTooltip('Actualizar mediciones'));
-      await tester.pumpAndSettle();
+      await _refresh(tester);
       expect(
-        find.byKey(const Key('evolution-measurement-501')),
+        find.byKey(const Key('evolution-measurement-501'), skipOffstage: false),
         findsOneWidget,
       );
-      expect(find.byKey(const Key('evolution-measurement-502')), findsNothing);
-      expect(find.byKey(const Key('evolution-measurement-999')), findsNothing);
-
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('medical-history-biomarkers')),
-        200,
+      expect(
+        find.byKey(const Key('evolution-measurement-502'), skipOffstage: false),
+        findsNothing,
       );
-      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('evolution-measurement-999'), skipOffstage: false),
+        findsNothing,
+      );
       final chart = tester.widget<BiomarkerEvolutionChart>(
         find.byKey(const ValueKey('evolution-chart-glucose-glucose|mg/dL')),
       );
       expect(chart.series.points.map((point) => point.resultId), [501]);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      final glucose = find.byKey(const ValueKey('history-biomarker-glucose'));
+      await tester.scrollUntilVisible(glucose, 200);
+      expect(
+        find.descendant(of: glucose, matching: find.text('1 medición · 1 ago')),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets(
-    'non-comparable measurements remain available in the table without a graph',
-    (tester) async {
-      final backend = _Backend()..ineligibleGlucose = true;
-      await _show(tester, backend);
-      expect(
-        find.text(
-          'No hay mediciones comparables para graficar. Podés consultar los resultados en la tabla.',
-        ),
-        findsOneWidget,
-      );
-      await _openTable(tester);
-      expect(
-        find.byKey(const Key('evolution-measurement-501')),
-        findsOneWidget,
-      );
-      await _openMeasurement(tester, 501);
-      expect(
-        find.text('Fuera del gráfico: Unidad no compatible'),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('non-comparable measurements remain listed without a chart', (
+    tester,
+  ) async {
+    final backend = _Backend()..ineligibleGlucose = true;
+    await _show(tester, backend);
+    await _openBiomarker(tester, 'glucose');
+    expect(
+      find.text(
+        'No hay mediciones comparables para graficar. Podés consultarlas en la lista.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(BiomarkerEvolutionChart), findsNothing);
+    await _openMeasurement(tester, 501);
+    expect(_inSheet(find.text('Fuera del gráfico')), findsOneWidget);
+    expect(_inSheet(find.text('Unidad no compatible')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _Backend {

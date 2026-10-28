@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 
-import '../analysis/biomarker_evolution_card.dart';
+import '../analysis/result_classification.dart';
+import '../analysis/study_list.dart';
 import '../api/cicla_api_client.dart';
+import '../theme/cicla_app_bar.dart';
 import '../theme/cicla_feedback_panel.dart';
 import '../theme/cicla_retained_scroll_view.dart';
 import '../theme/cicla_theme.dart';
+import 'medical_history_biomarker_row.dart';
 import 'medical_history_controller.dart';
 import 'medical_history_documents.dart';
 import 'medical_history_filters.dart';
+import 'medical_history_screen.dart';
 import 'medical_history_state.dart';
 
 enum MedicalHistoryCollection { biomarkers, documents }
@@ -20,15 +24,13 @@ class MedicalHistoryCollectionScreen extends StatelessWidget {
     required this.controller,
     required this.apiClient,
     required this.onOpenStudy,
-    required this.onEditOtherStudy,
-    required this.onOpenMeasurements,
+    required this.onOpenBiomarker,
   });
   final MedicalHistoryCollection collection;
   final MedicalHistoryController controller;
   final CiclaApiClient apiClient;
-  final ValueChanged<MedicalHistoryStudy> onOpenStudy;
-  final ValueChanged<OtherStudy> onEditOtherStudy;
-  final ValueChanged<BiomarkerEvolution> onOpenMeasurements;
+  final ValueChanged<StudyListEntry> onOpenStudy;
+  final ValueChanged<MedicalHistoryBiomarker> onOpenBiomarker;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -36,65 +38,113 @@ class MedicalHistoryCollectionScreen extends StatelessWidget {
     builder: (context, _) {
       final state = controller.state;
       final view = state.view;
+      final biomarkers = view?.biomarkerSummaries ?? const [];
+      List<MedicalHistoryBiomarker> where(Set<ResultClassification> group) => [
+        for (final biomarker in biomarkers)
+          if (group.contains(
+            ResultClassification.fromApi(biomarker.latest.classification),
+          ))
+            biomarker,
+      ];
+      final outOfRange = where({
+        ResultClassification.aboveRange,
+        ResultClassification.belowRange,
+      });
+      final groups = [
+        ('out-of-range', 'Fuera de rango', outOfRange),
+        ('within-range', 'En rango', where({ResultClassification.withinRange})),
+        (
+          'unclassified',
+          'Sin clasificar',
+          where({ResultClassification.unclassified}),
+        ),
+      ];
+      final summary = collection == MedicalHistoryCollection.biomarkers
+          ? [
+              '${biomarkers.length} ${biomarkers.length == 1 ? 'biomarcador' : 'biomarcadores'}',
+              if (outOfRange.isNotEmpty) '${outOfRange.length} fuera de rango',
+            ].join(' · ')
+          : '${view?.studies.length ?? 0} ${view?.studies.length == 1 ? 'estudio' : 'estudios'}';
       return Scaffold(
-        appBar: AppBar(
-          title: Text(
-            collection == MedicalHistoryCollection.biomarkers
-                ? 'Biomarcadores'
-                : 'PDFs cargados',
-            style: editorialStyle.copyWith(fontSize: 24),
-          ),
+        appBar: ciclaAppBar(
+          context,
+          collection == MedicalHistoryCollection.biomarkers
+              ? 'Biomarcadores'
+              : 'Estudios',
           actions: [
-            IconButton(
-              tooltip: 'Actualizar historia médica',
-              onPressed: state.status == MedicalHistoryLoadStatus.loading
-                  ? null
-                  : controller.load,
-              icon: const Icon(Icons.refresh_rounded),
+            MedicalHistoryFilterButton(
+              filters: state.filters,
+              onApply: controller.setFilters,
             ),
+            const SizedBox(width: CiclaSpace.md),
           ],
         ),
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680),
-              child: CiclaRetainedScrollView(
-                key: PageStorageKey('history-all-${collection.name}'),
-                contentReady: state.status == MedicalHistoryLoadStatus.ready,
-                resetKey: (apiClient, state.filters),
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                children: [
-                  MedicalHistoryFilterBar(
-                    filters: state.filters,
-                    onApply: controller.setFilters,
-                  ),
-                  const SizedBox(height: 16),
-                  if (state.status == MedicalHistoryLoadStatus.loading)
-                    const Center(child: CircularProgressIndicator())
-                  else if (state.status == MedicalHistoryLoadStatus.failure)
-                    CiclaFeedbackPanel(
-                      icon: Icons.cloud_off_outlined,
-                      title: 'No pudimos cargar tu historia médica.',
-                      description: 'Revisá tu conexión e intentá de nuevo.',
-                      actionLabel: 'Reintentar',
-                      onAction: controller.load,
-                    ),
-                  if (view != null)
-                    if (collection == MedicalHistoryCollection.biomarkers)
-                      MedicalHistoryBiomarkers(
-                        view: view,
-                        apiClient: apiClient,
-                        filtered: state.filters.isActive,
-                        onOpen: onOpenMeasurements,
-                      )
-                    else
-                      MedicalHistoryDocuments(
-                        studies: view.studies,
-                        onOpen: onOpenStudy,
-                        onEditOtherStudy: onEditOtherStudy,
-                        filtered: state.filters.isActive,
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: RefreshIndicator(
+                onRefresh: controller.load,
+                child: CiclaRetainedScrollView(
+                  key: PageStorageKey('history-all-${collection.name}'),
+                  contentReady: state.status == MedicalHistoryLoadStatus.ready,
+                  resetKey: (apiClient, state.filters),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+                  children: [
+                    if (state.filters.isActive) ...[
+                      MedicalHistoryActiveFilters(
+                        filters: state.filters,
+                        onApply: controller.setFilters,
                       ),
-                ],
+                      const SizedBox(height: CiclaSpace.sm),
+                    ],
+                    if (state.status == MedicalHistoryLoadStatus.loading)
+                      const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else if (state.status == MedicalHistoryLoadStatus.failure)
+                      CiclaFeedbackPanel(
+                        icon: Icons.cloud_off_outlined,
+                        title: 'No pudimos cargar tu historia médica.',
+                        description: 'Revisá tu conexión e intentá de nuevo.',
+                        actionLabel: 'Reintentar',
+                        onAction: controller.load,
+                      ),
+                    if (view != null) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                        child: Text(summary, style: CiclaText.secondary),
+                      ),
+                      if (collection == MedicalHistoryCollection.documents)
+                        MedicalHistoryDocuments(
+                          studies: view.studies,
+                          onOpen: onOpenStudy,
+                          filtered: state.filters.isActive,
+                          byYear: true,
+                        )
+                      else if (biomarkers.isEmpty)
+                        MedicalHistoryBiomarkers(
+                          biomarkers: biomarkers,
+                          filtered: state.filters.isActive,
+                          onOpen: onOpenBiomarker,
+                        )
+                      else
+                        for (final (name, title, items) in groups)
+                          if (items.isNotEmpty)
+                            MedicalHistorySection(
+                              key: Key('history-biomarkers-$name'),
+                              title: title,
+                              child: MedicalHistoryBiomarkers(
+                                biomarkers: items,
+                                filtered: state.filters.isActive,
+                                onOpen: onOpenBiomarker,
+                              ),
+                            ),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -104,49 +154,35 @@ class MedicalHistoryCollectionScreen extends StatelessWidget {
   );
 }
 
+/// Biomarkers in one card, a row each.
 class MedicalHistoryBiomarkers extends StatelessWidget {
   const MedicalHistoryBiomarkers({
     super.key,
-    required this.view,
-    required this.apiClient,
+    required this.biomarkers,
     required this.filtered,
     required this.onOpen,
-    this.limit,
   });
-  final MedicalHistoryView view;
-  final CiclaApiClient apiClient;
+  final List<MedicalHistoryBiomarker> biomarkers;
   final bool filtered;
-  final ValueChanged<BiomarkerEvolution> onOpen;
-  final int? limit;
+  final ValueChanged<MedicalHistoryBiomarker> onOpen;
 
   @override
   Widget build(BuildContext context) {
-    final biomarkers = view.biomarkers;
     if (biomarkers.isEmpty) {
-      return Text(
-        filtered ? 'No hay biomarcadores asociados a los PDFs seleccionados.' : 'Todavía no hay biomarcadores asociados a tus análisis confirmados.',
-        style: const TextStyle(color: CiclaColors.muted, height: 1.6),
+      return MedicalHistoryEmptyCard(
+        filtered
+            ? 'No hay biomarcadores en los análisis de los filtros elegidos.'
+            : 'Todavía no hay biomarcadores en tus análisis confirmados.',
       );
     }
-    final entries = biomarkers.entries
-        .take(limit ?? biomarkers.length)
-        .toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return MedicalHistoryCard(
       children: [
-        for (var index = 0; index < entries.length; index++) ...[
-          if (index > 0) const SizedBox(height: 12),
-          BiomarkerEvolutionCard(
-            key: ValueKey('history-biomarker-${entries[index].key}'),
-            apiClient: apiClient,
-            code: entries[index].key,
-            name: entries[index].value,
-            loadEvolution: () async => view.restrictEvolution(
-              await apiClient.getBiomarkerEvolution(entries[index].key),
-            ),
-            onOpen: onOpen,
+        for (final biomarker in biomarkers)
+          MedicalHistoryBiomarkerRow(
+            key: ValueKey('history-biomarker-${biomarker.code}'),
+            biomarker: biomarker,
+            onTap: () => onOpen(biomarker),
           ),
-        ],
       ],
     );
   }

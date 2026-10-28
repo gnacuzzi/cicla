@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_history_screen.dart';
 import 'package:cicla_mobile/src/analysis/biomarker_evolution_chart.dart';
+import 'package:cicla_mobile/src/analysis/other_study_detail_screen.dart';
 import 'package:cicla_mobile/src/analysis/other_study_edit_screen.dart';
 import 'package:cicla_mobile/src/calendar/calendar_dates.dart';
 import 'package:cicla_mobile/src/history/medical_history_summary.dart';
@@ -14,6 +15,7 @@ import 'package:cicla_mobile/src/analysis/blood_analysis_detail_screen.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/contraception/contraceptive_editor.dart';
+import 'package:cicla_mobile/src/history/medical_history_biomarker_row.dart';
 import 'package:cicla_mobile/src/history/medical_history_screen.dart';
 import 'package:cicla_mobile/src/history/medical_history_filters.dart';
 import 'package:cicla_mobile/src/history/medical_history_state.dart';
@@ -93,6 +95,33 @@ Future<void> _tapVisible(
   if (settle) await tester.pumpAndSettle();
 }
 
+/// Opens the original PDF from the other study's detail.
+Future<void> _openOtherDocument(WidgetTester tester) async {
+  await _tapVisible(
+    tester,
+    find.byKey(const Key('open-other-study-document')),
+    settle: false,
+  );
+  await _waitFor(tester, find.text('Página 1 de 1'));
+  await tester.pumpAndSettle();
+}
+
+/// Pull to refresh on the screen on top.
+Future<void> _pullToRefresh(WidgetTester tester) async {
+  unawaited(
+    tester
+        .widget<RefreshIndicator>(find.byType(RefreshIndicator).last)
+        .onRefresh(),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Historia is a tab without a back button; this is the system back.
+Future<void> _leaveHistory(WidgetTester tester) async {
+  Navigator.of(tester.element(find.byType(MedicalHistoryScreen))).pop();
+  await tester.pumpAndSettle();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -114,21 +143,19 @@ void main() {
       await _tapVisible(
         tester,
         find.byKey(const Key('history-document-otherStudy-7')),
-        settle: false,
       );
-      await _waitFor(tester, find.text('Página 1 de 1'));
-      await tester.pumpAndSettle();
+      expect(find.byType(OtherStudyDetailScreen), findsOneWidget);
       await _tapVisible(tester, find.byKey(const Key('delete-other-study')));
       await _tapVisible(
         tester,
         find.byKey(const Key('confirm-delete-other-study')),
       );
+      expect(find.text('Eliminamos el estudio.'), findsOneWidget);
       expect(
         find.byKey(const Key('history-document-otherStudy-7')),
         findsNothing,
       );
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+      await _leaveHistory(tester);
       expect(find.text('Estudios'), findsOneWidget);
       expect(find.byKey(const Key('other-study-7')), findsNothing);
       expect(find.byKey(const Key('blood-analysis-7')), findsOneWidget);
@@ -147,11 +174,18 @@ void main() {
       await tester.pumpAndSettle();
       final position = Scrollable.of(tester.element(tile)).position;
       final before = position.pixels;
-      backend.deletedStudies.add(7);
       await tester.tap(tile);
       await tester.pumpAndSettle();
+      backend.deletedStudies.add(7);
+      await _tapVisible(
+        tester,
+        find.byKey(const Key('open-other-study-document')),
+      );
       expect(find.text('Este estudio ya no está disponible.'), findsOneWidget);
       await _tapVisible(tester, find.text('Volver a estudios'));
+      expect(find.byType(OtherStudyDetailScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       expect(tile, findsNothing);
       expect(
         position.pixels,
@@ -181,10 +215,10 @@ void main() {
             find.byKey(const Key('history-all-documents')),
           );
         }
-        final edit = find.byKey(const Key('history-edit-other-study-7'));
-        await _tapVisible(tester, edit);
+        final tile = find.byKey(const Key('history-document-otherStudy-7'));
+        await _tapVisible(tester, tile);
         final original = tester
-            .widget<OtherStudyEditScreen>(find.byType(OtherStudyEditScreen))
+            .widget<OtherStudyDetailScreen>(find.byType(OtherStudyDetailScreen))
             .study;
         expect(original.id, 7);
         expect(original.name, 'Ecografía de control');
@@ -195,6 +229,8 @@ void main() {
           backend.requests.where((path) => path.endsWith('/document')),
           isEmpty,
         );
+        final edit = find.byKey(const Key('edit-other-study'));
+        await _tapVisible(tester, edit);
         await _tapVisible(tester, find.byKey(const Key('study-type-OTHER')));
         await tester.enterText(
           find.byKey(const Key('edit-study-name')),
@@ -226,11 +262,15 @@ void main() {
           );
         }
         expect(backend.studyEditRequests, everyElement(7));
-        final tile = find.byKey(const Key('history-document-otherStudy-7'));
+        // The detail shows the saved study, and so does the history after it.
+        expect(find.byType(OtherStudyDetailScreen), findsOneWidget);
+        expect(find.text('Control actualizado'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
         if (tile.evaluate().isEmpty) await tester.scrollUntilVisible(tile, 200);
         await tester.ensureVisible(tile);
         await tester.pumpAndSettle();
-        for (final text in ['Control actualizado', '8 oct 2026', 'Otro']) {
+        for (final text in ['Control actualizado', '8 de octubre']) {
           expect(
             find.descendant(of: tile, matching: find.text(text)),
             findsOneWidget,
@@ -240,17 +280,11 @@ void main() {
           backend.studyUpdates[7]!['document'],
           _study(7, '2026-10-10')['document'],
         );
-        await _tapVisible(
-          tester,
-          find.text('Control actualizado'),
-          settle: false,
-        );
-        await _waitFor(tester, find.text('Página 1 de 1'));
-        await tester.pumpAndSettle();
+        await _tapVisible(tester, tile);
+        await _openOtherDocument(tester);
         final viewer = tester.widget<BloodAnalysisDocumentScreen>(
           find.byType(BloodAnalysisDocumentScreen),
         );
-        expect(viewer.allowDeletion, isTrue);
         expect(viewer.isOtherStudy, isTrue);
         expect(viewer.analysisId, 7);
         expect(viewer.displayName, 'Control actualizado');
@@ -259,6 +293,8 @@ void main() {
           tester.widget<StudyPdfViewer>(find.byType(StudyPdfViewer)).bytes,
           orderedEquals(backend.pdfs['/api/other-studies/7/document']!),
         );
+        await tester.pageBack();
+        await tester.pumpAndSettle();
         await _tapVisible(tester, find.byKey(const Key('delete-other-study')));
         expect(find.textContaining('«Control actualizado»'), findsOneWidget);
         await _tapVisible(
@@ -273,7 +309,7 @@ void main() {
           find.byKey(const Key('confirm-delete-other-study')),
         );
         if (!fullList) {
-          expect(find.byType(BloodAnalysisDocumentScreen), findsOneWidget);
+          expect(find.byType(OtherStudyDetailScreen), findsOneWidget);
           expect(
             find.text('No pudimos eliminar el estudio. Intentá de nuevo.'),
             findsOneWidget,
@@ -288,7 +324,7 @@ void main() {
           );
         }
         expect(backend.studyDeleteRequests, everyElement(7));
-        expect(find.byType(BloodAnalysisDocumentScreen), findsNothing);
+        expect(find.byType(OtherStudyDetailScreen), findsNothing);
         expect(find.text('Eliminamos el estudio.'), findsOneWidget);
         expect(tile, findsNothing);
         final blood = find.byKey(const Key('history-document-bloodAnalysis-7'));
@@ -340,32 +376,34 @@ void main() {
         final ultrasound = find.byKey(
           const Key('history-document-otherStudy-7'),
         );
-        for (final label in [
-          'Ecografía de control',
-          'Ecografía',
-          '10 oct 2026',
-          'ecografia_original.pdf',
-          'PDF · 2.0 KB',
-        ]) {
+        // Typed studies are titled by their type.
+        for (final label in ['Ecografía', '10 de octubre']) {
           expect(
             find.descendant(of: ultrasound, matching: find.text(label)),
             findsOneWidget,
           );
         }
         final blood = find.byKey(const Key('history-document-bloodAnalysis-7'));
-        for (final label in [
-          'sangre.pdf',
-          'Análisis de sangre',
-          '1 oct 2026',
-          'PDF · 1.0 KB',
-        ]) {
-          expect(
-            find.descendant(of: blood, matching: find.text(label)),
-            findsOneWidget,
-          );
-        }
-        expect(find.text('Categoría sin informar'), findsOneWidget);
-        expect(find.text('Otro'), findsNothing);
+        expect(
+          find.descendant(of: blood, matching: find.text('Análisis de sangre')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: blood,
+            matching: find.textContaining('1 de octubre · '),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Ecografía de control'), findsNothing);
+        // Without a type, the study keeps the name it was given.
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('history-document-otherStudy-8')),
+            matching: find.text('Estudio anterior'),
+          ),
+          findsOneWidget,
+        );
         for (final key in keys) {
           await tester.ensureVisible(find.byKey(Key(key)));
           await tester.pumpAndSettle();
@@ -404,7 +442,19 @@ void main() {
         final tile = find.byKey(Key(source.key));
         await tester.ensureVisible(tile);
         await tester.tap(tile);
-        if (!source.other) {
+        if (source.other) {
+          await tester.pumpAndSettle();
+          expect(find.byType(OtherStudyDetailScreen), findsOneWidget);
+          expect(
+            backend.requests.where((path) => path == source.path),
+            isEmpty,
+          );
+          await _tapVisible(
+            tester,
+            find.byKey(const Key('open-other-study-document')),
+            settle: false,
+          );
+        } else {
           await tester.pumpAndSettle();
           expect(find.byType(BloodAnalysisDetailScreen), findsOneWidget);
           expect(find.text('Análisis'), findsOneWidget);
@@ -433,11 +483,9 @@ void main() {
         );
         expect(screen.analysisId, 7);
         expect(screen.isOtherStudy, source.other);
-        expect(screen.allowDeletion, source.other);
-        expect(
-          find.byKey(const Key('delete-other-study')),
-          source.other ? findsOneWidget : findsNothing,
-        );
+        // Deleting belongs to the study's detail, not to its PDF.
+        expect(screen.allowDeletion, isFalse);
+        expect(find.byKey(const Key('delete-other-study')), findsNothing);
         expect(find.byKey(const Key('delete-analysis')), findsNothing);
         expect(find.byKey(const Key('edit-confirmed-analysis')), findsNothing);
         expect(screen.fileName, source.file);
@@ -459,16 +507,19 @@ void main() {
 
         await tester.pageBack();
         await tester.pumpAndSettle();
-        if (!source.other) {
-          expect(find.byType(BloodAnalysisDetailScreen), findsOneWidget);
-          await tester.pageBack();
-          await tester.pumpAndSettle();
-          await tester.scrollUntilVisible(
-            find.byKey(const Key('medical-history-documents')),
-            200,
-          );
-          await tester.ensureVisible(tile);
-        }
+        expect(
+          find.byType(
+            source.other ? OtherStudyDetailScreen : BloodAnalysisDetailScreen,
+          ),
+          findsOneWidget,
+        );
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('medical-history-documents')),
+          200,
+        );
+        await tester.ensureVisible(tile);
         expect(find.byType(MedicalHistoryScreen), findsOneWidget);
         expect(tile.hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -485,6 +536,10 @@ void main() {
     await tester.ensureVisible(tile);
     await tester.tap(tile);
     await tester.pumpAndSettle();
+    await _tapVisible(
+      tester,
+      find.byKey(const Key('open-other-study-document')),
+    );
     expect(
       find.text('No pudimos abrir el documento original.'),
       findsOneWidget,
@@ -498,6 +553,8 @@ void main() {
     );
     await tester.pageBack();
     await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 
@@ -507,7 +564,7 @@ void main() {
       final backend = _Backend()..empty = true;
       await _show(tester, backend);
       expect(
-        find.text('Todavía no tenés PDFs en tu historia médica.'),
+        find.text('Todavía no tenés estudios en tu historia médica.'),
         findsOneWidget,
       );
       expect(find.text('borrador.pdf'), findsNothing);
@@ -798,12 +855,12 @@ void registerMedicalHistoryRefreshPositionTests() {
         final backend = _Backend()..extraStudyCount = fullList ? 10 : 0;
         await _show(tester, backend);
         await tester.scrollUntilVisible(
-          find.byType(MedicalHistoryFilterBar),
+          find.byType(MedicalHistoryFilterButton),
           -200,
         );
         tester
-            .widget<MedicalHistoryFilterBar>(
-              find.byType(MedicalHistoryFilterBar),
+            .widget<MedicalHistoryFilterButton>(
+              find.byType(MedicalHistoryFilterButton),
             )
             .onApply(
               MedicalHistoryFilters(
@@ -824,14 +881,16 @@ void registerMedicalHistoryRefreshPositionTests() {
           );
         }
         final studyId = fullList ? 25 : 7;
-        final edit = find.byKey(Key('history-edit-other-study-$studyId'));
-        if (edit.evaluate().isEmpty) await tester.scrollUntilVisible(edit, 200);
-        await Scrollable.ensureVisible(tester.element(edit), alignment: 0.5);
+        final tile = find.byKey(Key('history-document-otherStudy-$studyId'));
+        if (tile.evaluate().isEmpty) await tester.scrollUntilVisible(tile, 200);
+        await Scrollable.ensureVisible(tester.element(tile), alignment: 0.5);
         await tester.pumpAndSettle();
-        final position = Scrollable.of(tester.element(edit)).position;
+        final position = Scrollable.of(tester.element(tile)).position;
         final before = position.pixels;
         expect(before, greaterThan(0));
-        await tester.tap(edit);
+        await tester.tap(tile);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('edit-other-study')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('study-type-OTHER')));
         await tester.pumpAndSettle();
@@ -839,22 +898,26 @@ void registerMedicalHistoryRefreshPositionTests() {
           find.byKey(const Key('edit-study-name')),
           'Control de octubre',
         );
-        final gate = Completer<void>();
-        backend.reloadGate = gate;
-        if (fullList) backend.reloadFailures = 1;
         await tester.ensureVisible(find.byKey(const Key('save-study-changes')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('save-study-changes')));
+        await tester.pumpAndSettle();
+        expect(backend.studyEditRequests, [studyId]);
+        expect(find.byType(OtherStudyEditScreen), findsNothing);
+        // Returning from the detail reloads the history behind it.
+        final gate = Completer<void>();
+        backend.reloadGate = gate;
+        if (fullList) backend.reloadFailures = 1;
+        await tester.pageBack();
         for (
           var frame = 0;
-          frame < 20 && find.byType(OtherStudyEditScreen).evaluate().isNotEmpty;
+          frame < 20 &&
+              find.byType(OtherStudyDetailScreen).evaluate().isNotEmpty;
           frame++
         ) {
           await tester.pump(const Duration(milliseconds: 100));
         }
-        expect(backend.studyEditRequests, [studyId]);
-        expect(find.byKey(const Key('edit-study-error')), findsNothing);
-        expect(find.byType(OtherStudyEditScreen), findsNothing);
+        expect(find.byType(OtherStudyDetailScreen), findsNothing);
         expect(
           find.byKey(Key('history-document-otherStudy-$studyId')),
           findsNothing,
@@ -1131,6 +1194,13 @@ void registerCombinedMedicalHistoryFlowTest() {
         expect(find.text('Síntoma fuera de menstruación'), findsNothing);
       }
 
+      void checkBiomarker(int count) {
+        final row = tester.widget<MedicalHistoryBiomarkerRow>(
+          find.byKey(const ValueKey('history-biomarker-HGB')),
+        );
+        expect(row.biomarker.count, count);
+      }
+
       void checkChart(List<int> ids) {
         final chart = tester.widget<BiomarkerEvolutionChart>(
           find.byKey(const Key('evolution-chart-HGB-HGB|g/dL')),
@@ -1164,7 +1234,7 @@ void registerCombinedMedicalHistoryFlowTest() {
         );
         expect(screen.analysisId, 7);
         expect(screen.isOtherStudy, other);
-        expect(screen.allowDeletion, other);
+        expect(screen.allowDeletion, isFalse);
         expect(backend.requests.last, path);
         expect(
           tester.widget<StudyPdfViewer>(find.byType(StudyPdfViewer)).bytes,
@@ -1313,16 +1383,16 @@ void registerCombinedMedicalHistoryFlowTest() {
       await section('menstruations');
       checkMenstruations([3, 2, 1]);
       await section('biomarkers');
-      checkChart([904, 704]);
+      checkBiomarker(2);
       expect(find.text('Otros resultados'), findsNothing);
-      await tap(find.byKey(const Key('open-measurements-HGB')));
-      expect(
-        find.byKey(const Key('evolution-measurement-904')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const Key('evolution-measurement-804')), findsNothing);
-      expect(find.byKey(const Key('evolution-measurement-1004')), findsNothing);
-      await tap(find.byKey(const Key('evolution-measurement-904')));
+      await tap(find.byKey(const ValueKey('history-biomarker-HGB')));
+      checkChart([904, 704]);
+      Finder row(int id) =>
+          find.byKey(Key('evolution-measurement-$id'), skipOffstage: false);
+      expect(row(904), findsOneWidget);
+      expect(row(804), findsNothing);
+      expect(row(1004), findsNothing);
+      await tap(row(904));
       await tap(find.byKey(const Key('evolution-open-analysis')));
       await tap(find.byKey(const Key('edit-confirmed-analysis')));
       final value = find.byKey(const Key('result-value-904'));
@@ -1337,9 +1407,15 @@ void registerCombinedMedicalHistoryFlowTest() {
       expect(backend.analysisUpdates.keys, [9]);
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('13'), findsOneWidget);
-      await tap(find.byKey(const Key('evolution-measurement-704')));
-      expect(find.text('Rango de referencia: 10 - 16 g/dL'), findsOneWidget);
+      checkChart([904, 704]);
+      await tap(row(704));
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('10 - 16 g/dL'),
+        ),
+        findsOneWidget,
+      );
       await tap(find.byKey(const Key('evolution-open-analysis')));
       expect(find.text('Análisis'), findsOneWidget);
       for (final result in [
@@ -1360,7 +1436,7 @@ void registerCombinedMedicalHistoryFlowTest() {
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('evolution-measurement-1004')), findsNothing);
+      expect(row(1004), findsNothing);
       await tester.pageBack();
       await tester.pumpAndSettle();
       await section('documents');
@@ -1378,8 +1454,9 @@ void registerCombinedMedicalHistoryFlowTest() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       await section('documents');
+      await tap(find.byKey(const Key('history-document-otherStudy-7')));
       await tap(
-        find.byKey(const Key('history-document-otherStudy-7')),
+        find.byKey(const Key('open-other-study-document')),
         settle: false,
       );
       await checkPdf(
@@ -1387,6 +1464,8 @@ void registerCombinedMedicalHistoryFlowTest() {
         'ULTRASOUND ORIGINAL',
         other: true,
       );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
       await section('contraceptive', upwards: true);
@@ -1401,12 +1480,12 @@ void registerCombinedMedicalHistoryFlowTest() {
             .data,
         filterSummary,
       );
-      await tap(find.byKey(const Key('refresh-medical-history')));
+      await _pullToRefresh(tester);
       expect(find.text('Pastillas'), findsOneWidget);
       await section('menstruations');
       checkMenstruations([3, 2, 1]);
       await section('biomarkers');
-      checkChart([904, 704]);
+      checkBiomarker(2);
       await openFilters();
       await tap(find.byKey(const Key('history-filter-type-bloodAnalysis')));
       await tap(find.byKey(const Key('history-apply-filters')));
@@ -1414,7 +1493,9 @@ void registerCombinedMedicalHistoryFlowTest() {
       checkMenstruations([3, 2, 1]);
       await section('biomarkers');
       expect(
-        find.text('No hay biomarcadores asociados a los PDFs seleccionados.'),
+        find.text(
+          'No hay biomarcadores en los análisis de los filtros elegidos.',
+        ),
         findsOneWidget,
       );
       await section('documents');
@@ -1431,7 +1512,7 @@ void registerCombinedMedicalHistoryFlowTest() {
       await section('menstruations');
       checkMenstruations([4, 3, 2]);
       await section('biomarkers');
-      checkChart([904, 704, 1004]);
+      checkBiomarker(3);
       await section('documents');
       await tap(find.byKey(const Key('history-all-documents')));
       expect(
@@ -1453,27 +1534,33 @@ void registerCombinedMedicalHistoryFlowTest() {
       final studyFilters = tester
           .widget<Text>(find.byKey(const Key('history-active-filters')))
           .data;
-      await tap(find.byKey(const Key('history-edit-other-study-7')));
+      await tap(find.byKey(const Key('history-document-otherStudy-7')));
+      await tap(find.byKey(const Key('edit-other-study')));
       expect(find.byType(OtherStudyEditScreen), findsOneWidget);
       expect(find.byKey(const Key('edit-study-name')), findsNothing);
       await tap(find.byKey(const Key('save-study-changes')));
       expect(backend.studyEditRequests, [7]);
-      await tap(find.text('Ecografía de control'), settle: false);
+      await tap(
+        find.byKey(const Key('open-other-study-document')),
+        settle: false,
+      );
       await checkPdf(
         '/api/other-studies/7/document',
         'ULTRASOUND ORIGINAL',
         other: true,
       );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await tap(find.byKey(const Key('delete-other-study')));
-      expect(find.textContaining('«Ecografía de control»'), findsOneWidget);
+      expect(find.textContaining('«Ecografía»'), findsOneWidget);
       await tap(find.byKey(const Key('cancel-delete-other-study')));
       expect(backend.studyDeleteRequests, isEmpty);
       await tap(find.byKey(const Key('delete-other-study')));
       await tap(find.byKey(const Key('confirm-delete-other-study')));
       expect(backend.studyDeleteRequests, [7]);
-      expect(find.byType(BloodAnalysisDocumentScreen), findsNothing);
+      expect(find.byType(OtherStudyDetailScreen), findsNothing);
       expect(
-        find.text('No hay PDFs para los filtros elegidos.'),
+        find.text('No hay estudios para los filtros elegidos.'),
         findsOneWidget,
       );
       expect(
@@ -1490,7 +1577,7 @@ void registerCombinedMedicalHistoryFlowTest() {
         findsNothing,
       );
       expect(
-        find.text('No hay PDFs para los filtros elegidos.'),
+        find.text('No hay estudios para los filtros elegidos.'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

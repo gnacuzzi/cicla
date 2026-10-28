@@ -273,6 +273,26 @@ class MedicalHistoryView {
     return Map.unmodifiable(Map.fromEntries(sorted));
   }
 
+  /// The latest result of each biomarker, in the same order as [biomarkers].
+  List<MedicalHistoryBiomarker> get biomarkerSummaries {
+    final analyses = studies.whereType<MedicalHistoryBloodAnalysis>().toList()
+      ..sort((a, b) {
+        final byDate = a.date.compareTo(b.date);
+        return byDate != 0 ? byDate : a.analysis.id.compareTo(b.analysis.id);
+      });
+    final measurements = <String, List<(DateTime, BloodAnalysisResult)>>{};
+    for (final study in analyses) {
+      for (final result in study.analysis.results) {
+        final code = _matchedCode(result);
+        if (code != null) (measurements[code] ??= []).add((study.date, result));
+      }
+    }
+    return [
+      for (final MapEntry(key: code, value: name) in biomarkers.entries)
+        MedicalHistoryBiomarker._(code, name, measurements[code]!),
+    ];
+  }
+
   /// Keep the server's units, ranges and series; only restrict their source PDFs.
   BiomarkerEvolution restrictEvolution(BiomarkerEvolution evolution) {
     final allowed = <({int analysisId, int resultId})>{
@@ -340,6 +360,36 @@ class MedicalHistoryState {
   final MedicalHistorySnapshot? snapshot;
 
   MedicalHistoryView? get view => snapshot?.filter(filters);
+}
+
+/// A biomarker as the history summarizes it, from its confirmed results.
+class MedicalHistoryBiomarker {
+  MedicalHistoryBiomarker._(
+    this.code,
+    this.name,
+    List<(DateTime, BloodAnalysisResult)> chronological,
+  ) : count = chronological.length,
+      latestDate = chronological.last.$1,
+      latest = chronological.last.$2,
+      trend = List.unmodifiable([
+        // Only values in the latest unit are comparable with it.
+        for (final (_, result) in chronological)
+          if (result.unit == chronological.last.$2.unit) ?_numericValue(result),
+      ]);
+
+  final String code;
+  final String name;
+  final int count;
+  final DateTime latestDate;
+  final BloodAnalysisResult latest;
+
+  /// Numeric values in the latest unit, oldest first.
+  final List<double> trend;
+}
+
+double? _numericValue(BloodAnalysisResult result) {
+  if (result.valueType != 'NUMERIC') return null;
+  return double.tryParse((result.value ?? '').trim().replaceAll(',', '.'));
 }
 
 String? _matchedCode(BloodAnalysisResult result) {
