@@ -17,6 +17,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'support/medical_history_test_data.dart';
+
 final _month = DateTime(DateTime.now().year, DateTime.now().month - 1);
 String _date(int day) => dateKey(DateTime(_month.year, _month.month, day));
 
@@ -565,6 +567,16 @@ class _Backend {
     final path = request.url.path;
     if (request.method == 'GET') {
       return switch (path) {
+        '/api/medical-history' => _json(
+          medicalHistoryJson(
+            currentContraceptive: null,
+            periods: periods,
+            symptoms: symptoms,
+            analyses: historyAnalyses,
+            otherStudies: otherStudies,
+            requestUri: request.url,
+          ),
+        ),
         '/api/contraception/current' => http.Response('', 204),
         '/api/periods' => _json(periods),
         '/api/cycles/summary' => _json({'phase': 'NO_DATA'}),

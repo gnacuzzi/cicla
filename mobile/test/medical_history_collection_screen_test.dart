@@ -10,6 +10,8 @@ import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/medical_history_test_data.dart';
+
 void main() {
   for (final collection in MedicalHistoryCollection.values) {
     for (final scale in [1.0, 2.0]) {
@@ -123,6 +125,14 @@ class _Api extends CiclaApiClient {
 
   Future<List<SymptomRegistration>>? symptoms;
   int studyCalls = 0;
+
+  @override
+  Future<MedicalHistoryData> getMedicalHistory({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String> categories = const [],
+  }) =>
+      assembleMedicalHistory(this, from: from, to: to, categories: categories);
 
   @override
   Future<ContraceptiveSelection?> getCurrentContraceptive() async => null;

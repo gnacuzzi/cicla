@@ -17,54 +17,29 @@ class MedicalHistoryController extends ChangeNotifier {
 
   void setFilters(MedicalHistoryFilters filters) {
     if (_disposed) return;
-    _state = switch (_state.status) {
-      MedicalHistoryLoadStatus.initial => MedicalHistoryState.initial(
-        filters: filters,
-      ),
-      MedicalHistoryLoadStatus.loading => MedicalHistoryState.loading(
-        filters: filters,
-      ),
-      MedicalHistoryLoadStatus.failure => MedicalHistoryState.failure(
-        filters: filters,
-      ),
-      MedicalHistoryLoadStatus.ready => MedicalHistoryState.ready(
-        filters: filters,
-        data: _state.snapshot!,
-      ),
-    };
-    notifyListeners();
+    unawaited(_load(filters));
   }
 
-  Future<void> load() async {
+  Future<void> load() => _load(_state.filters);
+
+  Future<void> _load(MedicalHistoryFilters filters) async {
     if (_disposed) return;
     final version = ++_loadVersion;
-    final filters = _state.filters;
     _state = MedicalHistoryState.loading(filters: filters);
     notifyListeners();
 
     try {
-      final (current, periods, symptoms, analyses, otherStudies) = await (
-        apiClient.getCurrentContraceptive(),
-        apiClient.getPeriods(),
-        apiClient.getSymptoms(),
-        apiClient.getBloodAnalyses(),
-        apiClient.getOtherStudies(),
-      ).wait;
+      final data = await apiClient.getMedicalHistory(
+        from: filters.dateRange?.from,
+        to: filters.dateRange?.to,
+        categories: filters.studyCategories.map((category) => category.code),
+      );
       if (_disposed || version != _loadVersion) return;
-      final snapshot = MedicalHistorySnapshot(
-        currentContraceptive: current,
-        periods: periods,
-        symptoms: symptoms,
-        analyses: analyses,
-        otherStudies: otherStudies,
-      );
-      _state = MedicalHistoryState.ready(
-        filters: _state.filters,
-        data: snapshot,
-      );
+      final snapshot = MedicalHistorySnapshot.fromData(data);
+      _state = MedicalHistoryState.ready(filters: filters, data: snapshot);
     } catch (_) {
       if (_disposed || version != _loadVersion) return;
-      _state = MedicalHistoryState.failure(filters: _state.filters);
+      _state = MedicalHistoryState.failure(filters: filters);
     }
     notifyListeners();
   }

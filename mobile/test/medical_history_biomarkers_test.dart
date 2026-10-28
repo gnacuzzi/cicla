@@ -13,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'support/medical_history_test_data.dart';
+
 Future<void> _show(
   WidgetTester tester,
   _Backend backend, {
@@ -351,6 +353,18 @@ class _Backend {
       ),
       _analysis(99, [_result(999, 'Borrador', 'glucose')], confirmed: false),
     ];
+    if (path == '/api/medical-history') {
+      return _json(
+        medicalHistoryJson(
+          currentContraceptive: null,
+          periods: const [],
+          symptoms: const [],
+          analyses: analyses,
+          otherStudies: const [],
+          requestUri: request.url,
+        ),
+      );
+    }
     if (path == '/api/contraception/current') return http.Response('', 204);
     if ([
       '/api/periods',

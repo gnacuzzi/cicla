@@ -27,6 +27,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import 'support/medical_history_test_data.dart';
+
 Future<void> _show(
   WidgetTester tester,
   _Backend backend, {
@@ -748,12 +750,76 @@ class _Backend {
         request.url.queryParameters['status'] == 'PENDING_REVIEW') {
       return http.Response('[]', 200);
     }
-    if (path == '/api/other-studies') {
+    if (path == '/api/medical-history') {
       await reloadGate?.future;
       if (reloadFailures > 0) {
         reloadFailures--;
         return http.Response('', 500);
       }
+      final periods = completeHistory
+          ? <Map<String, dynamic>>[
+              for (final (index, day) in [2, 8, 14, 20].indexed)
+                {
+                  'id': index + 1,
+                  'patientId': 1,
+                  'startDate': _flowDate(day),
+                  'durationDays': 5,
+                },
+            ]
+          : <Map<String, dynamic>>[];
+      final symptoms = completeHistory
+          ? <Map<String, dynamic>>[
+              for (final (index, day) in [14, 18, 19].indexed)
+                {
+                  'id': index + 1,
+                  'patientId': 1,
+                  'date': _flowDate(day),
+                  'symptom':
+                      symptomUpdates[index + 1] ??
+                      (day == 19
+                          ? 'Síntoma fuera de menstruación'
+                          : 'Cansancio'),
+                },
+              {
+                'id': 4,
+                'patientId': 1,
+                'date': _flowDate(13),
+                'symptom': 'Síntoma anterior a la menstruación',
+              },
+              {
+                'id': 5,
+                'patientId': 2,
+                'date': _flowDate(14),
+                'symptom': 'Síntoma de otra paciente',
+              },
+            ]
+          : <Map<String, dynamic>>[];
+      final analyses = completeHistory
+          ? <Map<String, dynamic>>[
+              for (final id in [9, 7, 8, 10])
+                analysisUpdates[id] ?? _flowAnalysis(id),
+            ]
+          : <Map<String, dynamic>>[
+              if (!empty) ...[
+                _analysis(9, '2026-01-05', 'enero.pdf'),
+                _analysis(7, '2026-10-01', 'sangre.pdf'),
+              ],
+              _analysis(8, null, 'borrador.pdf', confirmed: false),
+            ];
+      return http.Response(
+        jsonEncode(
+          medicalHistoryJson(
+            currentContraceptive: completeHistory ? currentContraceptive : null,
+            periods: periods,
+            symptoms: symptoms,
+            analyses: analyses,
+            otherStudies: studies,
+            requestUri: request.url,
+          ),
+        ),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
     }
     if (path == '/api/contraception/current' && !completeHistory) {
       return http.Response('', 204);

@@ -114,6 +114,32 @@ class CiclaApiClient {
     );
   }
 
+  Future<MedicalHistoryData> getMedicalHistory({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String> categories = const [],
+  }) async {
+    final query = <String, String>{
+      if (from != null) 'from': _formatDate(from),
+      if (to != null) 'to': _formatDate(to),
+      if (categories.isNotEmpty) 'categories': categories.join(','),
+    };
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(
+        config.medicalHistoryUri.replace(queryParameters: query),
+        headers: headers,
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw const CiclaApiException(
+        'No pudimos cargar tu historia médica. Intentá de nuevo.',
+      );
+    }
+    return MedicalHistoryData.fromJson(
+      jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>,
+    );
+  }
+
   Future<List<ContraceptiveSelection>> getContraceptiveHistory() async {
     final response = await _personalRequest(
       (headers) => _httpClient.get(
@@ -1064,6 +1090,134 @@ class PeriodDateRange {
 
   final DateTime start;
   final DateTime end;
+}
+
+class MedicalHistoryData {
+  const MedicalHistoryData({
+    required this.currentContraceptive,
+    required this.menstruations,
+    required this.studies,
+    required this.biomarkers,
+  });
+
+  final ContraceptiveSelection? currentContraceptive;
+  final List<MedicalHistoryMenstruationData> menstruations;
+  final List<MedicalHistoryStudyData> studies;
+  final List<MedicalHistoryBiomarkerData> biomarkers;
+
+  factory MedicalHistoryData.fromJson(Map<String, dynamic> json) =>
+      MedicalHistoryData(
+        currentContraceptive: json['currentContraceptive'] == null
+            ? null
+            : ContraceptiveSelection.fromJson(
+                json['currentContraceptive'] as Map<String, dynamic>,
+              ),
+        menstruations: (json['menstruations'] as List<dynamic>)
+            .map(
+              (item) => MedicalHistoryMenstruationData.fromJson(
+                item as Map<String, dynamic>,
+              ),
+            )
+            .toList(),
+        studies: (json['studies'] as List<dynamic>)
+            .map(
+              (item) => MedicalHistoryStudyData.fromJson(
+                item as Map<String, dynamic>,
+              ),
+            )
+            .toList(),
+        biomarkers: (json['biomarkers'] as List<dynamic>)
+            .map(
+              (item) => MedicalHistoryBiomarkerData.fromJson(
+                item as Map<String, dynamic>,
+              ),
+            )
+            .toList(),
+      );
+}
+
+class MedicalHistoryMenstruationData {
+  const MedicalHistoryMenstruationData({
+    required this.period,
+    required this.symptoms,
+    required this.frequencies,
+  });
+
+  final PeriodRegistration period;
+  final List<SymptomRegistration> symptoms;
+  final List<SymptomFrequency> frequencies;
+
+  factory MedicalHistoryMenstruationData.fromJson(
+    Map<String, dynamic> json,
+  ) => MedicalHistoryMenstruationData(
+    period: PeriodRegistration.fromJson(json['period'] as Map<String, dynamic>),
+    symptoms: (json['symptoms'] as List<dynamic>)
+        .map(
+          (item) => SymptomRegistration.fromJson(item as Map<String, dynamic>),
+        )
+        .toList(),
+    frequencies: (json['frequencies'] as List<dynamic>)
+        .map((item) => SymptomFrequency.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+}
+
+class MedicalHistoryStudyData {
+  const MedicalHistoryStudyData({
+    required this.type,
+    required this.date,
+    this.analysis,
+    this.otherStudy,
+  });
+
+  final String type;
+  final DateTime date;
+  final BloodAnalysis? analysis;
+  final OtherStudy? otherStudy;
+
+  factory MedicalHistoryStudyData.fromJson(Map<String, dynamic> json) =>
+      MedicalHistoryStudyData(
+        type: json['type'] as String,
+        date: parseClinicalDate(json['date'] as String),
+        analysis: json['analysis'] == null
+            ? null
+            : BloodAnalysis.fromJson(json['analysis'] as Map<String, dynamic>),
+        otherStudy: json['otherStudy'] == null
+            ? null
+            : OtherStudy.fromJson(json['otherStudy'] as Map<String, dynamic>),
+      );
+}
+
+class MedicalHistoryBiomarkerData {
+  const MedicalHistoryBiomarkerData({
+    required this.code,
+    required this.name,
+    required this.count,
+    required this.latestDate,
+    required this.latest,
+    required this.trend,
+  });
+
+  final String code;
+  final String name;
+  final int count;
+  final DateTime latestDate;
+  final BloodAnalysisResult latest;
+  final List<double> trend;
+
+  factory MedicalHistoryBiomarkerData.fromJson(Map<String, dynamic> json) =>
+      MedicalHistoryBiomarkerData(
+        code: json['code'] as String,
+        name: json['name'] as String,
+        count: json['count'] as int,
+        latestDate: parseClinicalDate(json['latestDate'] as String),
+        latest: BloodAnalysisResult.fromJson(
+          json['latest'] as Map<String, dynamic>,
+        ),
+        trend: (json['trend'] as List<dynamic>)
+            .map((value) => (value as num).toDouble())
+            .toList(),
+      );
 }
 
 class SymptomRegistration {

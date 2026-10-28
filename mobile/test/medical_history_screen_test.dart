@@ -14,6 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'support/medical_history_test_data.dart';
+
 Future<void> _showHistory(
   WidgetTester tester, {
   double textScale = 1,
@@ -317,7 +319,7 @@ void main() {
   ) async {
     final symptoms = Completer<http.Response>();
     final api = _emptyApi(
-      respond: (request) => request.url.path == '/api/symptoms'
+      respond: (request) => request.url.path == '/api/medical-history'
           ? symptoms.future
           : _emptyResponse(request),
     );
@@ -326,7 +328,17 @@ void main() {
     expect(find.byKey(const Key('medical-history-loading')), findsOneWidget);
     expect(find.byType(MedicalHistorySection), findsNothing);
 
-    symptoms.complete(http.Response('[]', 200));
+    symptoms.complete(
+      http.Response(
+        jsonEncode({
+          'currentContraceptive': null,
+          'menstruations': [],
+          'studies': [],
+          'biomarkers': [],
+        }),
+        200,
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('medical-history-loading')), findsNothing);
     await tester.scrollUntilVisible(
@@ -345,7 +357,8 @@ void main() {
     (tester) async {
       var failing = true;
       final api = _emptyApi(
-        respond: (request) => failing && request.url.path == '/api/symptoms'
+        respond: (request) =>
+            failing && request.url.path == '/api/medical-history'
             ? http.Response('', 500)
             : _emptyResponse(request),
       );
@@ -483,6 +496,22 @@ class _ContraceptionBackend {
     }
     expect(request.method, 'GET');
     switch (request.url.path) {
+      case '/api/medical-history':
+        currentReads++;
+        return http.Response(
+          jsonEncode(
+            medicalHistoryJson(
+              currentContraceptive: current,
+              periods: const [],
+              symptoms: const [],
+              analyses: const [],
+              otherStudies: const [],
+              requestUri: request.url,
+            ),
+          ),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
       case '/api/contraception/current':
         currentReads++;
         return http.Response(
@@ -507,14 +536,95 @@ class _ContraceptionBackend {
 }
 
 http.Response _emptyResponse(http.Request request) =>
-    request.url.path == '/api/contraception/current'
-    ? http.Response('', 204)
-    : http.Response('[]', 200);
+    switch (request.url.path) {
+      '/api/contraception/current' => http.Response('', 204),
+      '/api/medical-history' => http.Response(
+        jsonEncode(
+          medicalHistoryJson(
+            currentContraceptive: null,
+            periods: const [],
+            symptoms: const [],
+            analyses: const [],
+            otherStudies: const [],
+            requestUri: request.url,
+          ),
+        ),
+        200,
+      ),
+      _ => http.Response('[]', 200),
+    };
 
 CiclaApiClient _populatedApi({bool noMethod = false}) => _emptyApi(
   respond: (request) {
     final Object body;
     switch (request.url.path) {
+      case '/api/medical-history':
+        final current = {
+          'id': 1,
+          'patientId': 1,
+          'methodCode': noMethod ? 'NONE' : 'PILL',
+          'methodDisplayName': noMethod
+              ? 'Sin método anticonceptivo'
+              : 'Pastillas',
+          'methodName': noMethod ? null : 'Marca A',
+          'methodActive': true,
+          'selectedAt': '2026-10-01T10:00:00Z',
+          'endedAt': null,
+          'current': true,
+        };
+        return http.Response(
+          jsonEncode(
+            medicalHistoryJson(
+              currentContraceptive: current,
+              periods: [
+                for (var id = 1; id <= 4; id++)
+                  {
+                    'id': id,
+                    'patientId': 1,
+                    'startDate': '2026-0${id + 4}-30',
+                    'durationDays': 5,
+                  },
+              ],
+              symptoms: const [
+                {
+                  'id': 1,
+                  'patientId': 1,
+                  'date': '2026-08-30',
+                  'symptom': 'Cansancio',
+                },
+                {
+                  'id': 2,
+                  'patientId': 1,
+                  'date': '2026-08-31',
+                  'symptom': 'Cansancio',
+                },
+                {
+                  'id': 3,
+                  'patientId': 1,
+                  'date': '2026-09-03',
+                  'symptom': 'Dolor abdominal',
+                },
+                {
+                  'id': 4,
+                  'patientId': 1,
+                  'date': '2026-09-04',
+                  'symptom': 'Síntoma fuera de menstruación',
+                },
+                {
+                  'id': 5,
+                  'patientId': 1,
+                  'date': '2026-07-30',
+                  'symptom': 'Náuseas',
+                },
+              ],
+              analyses: const [],
+              otherStudies: const [],
+              requestUri: request.url,
+            ),
+          ),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
       case '/api/contraception/current':
         body = {
           'id': 1,

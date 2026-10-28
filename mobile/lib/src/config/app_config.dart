@@ -26,6 +26,8 @@ class AppConfig {
 
   Uri get analysesUri => Uri.parse('$apiBaseUrl/api/analyses');
 
+  Uri get medicalHistoryUri => Uri.parse('$apiBaseUrl/api/medical-history');
+
   Uri biomarkerEvolutionUri(String code) =>
       Uri.parse(apiBaseUrl)
           .replace(pathSegments: ['api', 'biomarkers', code, 'evolution']);

@@ -13,6 +13,8 @@ import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/medical_history_test_data.dart';
+
 final _month = DateTime(DateTime.now().year, DateTime.now().month);
 DateTime _day(int day) => DateTime(_month.year, _month.month, day);
 String _date(int day) => dateKey(_day(day));
@@ -257,7 +259,7 @@ void main() {
         find.byKey(const Key('history-document-otherStudy-8')),
         findsNothing,
       );
-      expect(api.periodCalls, 1);
+      expect(api.periodCalls, 2);
     },
   );
 
@@ -326,7 +328,7 @@ void main() {
         find.byKey(const Key('history-document-otherStudy-8')),
         findsNothing,
       );
-      expect(api.periodCalls, 1);
+      expect(api.periodCalls, 3);
     },
   );
 
@@ -426,7 +428,7 @@ void main() {
         find.byKey(const Key('history-document-bloodAnalysis-1')),
         findsNothing,
       );
-      expect(api.periodCalls, 1);
+      expect(api.periodCalls, 2);
     },
   );
 
@@ -487,7 +489,7 @@ void main() {
         find.byKey(const Key('history-document-bloodAnalysis-1')),
         findsOneWidget,
       );
-      expect(api.periodCalls, 1);
+      expect(api.periodCalls, 3);
     },
   );
 
@@ -511,6 +513,14 @@ void main() {
 class _Api extends CiclaApiClient {
   _Api() : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
   int periodCalls = 0;
+
+  @override
+  Future<MedicalHistoryData> getMedicalHistory({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String> categories = const [],
+  }) =>
+      assembleMedicalHistory(this, from: from, to: to, categories: categories);
 
   @override
   Future<ContraceptiveSelection?> getCurrentContraceptive() async =>
