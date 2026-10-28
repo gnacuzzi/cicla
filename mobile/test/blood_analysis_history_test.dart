@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_history_screen.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
@@ -24,156 +25,109 @@ Future<void> showAnalysisHistory(
 }
 
 void main() {
-  testWidgets('shows confirmed analyses newest first with document summary', (
+  testWidgets('lists every study newest first, grouped by year', (
     tester,
   ) async {
     final api = _AnalysisHistoryApi()
       ..analyses = [
-        analysis(1, '2026-08-03', 'agosto.pdf', 820, 1),
+        analysis(1, '2025-08-03', 'agosto.pdf', 820, 1),
         analysis(3, '2026-10-10', 'octubre.pdf', 3148, 5),
-        analysis(2, '2026-09-12', 'septiembre.pdf', 2048, 2),
+      ]
+      ..otherStudies = [
+        otherStudy(12, 'Ecografía transvaginal', DateTime(2026, 10, 12)),
+        otherStudy(13, 'Sin fecha', null),
       ];
 
     await showAnalysisHistory(tester, api);
 
-    final cards = tester.widgetList<Container>(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Container &&
-            widget.key.toString().contains('blood-analysis-'),
-      ),
-    );
-    expect(cards.take(2).map((card) => card.key), [
-      const Key('blood-analysis-3'),
-      const Key('blood-analysis-2'),
-    ]);
-    expect(find.text('Análisis de sangre'), findsOneWidget);
-    expect(find.text('10 de octubre de 2026'), findsOneWidget);
-    expect(find.text('5 resultados'), findsOneWidget);
-    expect(find.text('octubre.pdf'), findsOneWidget);
-    expect(find.text('3.1 KB'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('blood-analysis-1')),
-      250,
-    );
-    await tester.pumpAndSettle();
+    double top(String key) => tester.getTopLeft(find.byKey(Key(key))).dy;
+    expect(find.text('Estudios'), findsOneWidget);
+    expect(find.text('2026'), findsOneWidget);
+    expect(top('other-study-12'), lessThan(top('blood-analysis-3')));
+    expect(find.text('Ecografía transvaginal'), findsOneWidget);
+    expect(find.text('Ecografía · 12 de octubre'), findsOneWidget);
+    expect(find.text('Análisis de sangre'), findsNWidgets(2));
     expect(
-      tester.getTopLeft(find.byKey(const Key('blood-analysis-2'))).dy,
-      lessThan(tester.getTopLeft(find.byKey(const Key('blood-analysis-1'))).dy),
+      find.text('Análisis · 10 de octubre · 5 resultados'),
+      findsOneWidget,
     );
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-    'deleting an other study refreshes history without affecting blood studies',
-    (tester) async {
-      final api = _AnalysisHistoryApi()
-        ..analyses = [analysis(1, '2026-10-01', 'sangre.pdf', 1000, 1)]
-        ..otherStudies = [
-          OtherStudy(
-            id: 12,
-            name: 'Ecografía',
-            document: const BloodAnalysisDocument(
-              id: 99,
-              fileName: 'original.pdf',
-              contentType: 'application/pdf',
-              sizeBytes: 100,
-            ),
-            createdAt: DateTime.utc(2026, 10, 23),
-          ),
-        ];
-      await showAnalysisHistory(tester, api);
-      await tester.tap(find.byKey(const Key('other-study-12')));
-      // La descarga pendiente no impide eliminar el estudio desde su pantalla.
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.byKey(const Key('delete-other-study')));
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.byKey(const Key('confirm-delete-other-study')));
-      await tester.pumpAndSettle();
-      expect(api.deletedOtherIds, [12]);
-      expect(find.byKey(const Key('other-study-12')), findsNothing);
-      expect(find.text('Eliminamos el estudio.'), findsOneWidget);
-      expect(find.text('sangre.pdf'), findsOneWidget);
-      expect(api.calls, 2);
-    },
-  );
-
-  testWidgets('saved other studies appear immediately without confirmation', (
-    tester,
-  ) async {
-    final api = _AnalysisHistoryApi()
-      ..otherStudies = [
-        OtherStudy(
-          id: 12,
-          name: 'Ecografía.pdf',
-          document: const BloodAnalysisDocument(
-            id: 99,
-            fileName: 'Ecografía.pdf',
-            contentType: 'application/pdf',
-            sizeBytes: 2048,
-          ),
-          createdAt: DateTime.utc(2026, 10, 23),
-        ),
-      ];
-    await showAnalysisHistory(tester, api);
-    expect(find.byKey(const Key('other-study-12')), findsOneWidget);
-    expect(find.text('Ecografía.pdf'), findsOneWidget);
-    expect(find.text('Otros estudios'), findsOneWidget);
-    expect(find.text('Todavía no tenés estudios guardados.'), findsNothing);
-  });
-
-  testWidgets('other study card shows its category and actual study date', (
-    tester,
-  ) async {
-    final api = _AnalysisHistoryApi()
-      ..otherStudies = [
-        OtherStudy(
-          id: 12,
-          name: 'eco.pdf',
-          studyDate: DateTime(2026, 10, 10),
-          category: OtherStudyCategory.ultrasound,
-          document: const BloodAnalysisDocument(
-            id: 99,
-            fileName: 'eco.pdf',
-            contentType: 'application/pdf',
-            sizeBytes: 2048,
-          ),
-          createdAt: DateTime.utc(2026, 10, 23),
-        ),
-      ];
-    await showAnalysisHistory(tester, api);
-    expect(find.textContaining('Ecografía · 10 oct 2026'), findsOneWidget);
     expect(
       find.descendant(
-        of: find.byKey(const Key('other-study-12')),
-        matching: find.byIcon(Icons.waves_outlined),
+        of: find.byKey(const Key('blood-analysis-3')),
+        matching: find.byIcon(Icons.bloodtype_outlined),
       ),
       findsOneWidget,
     );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('other-study-12')),
+        matching: find.byIcon(Icons.waves_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Confirmados'), findsNothing);
+    expect(find.text('Otros estudios'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('other-study-13')),
+      250,
+    );
+    await tester.pumpAndSettle();
+    expect(top('blood-analysis-1'), lessThan(top('other-study-13')));
+    expect(find.text('SIN FECHA'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('pencil saves a correction and refreshes the study card', (
+  testWidgets('deleting an other study from its detail refreshes the list', (
     tester,
   ) async {
     final api = _AnalysisHistoryApi()
-      ..otherStudies = [
-        OtherStudy(
-          id: 12,
-          name: 'Original',
-          studyDate: DateTime(2026, 10, 10),
-          category: OtherStudyCategory.ultrasound,
-          document: const BloodAnalysisDocument(
-            id: 99,
-            fileName: 'original.pdf',
-            contentType: 'application/pdf',
-            sizeBytes: 2048,
-          ),
-          createdAt: DateTime.utc(2026, 10, 23),
-        ),
-      ];
+      ..analyses = [analysis(1, '2026-10-01', 'sangre.pdf', 1000, 1)]
+      ..otherStudies = [otherStudy(12, 'Ecografía', DateTime(2026, 9, 1))];
     await showAnalysisHistory(tester, api);
-    await tester.tap(find.byKey(const Key('edit-other-study-12')));
+    await tester.tap(find.byKey(const Key('other-study-12')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('other-study-summary')), findsOneWidget);
+    expect(find.text('original.pdf'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('delete-other-study')));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Eliminar estudio?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('confirm-delete-other-study')));
+    await tester.pumpAndSettle();
+    expect(api.deletedOtherIds, [12]);
+    expect(find.byKey(const Key('other-study-12')), findsNothing);
+    expect(find.text('Eliminamos el estudio.'), findsOneWidget);
+    expect(find.byKey(const Key('blood-analysis-1')), findsOneWidget);
+    expect(api.calls, 2);
+  });
+
+  testWidgets('other study detail opens its original PDF', (tester) async {
+    final api = _AnalysisHistoryApi()
+      ..otherStudies = [otherStudy(12, 'Ecografía', DateTime(2026, 9, 1))];
+    await showAnalysisHistory(tester, api);
+    await tester.tap(find.byKey(const Key('other-study-12')));
+    await tester.pumpAndSettle();
+    expect(find.text('ECOGRAFÍA'), findsOneWidget);
+    expect(find.text('1 de septiembre de 2026'), findsOneWidget);
+    expect(find.text('PDF · 2.0 KB'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('open-other-study-document')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final document = tester.widget<BloodAnalysisDocumentScreen>(
+      find.byType(BloodAnalysisDocumentScreen),
+    );
+    expect(document.isOtherStudy, isTrue);
+    expect(document.allowDeletion, isFalse);
+  });
+
+  testWidgets('editing from the detail updates it and the list', (
+    tester,
+  ) async {
+    final api = _AnalysisHistoryApi()
+      ..otherStudies = [otherStudy(12, 'Original', DateTime(2026, 10, 10))];
+    await showAnalysisHistory(tester, api);
+    await tester.tap(find.byKey(const Key('other-study-12')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('edit-other-study')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('edit-study-name')),
@@ -183,6 +137,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Nombre corregido'), findsOneWidget);
     expect(find.text('Actualizamos el estudio.'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Nombre corregido'), findsOneWidget);
     expect(api.calls, 2);
     expect(api.otherStudies.single.document.fileName, 'original.pdf');
   });
@@ -251,12 +208,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(api.deletedAnalysisIds, [47]);
-    expect(find.text('Estudios médicos'), findsOneWidget);
+    expect(find.text('Estudios'), findsOneWidget);
     expect(find.byKey(const Key('blood-analysis-47')), findsNothing);
     expect(find.text('Eliminamos el estudio.'), findsOneWidget);
   });
 
-  testWidgets('shows pending analyses and reopens their review', (
+  testWidgets('pending banner shows the count and opens the review list', (
     tester,
   ) async {
     final pending = analysis(37, '2026-10-10', 'pendiente.pdf', 1200, 1);
@@ -270,13 +227,29 @@ void main() {
           document: pending.document,
           results: pending.results,
         ),
+        BloodAnalysis(
+          id: 38,
+          status: 'PENDING_REVIEW',
+          extractionStatus: 'FAILED',
+          analysisDate: null,
+          document: pending.document,
+          results: const [],
+        ),
       ];
 
     await showAnalysisHistory(tester, api);
 
     expect(find.text('Pendientes de revisión'), findsOneWidget);
-    expect(find.byKey(const Key('pending-analysis-37')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('pending-analysis-37')));
+    expect(find.text('2'), findsOneWidget);
+    expect(find.byKey(const Key('pending-analysis-37')), findsNothing);
+    await tester.tap(find.byKey(const Key('open-pending-analyses')));
+    await tester.pumpAndSettle();
+    expect(find.text('Leímos 1 resultado'), findsOneWidget);
+    expect(
+      find.text('No pudimos leerlo: cargá los datos a mano'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('review-pending-analysis-37')));
     await tester.pumpAndSettle();
     expect(find.text('Revisar estudio'), findsOneWidget);
     expect(find.text('pendiente.pdf'), findsOneWidget);
@@ -288,8 +261,10 @@ void main() {
     final api = _AnalysisHistoryApi()
       ..pendingAnalyses = [pendingAnalysis(resultId: 501, value: '92')];
     await showAnalysisHistory(tester, api);
+    await tester.tap(find.byKey(const Key('open-pending-analyses')));
+    await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('pending-analysis-37')));
+    await tester.tap(find.byKey(const Key('review-pending-analysis-37')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('review-result-501')), findsOneWidget);
 
@@ -297,11 +272,19 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    expect(api.calls, 2);
-    await tester.tap(find.byKey(const Key('pending-analysis-37')));
+    await tester.tap(find.byKey(const Key('review-pending-analysis-37')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('review-result-701')), findsOneWidget);
     expect(find.byKey(const Key('review-result-501')), findsNothing);
+
+    api.pendingAnalyses = [];
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('No tenés análisis pendientes.'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('open-pending-analyses')), findsNothing);
+    expect(api.calls, 2);
   });
 
   testWidgets('other study opens the document-only upload flow', (
@@ -330,7 +313,7 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    expect(find.text('Estudios médicos'), findsOneWidget);
+    expect(find.text('Estudios'), findsOneWidget);
     expect(api.calls, 2);
   });
 }
@@ -364,6 +347,20 @@ BloodAnalysis analysis(
       classification: 'UNCLASSIFIED',
     ),
   ),
+);
+
+OtherStudy otherStudy(int id, String name, DateTime? date) => OtherStudy(
+  id: id,
+  name: name,
+  studyDate: date,
+  category: OtherStudyCategory.ultrasound,
+  document: const BloodAnalysisDocument(
+    id: 99,
+    fileName: 'original.pdf',
+    contentType: 'application/pdf',
+    sizeBytes: 2048,
+  ),
+  createdAt: DateTime.utc(2026, 10, 23),
 );
 
 BloodAnalysis pendingAnalysis({required int resultId, required String value}) =>

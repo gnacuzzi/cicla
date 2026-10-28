@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../analysis/file_size_label.dart';
-import '../analysis/study_category_style.dart';
+import '../analysis/study_style.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';

@@ -93,6 +93,8 @@ class _CiclaShellState extends State<CiclaShell> {
       _visited.add(index);
     });
     if (fromRecords && index <= 1) _sync.periodsChanged();
+    if (fromRecords && index == 2) _sync.studies.value++;
+    if (fromRecords && index == 3) _sync.history.value++;
   }
 
   Widget _root(int index) => switch (index) {
@@ -109,8 +111,14 @@ class _CiclaShellState extends State<CiclaShell> {
       today: widget.today,
       sync: _sync,
     ),
-    2 => BloodAnalysisHistoryScreen(apiClient: widget.apiClient),
-    3 => MedicalHistoryScreen(apiClient: widget.apiClient),
+    2 => BloodAnalysisHistoryScreen(
+      apiClient: widget.apiClient,
+      refresh: _sync.studies,
+    ),
+    3 => MedicalHistoryScreen(
+      apiClient: widget.apiClient,
+      refresh: _sync.history,
+    ),
     _ => widget.profile,
   };
 

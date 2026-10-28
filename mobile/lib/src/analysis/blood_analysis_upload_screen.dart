@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../calendar/cicla_date_picker.dart';
-import 'study_category_style.dart';
+import 'study_style.dart';
 import '../theme/cicla_theme.dart';
 import 'blood_analysis_review_screen.dart';
 import 'file_size_label.dart';

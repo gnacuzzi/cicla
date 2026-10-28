@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../theme/cicla_action_dialog.dart';
+import '../theme/cicla_theme.dart';
 
 const _symptomWarning =
     'Se eliminarán los síntomas de los días que retires del período.';
@@ -68,9 +69,10 @@ class _DeletePeriodDialogState extends State<_DeletePeriodDialog> {
     canPop: !_saving,
     child: CiclaActionDialog(
       title: '¿Eliminar período?',
+      icon: Icons.delete_outline_rounded,
+      destructive: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
             'Se eliminará este período. $_symptomWarning Esta acción no se puede deshacer.',
@@ -78,7 +80,10 @@ class _DeletePeriodDialogState extends State<_DeletePeriodDialog> {
           if (_failed)
             const Padding(
               padding: EdgeInsets.only(top: 12),
-              child: Text('No pudimos eliminar el período. Intentá de nuevo.'),
+              child: Text(
+                'No pudimos eliminar el período. Intentá de nuevo.',
+                style: TextStyle(color: CiclaColors.error),
+              ),
             ),
         ],
       ),

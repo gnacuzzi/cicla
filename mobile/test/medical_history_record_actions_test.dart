@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
@@ -242,12 +243,27 @@ void registerMedicalHistoryDeletionTests() {
             'sizeBytes': 1024,
           },
         });
+        final refresh = ValueNotifier(0);
+        addTearDown(refresh.dispose);
         await _show(
           tester,
           backend,
-          page: BloodAnalysisHistoryScreen(apiClient: backend.api),
+          page: BloodAnalysisHistoryScreen(
+            apiClient: backend.api,
+            refresh: refresh,
+          ),
         );
-        await _tap(tester, find.byKey(const Key('open-medical-history')));
+        // Like the shell, coming back from Historia refreshes Estudios.
+        unawaited(
+          Navigator.of(tester.element(find.byType(BloodAnalysisHistoryScreen)))
+              .push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MedicalHistoryScreen(apiClient: backend.api),
+                ),
+              )
+              .then((_) => refresh.value++),
+        );
+        await tester.pumpAndSettle();
         tester
             .widget<MedicalHistoryFilterBar>(
               find.byType(MedicalHistoryFilterBar),
@@ -346,7 +362,7 @@ void registerMedicalHistoryDeletionTests() {
         );
         await tester.pageBack();
         await tester.pumpAndSettle();
-        expect(find.text('Estudios médicos'), findsOneWidget);
+        expect(find.text('Estudios'), findsOneWidget);
         expect(find.byKey(const Key('blood-analysis-7')), findsNothing);
         final other = find.byKey(const Key('other-study-7'));
         if (other.evaluate().isEmpty) {
@@ -361,7 +377,7 @@ void registerMedicalHistoryDeletionTests() {
 
   for (final viaStudies in [false, true]) {
     testWidgets(
-      'deleted period disappears from the calendar and period list after ${viaStudies ? 'nested' : 'direct'} history navigation',
+      'deleted period disappears from the calendar and period list after ${viaStudies ? 'Estudios and' : 'direct'} history navigation',
       (tester) async {
         final backend = _Backend();
         await _show(
@@ -377,10 +393,8 @@ void registerMedicalHistoryDeletionTests() {
         );
         if (viaStudies) {
           await _tap(tester, find.byKey(const Key('tab-estudios')));
-          await _tap(tester, find.byTooltip('Historia médica'));
-        } else {
-          await _tap(tester, find.byKey(const Key('tab-historia')));
         }
+        await _tap(tester, find.byKey(const Key('tab-historia')));
         await _tap(
           tester,
           find.byKey(const Key('medical-history-menstruation-7')),
@@ -392,8 +406,7 @@ void registerMedicalHistoryDeletionTests() {
           findsNothing,
         );
         if (viaStudies) {
-          await tester.pageBack();
-          await tester.pumpAndSettle();
+          await _tap(tester, find.byKey(const Key('tab-estudios')));
         }
         await _tap(tester, find.byKey(const Key('tab-calendario')));
         await _tap(tester, find.byKey(Key('day-${_date(10)}')));

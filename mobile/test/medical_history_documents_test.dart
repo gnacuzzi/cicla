@@ -31,6 +31,8 @@ Future<void> _show(
   double scale = 1,
   bool fromStudies = false,
 }) async {
+  final refresh = ValueNotifier(0);
+  addTearDown(refresh.dispose);
   await tester.binding.setSurfaceSize(const Size(390, 844));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
@@ -42,13 +44,23 @@ Future<void> _show(
         child: child!,
       ),
       home: fromStudies
-          ? BloodAnalysisHistoryScreen(apiClient: backend.api)
+          ? BloodAnalysisHistoryScreen(apiClient: backend.api, refresh: refresh)
           : MedicalHistoryScreen(apiClient: backend.api),
     ),
   );
   await tester.pumpAndSettle();
   if (fromStudies) {
-    await _tapVisible(tester, find.byKey(const Key('open-medical-history')));
+    // Like the shell, coming back from Historia refreshes Estudios.
+    unawaited(
+      Navigator.of(tester.element(find.byType(BloodAnalysisHistoryScreen)))
+          .push(
+            MaterialPageRoute<void>(
+              builder: (_) => MedicalHistoryScreen(apiClient: backend.api),
+            ),
+          )
+          .then((_) => refresh.value++),
+    );
+    await tester.pumpAndSettle();
   }
   await tester.scrollUntilVisible(
     find.byKey(const Key('medical-history-documents')),
@@ -117,7 +129,7 @@ void main() {
       );
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('Estudios médicos'), findsOneWidget);
+      expect(find.text('Estudios'), findsOneWidget);
       expect(find.byKey(const Key('other-study-7')), findsNothing);
       expect(find.byKey(const Key('blood-analysis-7')), findsOneWidget);
       expect(backend.studyDeleteRequests, [7]);

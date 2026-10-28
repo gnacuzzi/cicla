@@ -171,24 +171,26 @@ void main() {
     expect(api.savedDates, isEmpty);
   });
 
-  testWidgets(
-    'opens study history and reaches unified medical history from its header',
-    (tester) async {
-      final api = _CalendarApi();
-      await showShell(tester, api);
+  testWidgets('Estudios tab reloads its list when coming back from Historia', (
+    tester,
+  ) async {
+    final api = _CalendarApi();
+    await showShell(tester, api);
 
-      await tester.tap(find.byKey(const Key('tab-estudios')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tab-estudios')));
+    await tester.pumpAndSettle();
+    expect(find.text('Estudios'), findsWidgets);
+    expect(find.text('Todavía no tenés estudios guardados.'), findsOneWidget);
+    expect(find.byTooltip('Historia médica'), findsNothing);
+    expect(api.studyLoads, 1);
 
-      expect(find.text('Estudios médicos'), findsOneWidget);
-      expect(find.text('Todavía no tenés estudios guardados.'), findsOneWidget);
-
-      await tester.tap(find.byTooltip('Historia médica'));
-      await tester.pumpAndSettle();
-      expect(find.byType(MedicalHistoryScreen), findsOneWidget);
-      expect(find.text('Historia médica'), findsOneWidget);
-    },
-  );
+    await tester.tap(find.byKey(const Key('tab-historia')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MedicalHistoryScreen), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tab-estudios')));
+    await tester.pumpAndSettle();
+    expect(api.studyLoads, 2);
+  });
 
   testWidgets(
     'medical history replaces evolution access and returns to the same month',
@@ -401,11 +403,16 @@ class _CalendarApi extends CiclaApiClient {
   @override
   Future<List<BloodAnalysis>> getBloodAnalyses() async => [];
 
+  int studyLoads = 0;
+
   @override
   Future<List<OtherStudy>> getOtherStudies() async => [];
 
   @override
-  Future<List<BloodAnalysis>> getPendingBloodAnalyses() async => [];
+  Future<List<BloodAnalysis>> getPendingBloodAnalyses() async {
+    studyLoads++;
+    return [];
+  }
 
   @override
   Future<BackendHealth> getHealth() async =>

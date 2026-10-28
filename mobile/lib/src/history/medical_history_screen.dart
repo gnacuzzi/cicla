@@ -20,9 +20,16 @@ import 'medical_history_summary.dart';
 import 'period_detail_screen.dart';
 
 class MedicalHistoryScreen extends StatefulWidget {
-  const MedicalHistoryScreen({super.key, required this.apiClient});
+  const MedicalHistoryScreen({
+    super.key,
+    required this.apiClient,
+    this.refresh,
+  });
 
   final CiclaApiClient apiClient;
+
+  /// Reloads the history each time it notifies.
+  final Listenable? refresh;
 
   @override
   State<MedicalHistoryScreen> createState() => _MedicalHistoryScreenState();
@@ -35,8 +42,11 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
   @override
   void initState() {
     super.initState();
+    widget.refresh?.addListener(_reload);
     _startController();
   }
+
+  void _reload() => unawaited(_controller.load());
 
   void _startController() {
     _controller = MedicalHistoryController(apiClient: widget.apiClient);
@@ -54,6 +64,7 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
 
   @override
   void dispose() {
+    widget.refresh?.removeListener(_reload);
     _controller.dispose();
     super.dispose();
   }

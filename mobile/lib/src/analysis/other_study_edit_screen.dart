@@ -4,7 +4,7 @@ import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../calendar/cicla_date_picker.dart';
 import '../theme/cicla_theme.dart';
-import 'study_category_style.dart';
+import 'study_style.dart';
 
 class OtherStudyEditScreen extends StatefulWidget {
   const OtherStudyEditScreen({
