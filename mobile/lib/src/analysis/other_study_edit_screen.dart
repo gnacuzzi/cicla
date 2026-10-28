@@ -26,13 +26,19 @@ class OtherStudyEditScreen extends StatefulWidget {
 class _OtherStudyEditScreenState extends State<OtherStudyEditScreen> {
   final _form = GlobalKey<FormState>();
   final _dateField = GlobalKey<FormFieldState<DateTime>>();
-  late final _name = TextEditingController(text: widget.study.name);
+  // Only "Otro" keeps a name of its own; the other types are named after it.
+  late final _name = TextEditingController(
+    text: _named(widget.study.category) ? widget.study.name : '',
+  );
   late DateTime? _date = widget.study.studyDate;
   late OtherStudyCategory? _category = widget.study.category;
   bool _saving = false;
   bool _notFound = false;
   String? _error;
   String? _nameError;
+
+  static bool _named(OtherStudyCategory? category) =>
+      category == null || category == OtherStudyCategory.other;
 
   @override
   void dispose() {
@@ -64,7 +70,7 @@ class _OtherStudyEditScreenState extends State<OtherStudyEditScreen> {
     try {
       final updated = await widget.apiClient.updateOtherStudy(
         studyId: widget.study.id,
-        name: _name.text.trim(),
+        name: _named(_category) ? _name.text.trim() : widget.study.name,
         studyDate: _date!,
         category: _category!,
       );
@@ -72,9 +78,12 @@ class _OtherStudyEditScreenState extends State<OtherStudyEditScreen> {
     } on SessionExpiredException {
       // La navegación de sesión lleva a la paciente al login.
     } on DuplicateStudyNameException catch (error) {
-      if (mounted) {
+      if (!mounted) return;
+      if (_named(_category)) {
         setState(() => _nameError = error.message);
         _form.currentState!.validate();
+      } else {
+        setState(() => _error = error.message);
       }
     } on OtherStudyNotFoundException catch (error) {
       if (mounted) {
@@ -138,103 +147,112 @@ class _OtherStudyEditScreenState extends State<OtherStudyEditScreen> {
               constraints: const BoxConstraints(maxWidth: 560),
               child: Form(
                 key: _form,
-                child: ListView(
+                child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
-                  children: [
-                    CiclaFieldLabel(
-                      label: 'Nombre',
-                      child: TextFormField(
-                        key: const Key('edit-study-name'),
-                        controller: _name,
-                        enabled: editable,
-                        textCapitalization: TextCapitalization.sentences,
-                        autovalidateMode: AutovalidateMode.onUserInteraction,
-                        onChanged: (_) {
-                          if (_nameError != null) {
-                            setState(() => _nameError = null);
-                          }
-                        },
-                        validator: (value) {
-                          if (_nameError != null) return _nameError;
-                          final name = value?.trim() ?? '';
-                          if (name.isEmpty) {
-                            return 'Ingresá un nombre para el estudio.';
-                          }
-                          if (name.length > 255) {
-                            return 'El nombre no puede superar los 255 caracteres.';
-                          }
-                          return null;
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: CiclaSpace.md),
-                    CiclaFieldLabel(
-                      label: 'Fecha del estudio',
-                      child: FormField<DateTime>(
-                        key: _dateField,
-                        initialValue: _date,
-                        validator: (_) {
-                          if (_date == null) {
-                            return 'Elegí la fecha del estudio.';
-                          }
-                          if (_date!.isAfter(
-                            DateUtils.dateOnly(DateTime.now()),
-                          )) {
-                            return 'La fecha no puede ser posterior a hoy.';
-                          }
-                          return null;
-                        },
-                        builder: (field) => StudyDateField(
-                          key: const Key('edit-study-date'),
-                          date: _date,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const CiclaSectionLabel('Tipo de estudio'),
+                      const SizedBox(height: CiclaSpace.sm),
+                      FormField<OtherStudyCategory>(
+                        initialValue: _category,
+                        validator: (_) => _category == null
+                            ? 'Elegí el tipo de estudio.'
+                            : null,
+                        builder: (field) => StudyTypeGrid<OtherStudyCategory>(
+                          options: [
+                            for (final category in OtherStudyCategory.values)
+                              (category, category.style),
+                          ],
+                          selected: _category,
+                          keyOf: (category) => category.code,
                           errorText: field.errorText,
-                          onTap: editable ? _pickDate : null,
+                          onSelect: editable
+                              ? (category) {
+                                  setState(() => _category = category);
+                                  field.didChange(category);
+                                }
+                              : null,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: CiclaSpace.lg),
-                    const CiclaSectionLabel('Tipo de estudio'),
-                    const SizedBox(height: CiclaSpace.sm),
-                    FormField<OtherStudyCategory>(
-                      initialValue: _category,
-                      validator: (_) => _category == null
-                          ? 'Elegí el tipo de estudio.'
-                          : null,
-                      builder: (field) => StudyTypeGrid<OtherStudyCategory>(
-                        options: [
-                          for (final category in OtherStudyCategory.values)
-                            (category, category.style),
-                        ],
-                        selected: _category,
-                        keyOf: (category) => category.code,
-                        errorText: field.errorText,
-                        onSelect: editable
-                            ? (category) {
-                                setState(() => _category = category);
-                                field.didChange(category);
+                      const SizedBox(height: CiclaSpace.xs),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          'Los análisis de sangre se editan desde la revisión de sus resultados.',
+                          style: CiclaText.secondary.copyWith(fontSize: 12),
+                        ),
+                      ),
+                      if (_named(_category)) ...[
+                        const SizedBox(height: CiclaSpace.md),
+                        CiclaFieldLabel(
+                          label: '¿Qué estudio es?',
+                          child: TextFormField(
+                            key: const Key('edit-study-name'),
+                            controller: _name,
+                            decoration: const InputDecoration(
+                              hintText: 'Por ejemplo, densitometría',
+                            ),
+                            enabled: editable,
+                            textCapitalization: TextCapitalization.sentences,
+                            autovalidateMode:
+                                AutovalidateMode.onUserInteraction,
+                            onChanged: (_) {
+                              if (_nameError != null) {
+                                setState(() => _nameError = null);
                               }
-                            : null,
-                      ),
-                    ),
-                    const SizedBox(height: CiclaSpace.xs),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text(
-                        'Los análisis de sangre se editan desde la revisión de sus resultados.',
-                        style: CiclaText.secondary.copyWith(fontSize: 12),
-                      ),
-                    ),
-                    if (_error != null) ...[
+                            },
+                            validator: (value) {
+                              if (_nameError != null) return _nameError;
+                              final name = value?.trim() ?? '';
+                              if (name.isEmpty) {
+                                return 'Ingresá un nombre para el estudio.';
+                              }
+                              if (name.length > 255) {
+                                return 'El nombre no puede superar los 255 caracteres.';
+                              }
+                              return null;
+                            },
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: CiclaSpace.md),
-                      CiclaBanner(
-                        key: const Key('edit-study-error'),
-                        message: _error!,
-                        tone: CiclaBannerTone.error,
+                      CiclaFieldLabel(
+                        label: 'Fecha del estudio',
+                        child: FormField<DateTime>(
+                          key: _dateField,
+                          initialValue: _date,
+                          validator: (_) {
+                            if (_date == null) {
+                              return 'Elegí la fecha del estudio.';
+                            }
+                            if (_date!.isAfter(
+                              DateUtils.dateOnly(DateTime.now()),
+                            )) {
+                              return 'La fecha no puede ser posterior a hoy.';
+                            }
+                            return null;
+                          },
+                          builder: (field) => StudyDateField(
+                            key: const Key('edit-study-date'),
+                            date: _date,
+                            errorText: field.errorText,
+                            onTap: editable ? _pickDate : null,
+                          ),
+                        ),
                       ),
+                      if (_error != null) ...[
+                        const SizedBox(height: CiclaSpace.md),
+                        CiclaBanner(
+                          key: const Key('edit-study-error'),
+                          message: _error!,
+                          tone: CiclaBannerTone.error,
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),

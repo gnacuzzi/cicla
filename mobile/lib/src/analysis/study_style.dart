@@ -75,8 +75,8 @@ extension StudyCategoryStyle on OtherStudyCategory {
     OtherStudyCategory.other => const StudyStyle(
       label: 'Otro',
       icon: Icons.description_outlined,
-      ink: CiclaColors.primaryStrong,
-      tint: CiclaColors.softRose,
+      ink: Color(0xFF7A6200),
+      tint: Color(0xFFFBF1CF),
     ),
   };
 
@@ -85,6 +85,12 @@ extension StudyCategoryStyle on OtherStudyCategory {
 
 extension OtherStudyStyle on OtherStudy {
   StudyStyle get style => (category ?? OtherStudyCategory.other).style;
+
+  /// Studies are named after their type; only "Otro" shows the name given to it.
+  String get displayTitle => switch (category) {
+    null || OtherStudyCategory.other => name,
+    final category => category.style.label,
+  };
 }
 
 /// Round badge with the study's icon on its tint.

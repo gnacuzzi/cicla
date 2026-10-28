@@ -249,7 +249,7 @@ class _StudyEntry {
 
   StudyStyle get style => other?.style ?? StudyStyle.bloodAnalysis;
 
-  String get title => other?.name ?? StudyStyle.bloodAnalysis.label;
+  String get title => other?.displayTitle ?? StudyStyle.bloodAnalysis.label;
 
   String get meta {
     final date = this.date;
@@ -257,11 +257,9 @@ class _StudyEntry {
         ? 'Fecha sin informar'
         : '${date.day} de ${monthNames[date.month - 1]}';
     final analysis = this.analysis;
-    if (analysis != null) {
-      final count = analysis.results.length;
-      return 'Análisis · $when · $count ${count == 1 ? 'resultado' : 'resultados'}';
-    }
-    return '${other!.category?.style.label ?? 'Sin tipo'} · $when';
+    if (analysis == null) return when;
+    final count = analysis.results.length;
+    return '$when · $count ${count == 1 ? 'resultado' : 'resultados'}';
   }
 
   Key get key => analysis != null

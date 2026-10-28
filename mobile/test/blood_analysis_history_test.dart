@@ -35,7 +35,12 @@ void main() {
       ]
       ..otherStudies = [
         otherStudy(12, 'Ecografía transvaginal', DateTime(2026, 10, 12)),
-        otherStudy(13, 'Sin fecha', null),
+        otherStudy(
+          13,
+          'Densitometría',
+          null,
+          category: OtherStudyCategory.other,
+        ),
       ];
 
     await showAnalysisHistory(tester, api);
@@ -44,13 +49,12 @@ void main() {
     expect(find.text('Estudios'), findsOneWidget);
     expect(find.text('2026'), findsOneWidget);
     expect(top('other-study-12'), lessThan(top('blood-analysis-3')));
-    expect(find.text('Ecografía transvaginal'), findsOneWidget);
-    expect(find.text('Ecografía · 12 de octubre'), findsOneWidget);
+    // Every study is titled by its type; only "Otro" shows its own name.
+    expect(find.text('Ecografía transvaginal'), findsNothing);
+    expect(find.text('Ecografía'), findsOneWidget);
+    expect(find.text('12 de octubre'), findsOneWidget);
     expect(find.text('Análisis de sangre'), findsNWidgets(2));
-    expect(
-      find.text('Análisis · 10 de octubre · 5 resultados'),
-      findsOneWidget,
-    );
+    expect(find.text('10 de octubre · 5 resultados'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const Key('blood-analysis-3')),
@@ -74,6 +78,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(top('blood-analysis-1'), lessThan(top('other-study-13')));
     expect(find.text('SIN FECHA'), findsOneWidget);
+    expect(find.text('Densitometría'), findsOneWidget);
+    expect(find.text('Fecha sin informar'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -123,10 +129,19 @@ void main() {
     tester,
   ) async {
     final api = _AnalysisHistoryApi()
-      ..otherStudies = [otherStudy(12, 'Original', DateTime(2026, 10, 10))];
+      ..otherStudies = [
+        otherStudy(
+          12,
+          'Original',
+          DateTime(2026, 10, 10),
+          category: OtherStudyCategory.other,
+        ),
+      ];
     await showAnalysisHistory(tester, api);
     await tester.tap(find.byKey(const Key('other-study-12')));
     await tester.pumpAndSettle();
+    expect(find.text('OTRO'), findsOneWidget);
+    expect(find.text('Original'), findsOneWidget);
     await tester.tap(find.byKey(const Key('edit-other-study')));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -394,11 +409,16 @@ BloodAnalysis analysis(
   ),
 );
 
-OtherStudy otherStudy(int id, String name, DateTime? date) => OtherStudy(
+OtherStudy otherStudy(
+  int id,
+  String name,
+  DateTime? date, {
+  OtherStudyCategory category = OtherStudyCategory.ultrasound,
+}) => OtherStudy(
   id: id,
   name: name,
   studyDate: date,
-  category: OtherStudyCategory.ultrasound,
+  category: category,
   document: const BloodAnalysisDocument(
     id: 99,
     fileName: 'original.pdf',

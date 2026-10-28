@@ -54,7 +54,6 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
   BloodAnalysis? _uploaded;
   OtherStudy? _otherUploaded;
   final _name = TextEditingController();
-  bool _nameEdited = false;
   bool _renameFailed = false;
   DateTime? _studyDate;
   bool _showMetadataErrors = false;
@@ -65,6 +64,9 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
   OtherStudyCategory? get _category => _isOtherStudy
       ? OtherStudyCategory.values.firstWhere((value) => value.code == _type)
       : null;
+
+  /// Studies are named after their type, except "Otro", which needs a name.
+  bool get _needsName => _category == OtherStudyCategory.other;
 
   bool get _hasUnresolvedUpload => _pendingOtherUpload != null;
 
@@ -132,13 +134,6 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
           _idempotencyKey = widget.newKey();
           _error = null;
           _canRetry = false;
-          // The file name is a starting point until the patient types one.
-          if (!_nameEdited) {
-            _name.text = file.name.replaceFirst(
-              RegExp(r'\.pdf$', caseSensitive: false),
-              '',
-            );
-          }
         });
       }
     } catch (_) {
@@ -164,7 +159,8 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
     final key = _idempotencyKey;
     if (file == null || key == null || _uploading) return;
     if (_type == null ||
-        (_isOtherStudy && (_studyDate == null || _nameError != null))) {
+        (_isOtherStudy &&
+            (_studyDate == null || (_needsName && _nameError != null)))) {
       setState(() {
         _showMetadataErrors = true;
         _error = null;
@@ -201,7 +197,7 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
         // The upload names the study after its file; apply the chosen name.
         final name = _name.text.trim();
         var renameFailed = false;
-        if (name != study.name) {
+        if (_needsName && name != study.name) {
           try {
             study = await widget.apiClient.updateOtherStudy(
               studyId: study.id,
@@ -366,23 +362,23 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
         _FileCard(file: file, onChange: fieldsLocked ? null : _choose),
       if (_isOtherStudy) ...[
         const SizedBox(height: CiclaSpace.lg),
-        CiclaFieldLabel(
-          label: 'Nombre',
-          child: TextField(
-            key: const Key('other-study-name'),
-            controller: _name,
-            enabled: !fieldsLocked,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(
-              errorText: showErrors ? _nameError : null,
+        if (_needsName) ...[
+          CiclaFieldLabel(
+            label: '¿Qué estudio es?',
+            child: TextField(
+              key: const Key('other-study-name'),
+              controller: _name,
+              enabled: !fieldsLocked,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                hintText: 'Por ejemplo, densitometría',
+                errorText: showErrors ? _nameError : null,
+              ),
+              onChanged: (_) => setState(_metadataChanged),
             ),
-            onChanged: (_) => setState(() {
-              _nameEdited = true;
-              _metadataChanged();
-            }),
           ),
-        ),
-        const SizedBox(height: CiclaSpace.md),
+          const SizedBox(height: CiclaSpace.md),
+        ],
         CiclaFieldLabel(
           label: 'Fecha del estudio',
           child: StudyDateField(
@@ -441,7 +437,7 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
                           ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                     Text(
-                      other?.name ?? _uploaded!.document.fileName,
+                      other?.displayTitle ?? StudyStyle.bloodAnalysis.label,
                       style: CiclaText.secondary,
                     ),
                   ],

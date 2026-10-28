@@ -8,7 +8,10 @@ import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-OtherStudy study({bool legacy = false}) => OtherStudy(
+OtherStudy study({
+  bool legacy = false,
+  OtherStudyCategory category = OtherStudyCategory.ultrasound,
+}) => OtherStudy(
   id: 12,
   name: 'Original',
   document: const BloodAnalysisDocument(
@@ -19,8 +22,10 @@ OtherStudy study({bool legacy = false}) => OtherStudy(
   ),
   createdAt: DateTime.utc(2026, 10, 23),
   studyDate: legacy ? null : DateTime(2026, 10, 10),
-  category: legacy ? null : OtherStudyCategory.ultrasound,
+  category: legacy ? null : category,
 );
+
+OtherStudy namedStudy() => study(category: OtherStudyCategory.other);
 
 Future<void> _showEditor(
   WidgetTester tester,
@@ -70,18 +75,9 @@ void main() {
       final api = _EditApi();
       OtherStudy? result;
       await _showEditor(tester, api, onResult: (value) => result = value);
-      expect(
-        tester
-            .widget<TextFormField>(find.byKey(const Key('edit-study-name')))
-            .controller!
-            .text,
-        'Original',
-      );
+      // Typed studies are named after their type, so there is no name field.
+      expect(find.byKey(const Key('edit-study-name')), findsNothing);
       expect(find.text('10 de octubre de 2026'), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const Key('edit-study-name')),
-        '  Control de octubre  ',
-      );
       await tester.tap(find.byKey(const Key('edit-study-date')));
       await tester.pumpAndSettle();
       final picker = tester.widget<CiclaDatePicker>(
@@ -91,25 +87,72 @@ void main() {
       await tester.tap(find.byKey(const Key('picker-day-2026-10-08')));
       await tester.tap(find.byKey(const Key('confirm-date')));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(
-        find.byKey(const Key('study-type-MAMMOGRAPHY')),
-      );
       await tester.tap(find.byKey(const Key('study-type-MAMMOGRAPHY')));
       await tester.pumpAndSettle();
       await save(tester);
       expect(api.calls, 1);
-      expect(result!.name, 'Control de octubre');
+      expect(result!.name, 'Original');
       expect(result!.studyDate, DateTime(2026, 10, 8));
       expect(result!.category, OtherStudyCategory.mammography);
       expect(result!.document.fileName, 'original.pdf');
     },
   );
 
+  testWidgets('choosing Otro asks what the study is', (tester) async {
+    final api = _EditApi();
+    OtherStudy? result;
+    await _showEditor(tester, api, onResult: (value) => result = value);
+    await tester.tap(find.byKey(const Key('study-type-OTHER')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('edit-study-name')))
+          .controller!
+          .text,
+      isEmpty,
+    );
+    await save(tester);
+    expect(find.text('Ingresá un nombre para el estudio.'), findsOneWidget);
+    expect(api.calls, 0);
+    await tester.enterText(
+      find.byKey(const Key('edit-study-name')),
+      '  Densitometría  ',
+    );
+    await save(tester);
+    expect(api.calls, 1);
+    expect(result!.name, 'Densitometría');
+    expect(result!.category, OtherStudyCategory.other);
+  });
+
+  testWidgets('an Otro study keeps its name editable', (tester) async {
+    final api = _EditApi();
+    OtherStudy? result;
+    await _showEditor(
+      tester,
+      api,
+      original: namedStudy(),
+      onResult: (value) => result = value,
+    );
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('edit-study-name')))
+          .controller!
+          .text,
+      'Original',
+    );
+    await tester.enterText(
+      find.byKey(const Key('edit-study-name')),
+      'Control de octubre',
+    );
+    await save(tester);
+    expect(result!.name, 'Control de octubre');
+  });
+
   testWidgets('duplicate name stays on the form and can be corrected', (
     tester,
   ) async {
     final api = _EditApi()..duplicateNames = 1;
-    await _showEditor(tester, api);
+    await _showEditor(tester, api, original: namedStudy());
     await tester.enterText(find.byKey(const Key('edit-study-name')), 'Mamo');
     await save(tester);
     expect(
@@ -130,7 +173,7 @@ void main() {
 
   testWidgets('cancel leaves the study untouched', (tester) async {
     final api = _EditApi();
-    await _showEditor(tester, api);
+    await _showEditor(tester, api, original: namedStudy());
     await tester.enterText(
       find.byKey(const Key('edit-study-name')),
       'Sin guardar',
@@ -183,7 +226,7 @@ void main() {
     tester,
   ) async {
     final api = _EditApi()..failures = 1;
-    await _showEditor(tester, api);
+    await _showEditor(tester, api, original: namedStudy());
     await tester.enterText(
       find.byKey(const Key('edit-study-name')),
       'Mi control',
@@ -221,7 +264,7 @@ void main() {
     'saving blocks duplicate submissions and leaving until completion',
     (tester) async {
       final api = _EditApi()..pending = Completer<OtherStudy>();
-      await _showEditor(tester, api);
+      await _showEditor(tester, api, original: namedStudy());
       await tester.tap(find.byKey(const Key('save-study-changes')));
       await tester.pump();
       expect(api.calls, 1);

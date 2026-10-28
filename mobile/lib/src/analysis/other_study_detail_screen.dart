@@ -49,7 +49,7 @@ class _OtherStudyDetailScreenState extends State<OtherStudyDetailScreen> {
         apiClient: widget.apiClient,
         analysisId: _study.id,
         fileName: _study.document.fileName,
-        displayName: _study.name,
+        displayName: _study.displayTitle,
         isOtherStudy: true,
       ),
     ),
@@ -64,7 +64,7 @@ class _OtherStudyDetailScreenState extends State<OtherStudyDetailScreen> {
         icon: Icons.delete_outline_rounded,
         destructive: true,
         content: Text(
-          'Se borrará «${_study.name}» junto con su PDF. No se puede deshacer.',
+          'Se borrará «${_study.displayTitle}» junto con su PDF. No se puede deshacer.',
         ),
         cancelKey: const Key('cancel-delete-other-study'),
         confirmKey: const Key('confirm-delete-other-study'),
@@ -97,6 +97,15 @@ class _OtherStudyDetailScreenState extends State<OtherStudyDetailScreen> {
   Widget build(BuildContext context) {
     final style = _study.style;
     final date = _study.studyDate;
+    // Only "Otro" has a name of its own; the rest read like an analysis.
+    final customName = _study.displayTitle == style.label
+        ? null
+        : _study.displayTitle;
+    final heading = CiclaText.body.copyWith(
+      fontSize: 17,
+      fontWeight: FontWeight.w700,
+      height: 1.3,
+    );
     return PopScope(
       canPop: !_deleting,
       child: Scaffold(
@@ -149,8 +158,7 @@ class _OtherStudyDetailScreenState extends State<OtherStudyDetailScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  (_study.category?.style.label ?? 'Sin tipo')
-                                      .toUpperCase(),
+                                  style.label.toUpperCase(),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
@@ -159,20 +167,17 @@ class _OtherStudyDetailScreenState extends State<OtherStudyDetailScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 2),
-                                Text(
-                                  _study.name,
-                                  style: CiclaText.body.copyWith(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                    height: 1.3,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
+                                if (customName != null) ...[
+                                  Text(customName, style: heading),
+                                  const SizedBox(height: 2),
+                                ],
                                 Text(
                                   date == null
                                       ? 'Fecha sin informar'
                                       : dateLabel(date),
-                                  style: CiclaText.secondary,
+                                  style: customName == null
+                                      ? heading
+                                      : CiclaText.secondary,
                                 ),
                               ],
                             ),

@@ -25,6 +25,7 @@ Future<void> _showUpload(
   _UploadApi api,
   List<SelectedPdf?> picks, {
   bool isOtherStudy = false,
+  String otherType = 'ULTRASOUND',
   bool chooseType = true,
 }) async {
   var keys = 0;
@@ -41,7 +42,7 @@ Future<void> _showUpload(
     ),
   );
   if (chooseType) {
-    await _chooseType(tester, isOtherStudy ? 'ULTRASOUND' : bloodAnalysisType);
+    await _chooseType(tester, isOtherStudy ? otherType : bloodAnalysisType);
   }
 }
 
@@ -100,33 +101,65 @@ void main() {
     expect(api.uploads, isEmpty);
   });
 
-  testWidgets('other study takes the chosen name after the upload', (
+  testWidgets('a typed study is named after its type, without asking', (
     tester,
   ) async {
     final api = _UploadApi();
     await _showUpload(tester, api, [_pdf('eco.pdf')], isOtherStudy: true);
+    await _choose(tester);
+    expect(find.byKey(const Key('other-study-name')), findsNothing);
+    await _submit(tester);
+    expect(api.otherUploads, hasLength(1));
+    expect(api.renames, isEmpty);
+    expect(find.text('Ecografía'), findsWidgets);
+  });
+
+  testWidgets('an Otro study takes the chosen name after the upload', (
+    tester,
+  ) async {
+    final api = _UploadApi();
+    await _showUpload(
+      tester,
+      api,
+      [_pdf('eco.pdf')],
+      isOtherStudy: true,
+      otherType: 'OTHER',
+    );
     await _choose(tester);
     expect(
       tester
           .widget<TextField>(find.byKey(const Key('other-study-name')))
           .controller!
           .text,
-      'eco',
-    );
-    await tester.enterText(
-      find.byKey(const Key('other-study-name')),
-      '  Ecografía transvaginal ',
+      isEmpty,
     );
     await _submit(tester);
-    expect(api.renames, ['Ecografía transvaginal']);
-    expect(find.text('Ecografía transvaginal'), findsOneWidget);
+    expect(find.text('Ingresá un nombre para el estudio.'), findsOneWidget);
+    expect(api.otherUploads, isEmpty);
+    await tester.enterText(
+      find.byKey(const Key('other-study-name')),
+      '  Densitometría ',
+    );
+    await _submit(tester);
+    expect(api.renames, ['Densitometría']);
+    expect(find.text('Densitometría'), findsOneWidget);
     expect(find.byKey(const Key('upload-rename-failed')), findsNothing);
   });
 
   testWidgets('a failed rename still keeps the uploaded study', (tester) async {
     final api = _UploadApi()..failRename = true;
-    await _showUpload(tester, api, [_pdf('eco.pdf')], isOtherStudy: true);
+    await _showUpload(
+      tester,
+      api,
+      [_pdf('eco.pdf')],
+      isOtherStudy: true,
+      otherType: 'OTHER',
+    );
     await _choose(tester);
+    await tester.enterText(
+      find.byKey(const Key('other-study-name')),
+      'Densitometría',
+    );
     await _submit(tester);
     expect(api.otherUploads, hasLength(1));
     expect(find.text('Guardamos tu estudio'), findsOneWidget);
@@ -177,12 +210,6 @@ void main() {
             .widget<StudyDateField>(find.byKey(const Key('other-study-date')))
             .onTap,
         isNull,
-      );
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const Key('other-study-name')))
-            .enabled,
-        isFalse,
       );
       expect(
         tester
@@ -256,9 +283,13 @@ void main() {
     'PDF appears above metadata and field errors clear individually',
     (tester) async {
       final api = _UploadApi();
-      await _showUpload(tester, api, [
-        _pdf('ecografia.pdf'),
-      ], isOtherStudy: true);
+      await _showUpload(
+        tester,
+        api,
+        [_pdf('ecografia.pdf')],
+        isOtherStudy: true,
+        otherType: 'OTHER',
+      );
       await _choose(tester, fillMetadata: false);
       expect(
         tester.getTopLeft(find.byKey(const Key('upload-file'))).dy,
