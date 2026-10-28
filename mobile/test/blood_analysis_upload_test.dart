@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:cicla_mobile/src/analysis/blood_analysis_history_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_upload_screen.dart';
 import 'package:cicla_mobile/src/analysis/selected_pdf.dart';
+import 'package:cicla_mobile/src/analysis/study_form_fields.dart';
 import 'package:cicla_mobile/src/calendar/cicla_date_picker.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
@@ -24,6 +25,7 @@ Future<void> _showUpload(
   _UploadApi api,
   List<SelectedPdf?> picks, {
   bool isOtherStudy = false,
+  bool chooseType = true,
 }) async {
   var keys = 0;
   await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -33,36 +35,31 @@ Future<void> _showUpload(
       theme: buildCiclaTheme(),
       home: BloodAnalysisUploadScreen(
         apiClient: api,
-        isOtherStudy: isOtherStudy,
         pickPdf: () async => picks.removeAt(0),
         newKey: () => 'key-${++keys}',
       ),
     ),
   );
+  if (chooseType) {
+    await _chooseType(tester, isOtherStudy ? 'ULTRASOUND' : bloodAnalysisType);
+  }
 }
 
-Future<void> _fillMetadata(WidgetTester tester) async {
-  if (find.text('Elegir fecha').evaluate().isNotEmpty) {
-    await tester.ensureVisible(find.byKey(const Key('other-study-date')));
-    await tester.tap(find.byKey(const Key('other-study-date')));
-    await tester.pumpAndSettle();
-    expect(find.byType(CiclaDatePicker), findsOneWidget);
-    expect(find.text('ACEPTAR'), findsNothing);
-    final picker = tester.widget<CiclaDatePicker>(find.byType(CiclaDatePicker));
-    expect(picker.lastDate, DateUtils.dateOnly(DateTime.now()));
-    await tester.tap(find.byKey(const Key('confirm-date')));
-    await tester.pumpAndSettle();
-  }
-  final category = tester.widget<DropdownButtonFormField<OtherStudyCategory>>(
-    find.byKey(const Key('other-study-category')),
-  );
-  if (category.initialValue == null) {
-    await tester.ensureVisible(find.byKey(const Key('other-study-category')));
-    await tester.tap(find.byKey(const Key('other-study-category')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Ecografía').last);
-    await tester.pumpAndSettle();
-  }
+Future<void> _chooseType(WidgetTester tester, String type) async {
+  final tile = find.byKey(Key('study-type-$type'));
+  await tester.ensureVisible(tile);
+  await tester.tap(tile);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _fillDate(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(const Key('other-study-date')));
+  await tester.tap(find.byKey(const Key('other-study-date')));
+  await tester.pumpAndSettle();
+  final picker = tester.widget<CiclaDatePicker>(find.byType(CiclaDatePicker));
+  expect(picker.lastDate, DateUtils.dateOnly(DateTime.now()));
+  await tester.tap(find.byKey(const Key('confirm-date')));
+  await tester.pumpAndSettle();
 }
 
 Future<void> _choose(
@@ -70,36 +67,71 @@ Future<void> _choose(
   bool another = false,
   bool fillMetadata = true,
 }) async {
-  final target = another
-      ? find.text('Elegir otro archivo')
-      : find.byKey(const Key('upload-choose'));
+  final target = find.byKey(Key(another ? 'upload-change' : 'upload-choose'));
   await tester.ensureVisible(target);
   await tester.tap(target);
   await tester.pumpAndSettle();
-  if (fillMetadata &&
-      find.byKey(const Key('other-study-category')).evaluate().isNotEmpty) {
-    await _fillMetadata(tester);
+  if (fillMetadata && find.text('Elegir fecha').evaluate().isNotEmpty) {
+    await _fillDate(tester);
   }
 }
 
 Future<void> _submit(WidgetTester tester) async {
-  await tester.ensureVisible(find.byKey(const Key('upload-submit')));
   await tester.tap(find.byKey(const Key('upload-submit')));
   await tester.pumpAndSettle();
 }
 
 void main() {
-  testWidgets('other study cannot upload without date and category', (
+  testWidgets('cannot upload without choosing a type and a date', (
     tester,
   ) async {
     final api = _UploadApi();
-    await _showUpload(tester, api, [_pdf('ecografia.pdf')], isOtherStudy: true);
-    expect(find.byKey(const Key('other-study-category')), findsNothing);
+    await _showUpload(tester, api, [_pdf('ecografia.pdf')], chooseType: false);
+    expect(find.byKey(const Key('other-study-date')), findsNothing);
     await _choose(tester, fillMetadata: false);
     await _submit(tester);
+    expect(find.text('Elegí el tipo de estudio.'), findsOneWidget);
+    await _chooseType(tester, 'ULTRASOUND');
+    expect(find.textContaining('sin extraer ni interpretar'), findsOneWidget);
+    await _submit(tester);
+    expect(find.text('Elegí el tipo de estudio.'), findsNothing);
     expect(find.text('Elegí la fecha del estudio.'), findsOneWidget);
-    expect(find.text('Seleccioná una categoría.'), findsOneWidget);
     expect(api.otherUploads, isEmpty);
+    expect(api.uploads, isEmpty);
+  });
+
+  testWidgets('other study takes the chosen name after the upload', (
+    tester,
+  ) async {
+    final api = _UploadApi();
+    await _showUpload(tester, api, [_pdf('eco.pdf')], isOtherStudy: true);
+    await _choose(tester);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('other-study-name')))
+          .controller!
+          .text,
+      'eco',
+    );
+    await tester.enterText(
+      find.byKey(const Key('other-study-name')),
+      '  Ecografía transvaginal ',
+    );
+    await _submit(tester);
+    expect(api.renames, ['Ecografía transvaginal']);
+    expect(find.text('Ecografía transvaginal'), findsOneWidget);
+    expect(find.byKey(const Key('upload-rename-failed')), findsNothing);
+  });
+
+  testWidgets('a failed rename still keeps the uploaded study', (tester) async {
+    final api = _UploadApi()..failRename = true;
+    await _showUpload(tester, api, [_pdf('eco.pdf')], isOtherStudy: true);
+    await _choose(tester);
+    await _submit(tester);
+    expect(api.otherUploads, hasLength(1));
+    expect(find.text('Guardamos tu estudio'), findsOneWidget);
+    expect(find.text('eco.pdf'), findsOneWidget);
+    expect(find.byKey(const Key('upload-rename-failed')), findsOneWidget);
   });
 
   testWidgets('other study saves PDF without review of results', (
@@ -136,23 +168,25 @@ void main() {
       expect(find.byKey(const Key('upload-unresolved')), findsOneWidget);
       expect(
         tester
-            .widget<DropdownButtonFormField<OtherStudyCategory>>(
-              find.byKey(const Key('other-study-category')),
-            )
-            .onChanged,
+            .widget<InkWell>(find.byKey(const Key('study-type-MAMMOGRAPHY')))
+            .onTap,
         isNull,
       );
       expect(
         tester
-            .widget<OutlinedButton>(find.byKey(const Key('other-study-date')))
-            .onPressed,
+            .widget<StudyDateField>(find.byKey(const Key('other-study-date')))
+            .onTap,
         isNull,
       );
       expect(
         tester
-            .widget<OutlinedButton>(
-              find.widgetWithText(OutlinedButton, 'Elegir otro archivo'),
-            )
+            .widget<TextField>(find.byKey(const Key('other-study-name')))
+            .enabled,
+        isFalse,
+      );
+      expect(
+        tester
+            .widget<TextButton>(find.byKey(const Key('upload-change')))
             .onPressed,
         isNull,
       );
@@ -229,17 +263,16 @@ void main() {
       expect(
         tester.getTopLeft(find.byKey(const Key('upload-file'))).dy,
         lessThan(
-          tester.getTopLeft(find.byKey(const Key('other-study-date'))).dy,
+          tester.getTopLeft(find.byKey(const Key('other-study-name'))).dy,
         ),
       );
+      await tester.enterText(find.byKey(const Key('other-study-name')), ' ');
       await _submit(tester);
-      await tester.ensureVisible(find.byKey(const Key('other-study-date')));
-      await tester.tap(find.byKey(const Key('other-study-date')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('confirm-date')));
-      await tester.pumpAndSettle();
+      expect(find.text('Elegí la fecha del estudio.'), findsOneWidget);
+      expect(find.text('Ingresá un nombre para el estudio.'), findsOneWidget);
+      await _fillDate(tester);
       expect(find.text('Elegí la fecha del estudio.'), findsNothing);
-      expect(find.text('Seleccioná una categoría.'), findsOneWidget);
+      expect(find.text('Ingresá un nombre para el estudio.'), findsOneWidget);
       expect(api.otherUploads, isEmpty);
     },
   );
@@ -251,7 +284,7 @@ void main() {
     await _showUpload(tester, api, [
       _pdf('grande.pdf', sizeBytes: maxAnalysisDocumentBytes + 1),
     ], isOtherStudy: true);
-    await _choose(tester);
+    await _choose(tester, fillMetadata: false);
     expect(find.text('El PDF no puede superar los 10 MB.'), findsOneWidget);
     expect(api.otherUploads, isEmpty);
   });
@@ -372,7 +405,12 @@ void main() {
     await _choose(tester);
 
     expect(find.text('El PDF no puede superar los 10 MB.'), findsOneWidget);
-    expect(find.byKey(const Key('upload-submit')), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('upload-submit')))
+          .onPressed,
+      isNull,
+    );
     expect(api.uploads, isEmpty);
   });
 
@@ -415,11 +453,10 @@ void main() {
 
     await tester.tap(find.byTooltip('Cargar estudio'));
     await tester.pumpAndSettle();
-    expect(find.text('Análisis de sangre'), findsOneWidget);
-    await tester.tap(find.text('Análisis de sangre'));
-    await tester.pumpAndSettle();
 
     expect(find.text('Cargar estudio'), findsWidgets);
+    expect(find.byKey(const Key('study-type-BLOOD_ANALYSIS')), findsOneWidget);
+    expect(find.byKey(const Key('study-type-OTHER')), findsOneWidget);
     expect(find.byKey(const Key('upload-choose')), findsOneWidget);
   });
 }
@@ -448,6 +485,28 @@ class _UploadApi extends CiclaApiClient {
   final List<_Upload> otherUploads = [];
   final Map<String, OtherStudy> savedOtherStudies = {};
   bool loseNextOtherResponse = false;
+  final List<String> renames = [];
+  bool failRename = false;
+
+  @override
+  Future<OtherStudy> updateOtherStudy({
+    required int studyId,
+    required String name,
+    required DateTime studyDate,
+    required OtherStudyCategory category,
+  }) async {
+    if (failRename) throw const DuplicateStudyNameException();
+    renames.add(name);
+    final saved = savedOtherStudies.values.single;
+    return OtherStudy(
+      id: studyId,
+      name: name,
+      document: saved.document,
+      createdAt: saved.createdAt,
+      studyDate: studyDate,
+      category: category,
+    );
+  }
 
   @override
   Future<List<OtherStudy>> getOtherStudies() async => [];

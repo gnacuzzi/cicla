@@ -113,38 +113,9 @@ class _BloodAnalysisHistoryScreenState
   }
 
   Future<void> _openUpload() async {
-    final isOtherStudy = await showModalBottomSheet<bool>(
-      context: context,
-      showDragHandle: false,
-      builder: (sheetContext) => SafeArea(
-        top: false,
-        minimum: const EdgeInsets.only(top: 12, bottom: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.science_outlined),
-              title: const Text('Análisis de sangre'),
-              subtitle: const Text('Cargar el PDF y revisar los resultados'),
-              onTap: () => Navigator.of(sheetContext).pop(false),
-            ),
-            ListTile(
-              leading: const Icon(Icons.note_add_outlined),
-              title: const Text('Otro estudio'),
-              subtitle: const Text('Guardar el PDF original'),
-              onTap: () => Navigator.of(sheetContext).pop(true),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted || isOtherStudy == null) return;
     await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => BloodAnalysisUploadScreen(
-          apiClient: widget.apiClient,
-          isOtherStudy: isOtherStudy,
-        ),
+        builder: (_) => BloodAnalysisUploadScreen(apiClient: widget.apiClient),
       ),
     );
     if (mounted) await _load();

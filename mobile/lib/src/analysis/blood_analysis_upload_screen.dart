@@ -3,14 +3,21 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
-import '../calendar/calendar_dates.dart';
 import '../calendar/cicla_date_picker.dart';
-import 'study_style.dart';
+import '../theme/cicla_app_bar.dart';
+import '../theme/cicla_banner.dart';
+import '../theme/cicla_field_label.dart';
 import '../theme/cicla_theme.dart';
 import 'blood_analysis_review_screen.dart';
 import 'file_size_label.dart';
 import 'idempotency_key.dart';
 import 'selected_pdf.dart';
+import 'study_form_fields.dart';
+import 'study_style.dart';
+
+/// Type code of a blood analysis in the study type grid; other studies use
+/// their category code.
+const bloodAnalysisType = 'BLOOD_ANALYSIS';
 
 /// Carga PDFs de análisis de sangre u otros estudios desde el dispositivo.
 ///
@@ -19,13 +26,11 @@ class BloodAnalysisUploadScreen extends StatefulWidget {
   const BloodAnalysisUploadScreen({
     super.key,
     required this.apiClient,
-    this.isOtherStudy = false,
     this.pickPdf = pickPdfFromDevice,
     this.newKey = newIdempotencyKey,
   });
 
   final CiclaApiClient apiClient;
-  final bool isOtherStudy;
   final PdfPicker pickPdf;
   final String Function() newKey;
 
@@ -35,7 +40,8 @@ class BloodAnalysisUploadScreen extends StatefulWidget {
 }
 
 class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
-  bool get _isOtherStudy => widget.isOtherStudy;
+  /// [bloodAnalysisType] or an [OtherStudyCategory] code.
+  String? _type;
   SelectedPdf? _file;
   Uint8List? _bytes;
 
@@ -47,18 +53,49 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
   bool _canRetry = false;
   BloodAnalysis? _uploaded;
   OtherStudy? _otherUploaded;
+  final _name = TextEditingController();
+  bool _nameEdited = false;
+  bool _renameFailed = false;
   DateTime? _studyDate;
-  OtherStudyCategory? _category;
   bool _showMetadataErrors = false;
   _OtherStudyUploadAttempt? _pendingOtherUpload;
 
+  bool get _isOtherStudy => _type != null && _type != bloodAnalysisType;
+
+  OtherStudyCategory? get _category => _isOtherStudy
+      ? OtherStudyCategory.values.firstWhere((value) => value.code == _type)
+      : null;
+
   bool get _hasUnresolvedUpload => _pendingOtherUpload != null;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
 
   void _metadataChanged() {
     _error = null;
     _canRetry = false;
     // Antes de enviar se pueden corregir los datos sin cambiar la operación.
     // Un intento enviado se conserva hasta conocer su resultado.
+  }
+
+  String? get _nameError {
+    final name = _name.text.trim();
+    if (name.isEmpty) return 'Ingresá un nombre para el estudio.';
+    if (name.length > 255) {
+      return 'El nombre no puede superar los 255 caracteres.';
+    }
+    return null;
+  }
+
+  void _chooseType(String type) {
+    if (type == _type) return;
+    setState(() {
+      _type = type;
+      _metadataChanged();
+    });
   }
 
   Future<void> _chooseStudyDate() async {
@@ -95,6 +132,13 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
           _idempotencyKey = widget.newKey();
           _error = null;
           _canRetry = false;
+          // The file name is a starting point until the patient types one.
+          if (!_nameEdited) {
+            _name.text = file.name.replaceFirst(
+              RegExp(r'\.pdf$', caseSensitive: false),
+              '',
+            );
+          }
         });
       }
     } catch (_) {
@@ -119,13 +163,15 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
     final file = _file;
     final key = _idempotencyKey;
     if (file == null || key == null || _uploading) return;
-    if (_isOtherStudy && (_studyDate == null || _category == null)) {
+    if (_type == null ||
+        (_isOtherStudy && (_studyDate == null || _nameError != null))) {
       setState(() {
         _showMetadataErrors = true;
         _error = null;
       });
       return;
     }
+    FocusScope.of(context).unfocus();
     setState(() {
       _uploading = true;
       _error = null;
@@ -144,17 +190,35 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
           studyDate: _studyDate!,
           category: _category!,
         );
-        final study = await widget.apiClient.uploadOtherStudy(
+        var study = await widget.apiClient.uploadOtherStudy(
           bytes: attempt.bytes,
           fileName: attempt.fileName,
           idempotencyKey: attempt.idempotencyKey,
           studyDate: attempt.studyDate,
           category: attempt.category,
         );
+        if (mounted) setState(() => _pendingOtherUpload = null);
+        // The upload names the study after its file; apply the chosen name.
+        final name = _name.text.trim();
+        var renameFailed = false;
+        if (name != study.name) {
+          try {
+            study = await widget.apiClient.updateOtherStudy(
+              studyId: study.id,
+              name: name,
+              studyDate: attempt.studyDate,
+              category: attempt.category,
+            );
+          } on SessionExpiredException {
+            rethrow;
+          } catch (_) {
+            renameFailed = true;
+          }
+        }
         if (mounted) {
           setState(() {
             _otherUploaded = study;
-            _pendingOtherUpload = null;
+            _renameFailed = renameFailed;
           });
         }
       } else {
@@ -218,221 +282,218 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_uploading,
-    child: Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _isOtherStudy ? 'Cargar otro estudio' : 'Cargar estudio',
-          style: editorialStyle.copyWith(fontSize: 24),
+  Widget build(BuildContext context) {
+    final done = _uploaded != null || _otherUploaded != null;
+    return PopScope(
+      canPop: !_uploading,
+      child: Scaffold(
+        appBar: ciclaAppBar(context, 'Cargar estudio', canGoBack: !_uploading),
+        bottomNavigationBar: SafeArea(
+          minimum: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          child: done ? _successActions() : _submitButton(),
         ),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: ListView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
-              children: _uploaded == null && _otherUploaded == null
-                  ? _selection()
-                  : _success(),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: done ? [_success()] : _selection(),
+                ),
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _submitButton() => FilledButton(
+    key: const Key('upload-submit'),
+    onPressed: _file == null || _picking || _uploading ? null : _upload,
+    style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+    child: Text(
+      _uploading
+          ? 'Cargando estudio…'
+          : _canRetry
+          ? 'Reintentar'
+          : 'Cargar estudio',
     ),
   );
 
   List<Widget> _selection() {
     final file = _file;
-    final busy = _picking || _uploading;
-    final fieldsLocked = busy || _hasUnresolvedUpload;
+    final fieldsLocked = _picking || _uploading || _hasUnresolvedUpload;
+    final showErrors = _showMetadataErrors;
     return [
-      Text(
-        _isOtherStudy
-            ? 'Elegí el PDF de tu estudio. Lo guardamos tal como está, sin extraer ni interpretar su contenido.'
-            : 'Elegí el PDF que te entregó el laboratorio. Lo guardamos tal como está '
-                  'y después vas a poder revisar los resultados antes de confirmarlos.',
-        style: TextStyle(height: 1.6, color: CiclaColors.muted),
-      ),
-      const SizedBox(height: 24),
-      if (file == null)
-        FilledButton.icon(
-          key: const Key('upload-choose'),
-          onPressed: fieldsLocked ? null : _choose,
-          icon: const Icon(Icons.upload_file_rounded),
-          label: const Text('Elegir PDF'),
-        )
-      else ...[
-        _FileCard(file: file),
-        const SizedBox(height: 12),
-        OutlinedButton(
-          onPressed: fieldsLocked ? null : _choose,
-          child: const Text('Elegir otro archivo'),
-        ),
-        const SizedBox(height: 24),
-      ],
-      if (_isOtherStudy && file != null) ...[
-        Text('Fecha del estudio', style: editorialStyle.copyWith(fontSize: 20)),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          key: const Key('other-study-date'),
-          onPressed: fieldsLocked ? null : _chooseStudyDate,
-          icon: const Icon(Icons.calendar_today_outlined),
-          label: Text(
-            _studyDate == null ? 'Elegir fecha' : shortDateLabel(_studyDate!),
-          ),
-        ),
-        if (_showMetadataErrors && _studyDate == null) ...[
-          const SizedBox(height: 6),
-          const Text(
-            'Elegí la fecha del estudio.',
-            key: Key('other-study-date-error'),
-            style: TextStyle(color: CiclaColors.error),
-          ),
+      const CiclaSectionLabel('¿Qué tipo de estudio es?'),
+      const SizedBox(height: CiclaSpace.sm),
+      StudyTypeGrid<String>(
+        options: [
+          (bloodAnalysisType, StudyStyle.bloodAnalysis),
+          for (final category in OtherStudyCategory.values)
+            (category.code, category.style),
         ],
-        const SizedBox(height: 16),
-        DropdownButtonFormField<OtherStudyCategory>(
-          key: const Key('other-study-category'),
-          initialValue: _category,
-          isExpanded: true,
-          decoration: InputDecoration(
-            labelText: 'Categoría',
-            errorText: _showMetadataErrors && _category == null
-                ? 'Seleccioná una categoría.'
-                : null,
+        selected: _type,
+        keyOf: (type) => type,
+        errorText: showErrors && _type == null
+            ? 'Elegí el tipo de estudio.'
+            : null,
+        onSelect: fieldsLocked ? null : _chooseType,
+      ),
+      if (_type != null) ...[
+        const SizedBox(height: CiclaSpace.sm),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(
+            _isOtherStudy
+                ? 'Guardamos el PDF tal como está, sin extraer ni interpretar su contenido.'
+                : 'Leemos los resultados del PDF y después los revisás antes de guardarlos.',
+            style: CiclaText.secondary,
           ),
-          items: [
-            for (final category in OtherStudyCategory.values)
-              DropdownMenuItem(
-                value: category,
-                child: Row(
-                  children: [
-                    Icon(category.icon, size: 22, color: CiclaColors.primary),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        category.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-          onChanged: fieldsLocked
-              ? null
-              : (category) {
-                  if (category == _category) return;
-                  setState(() {
-                    _category = category;
-                    _metadataChanged();
-                  });
-                },
         ),
-        const SizedBox(height: 24),
+      ],
+      const SizedBox(height: CiclaSpace.lg),
+      const CiclaSectionLabel('Documento'),
+      const SizedBox(height: CiclaSpace.sm),
+      if (file == null)
+        _ChooseCard(onTap: fieldsLocked ? null : _choose)
+      else
+        _FileCard(file: file, onChange: fieldsLocked ? null : _choose),
+      if (_isOtherStudy) ...[
+        const SizedBox(height: CiclaSpace.lg),
+        CiclaFieldLabel(
+          label: 'Nombre',
+          child: TextField(
+            key: const Key('other-study-name'),
+            controller: _name,
+            enabled: !fieldsLocked,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              errorText: showErrors ? _nameError : null,
+            ),
+            onChanged: (_) => setState(() {
+              _nameEdited = true;
+              _metadataChanged();
+            }),
+          ),
+        ),
+        const SizedBox(height: CiclaSpace.md),
+        CiclaFieldLabel(
+          label: 'Fecha del estudio',
+          child: StudyDateField(
+            key: const Key('other-study-date'),
+            date: _studyDate,
+            errorText: showErrors && _studyDate == null
+                ? 'Elegí la fecha del estudio.'
+                : null,
+            onTap: fieldsLocked ? null : _chooseStudyDate,
+          ),
+        ),
       ],
       if (_hasUnresolvedUpload && !_uploading) ...[
-        const Text(
-          'No pudimos confirmar si el estudio se guardó. Reintentá con estos mismos datos para verificar la carga sin duplicarla.',
+        const SizedBox(height: CiclaSpace.md),
+        const CiclaBanner(
           key: Key('upload-unresolved'),
-          style: TextStyle(height: 1.5, color: CiclaColors.muted),
+          message: 'No pudimos confirmar si el estudio se guardó. Reintentá con estos mismos datos para verificar la carga sin duplicarla.',
         ),
-        const SizedBox(height: 12),
       ],
       if (_error != null) ...[
-        Text(
-          _error!,
+        const SizedBox(height: CiclaSpace.md),
+        CiclaBanner(
           key: const Key('upload-error'),
-          style: const TextStyle(color: CiclaColors.error, height: 1.5),
-        ),
-        const SizedBox(height: 16),
-      ],
-      if (_uploading)
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Column(
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 12),
-              Text('Cargando estudio…'),
-            ],
-          ),
-        )
-      else if (file != null) ...[
-        FilledButton(
-          key: const Key('upload-submit'),
-          onPressed: busy ? null : _upload,
-          child: Text(_canRetry ? 'Reintentar' : 'Cargar estudio'),
+          message: _error!,
+          tone: CiclaBannerTone.error,
         ),
       ],
     ];
   }
 
-  List<Widget> _success() => [
-    Container(
+  Widget _success() {
+    final other = _otherUploaded;
+    final style = other?.style ?? StudyStyle.bloodAnalysis;
+    return Container(
       key: const Key('upload-success'),
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: CiclaColors.softRose,
-        borderRadius: BorderRadius.circular(24),
+        color: CiclaColors.surface,
+        borderRadius: BorderRadius.circular(CiclaRadius.lg),
+        boxShadow: CiclaShadows.card,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.check_circle_rounded,
-            color: CiclaColors.success,
-            size: 30,
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Guardamos tu estudio',
-            style: editorialStyle.copyWith(fontSize: 23),
-          ),
-          const SizedBox(height: 8),
-          Text(_otherUploaded?.name ?? _uploaded!.document.fileName),
-          if (_otherUploaded case final study?) ...[
-            if (study.studyDate != null) Text(shortDateLabel(study.studyDate!)),
-            if (study.category != null)
-              Row(
-                children: [
-                  Icon(
-                    study.category!.icon,
-                    size: 20,
-                    color: CiclaColors.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(study.category!.label)),
-                ],
+          Row(
+            children: [
+              StudyIcon(style, size: 52),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Guardamos tu estudio',
+                      style: Theme.of(context).textTheme.titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      other?.name ?? _uploaded!.document.fileName,
+                      style: CiclaText.secondary,
+                    ),
+                  ],
+                ),
               ),
-          ],
-          const SizedBox(height: 8),
-          Text(
-            _isOtherStudy
-                ? 'El PDF quedó guardado en tu cuenta.'
-                : 'Todavía falta revisarlo. Va a aparecer en tu historial cuando '
-                      'confirmes los resultados.',
-            style: TextStyle(height: 1.6, color: CiclaColors.muted),
+            ],
           ),
+          const SizedBox(height: CiclaSpace.md),
+          Text(
+            other != null ? 'El PDF quedó guardado en tu cuenta.' : 'Todavía falta revisarlo. Va a aparecer en tus estudios cuando confirmes los resultados.',
+            style: CiclaText.body,
+          ),
+          if (_renameFailed) ...[
+            const SizedBox(height: CiclaSpace.sm),
+            const CiclaBanner(
+              key: Key('upload-rename-failed'),
+              message: 'No pudimos guardar el nombre que elegiste. Podés cambiarlo desde el detalle del estudio.',
+            ),
+          ],
         ],
       ),
-    ),
-    const SizedBox(height: 20),
-    if (!_isOtherStudy)
-      FilledButton(
-        key: const Key('review-uploaded-analysis'),
-        onPressed: _review,
-        child: const Text('Revisar resultados'),
-      ),
-    const SizedBox(height: 12),
-    OutlinedButton(
-      onPressed: () => Navigator.of(context).pop(true),
-      child: const Text('Volver a estudios'),
-    ),
-  ];
+    );
+  }
+
+  Widget _successActions() => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (_uploaded != null) ...[
+        FilledButton(
+          key: const Key('review-uploaded-analysis'),
+          onPressed: _review,
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+          child: const Text('Revisar resultados'),
+        ),
+        const SizedBox(height: CiclaSpace.xs),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          style: TextButton.styleFrom(
+            foregroundColor: CiclaColors.primaryStrong,
+            minimumSize: const Size(0, 48),
+          ),
+          child: const Text('Volver a estudios'),
+        ),
+      ] else
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+          child: const Text('Volver a estudios'),
+        ),
+    ],
+  );
 }
 
 /// Datos inmutables de una carga cuyo resultado todavía no se conoce.
@@ -452,43 +513,106 @@ class _OtherStudyUploadAttempt {
   final OtherStudyCategory category;
 }
 
+class _ChooseCard extends StatelessWidget {
+  const _ChooseCard({required this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: CiclaColors.surfaceSoft,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(CiclaRadius.md),
+      side: const BorderSide(color: CiclaColors.borderStrong, width: 1.5),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      key: const Key('upload-choose'),
+      onTap: onTap,
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 22),
+        child: Column(
+          children: [
+            Icon(
+              Icons.upload_file_rounded,
+              color: CiclaColors.primaryStrong,
+              size: 28,
+            ),
+            SizedBox(height: CiclaSpace.xs),
+            Text(
+              'Elegir PDF',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: CiclaColors.primaryStrong,
+              ),
+            ),
+            SizedBox(height: 2),
+            Text('Hasta 10 MB', style: CiclaText.secondary),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _FileCard extends StatelessWidget {
-  const _FileCard({required this.file});
+  const _FileCard({required this.file, required this.onChange});
 
   final SelectedPdf file;
+  final VoidCallback? onChange;
 
   @override
   Widget build(BuildContext context) {
     final size = file.sizeBytes;
     return Container(
       key: const Key('upload-file'),
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
       decoration: BoxDecoration(
         color: CiclaColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: CiclaColors.border),
+        borderRadius: BorderRadius.circular(CiclaRadius.md),
+        boxShadow: CiclaShadows.card,
       ),
       child: Row(
         children: [
-          const Icon(Icons.picture_as_pdf_outlined, color: CiclaColors.primary),
-          const SizedBox(width: 14),
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: CiclaColors.surfaceSoft,
+              borderRadius: BorderRadius.circular(CiclaRadius.sm),
+            ),
+            child: const Icon(
+              Icons.picture_as_pdf_outlined,
+              size: 20,
+              color: CiclaColors.primaryStrong,
+            ),
+          ),
+          const SizedBox(width: CiclaSpace.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(file.name, overflow: TextOverflow.ellipsis),
-                if (size != null) ...[
-                  const SizedBox(height: 4),
+                Text(
+                  file.name,
+                  overflow: TextOverflow.ellipsis,
+                  style: CiclaText.label.copyWith(fontWeight: FontWeight.w700),
+                ),
+                if (size != null)
                   Text(
                     fileSizeLabel(size),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: CiclaColors.muted,
-                    ),
+                    style: CiclaText.secondary.copyWith(fontSize: 12),
                   ),
-                ],
               ],
             ),
+          ),
+          TextButton(
+            key: const Key('upload-change'),
+            onPressed: onChange,
+            style: TextButton.styleFrom(
+              foregroundColor: CiclaColors.primaryStrong,
+            ),
+            child: const Text('Cambiar'),
           ),
         ],
       ),

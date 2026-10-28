@@ -287,15 +287,15 @@ void main() {
     expect(api.calls, 2);
   });
 
-  testWidgets('other study opens the document-only upload flow', (
+  testWidgets('choosing another type in upload explains it keeps the PDF', (
     tester,
   ) async {
     await showAnalysisHistory(tester, _AnalysisHistoryApi());
     await tester.tap(find.byTooltip('Cargar estudio'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Otro estudio'));
+    await tester.tap(find.byKey(const Key('study-type-ULTRASOUND')));
     await tester.pumpAndSettle();
-    expect(find.text('Cargar otro estudio'), findsOneWidget);
+    expect(find.text('Cargar estudio'), findsWidgets);
     expect(find.textContaining('sin extraer ni interpretar'), findsOneWidget);
   });
 
@@ -307,8 +307,6 @@ void main() {
     expect(api.calls, 1);
 
     await tester.tap(find.byTooltip('Cargar estudio'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Análisis de sangre'));
     await tester.pumpAndSettle();
     await tester.pageBack();
     await tester.pumpAndSettle();
