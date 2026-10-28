@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
+import '../theme/cicla_action_dialog.dart';
 import '../theme/cicla_app_bar.dart';
 import '../theme/cicla_feedback_panel.dart';
 import '../theme/cicla_theme.dart';
@@ -22,6 +23,7 @@ class _PendingAnalysesScreenState extends State<PendingAnalysesScreen> {
   List<BloodAnalysis> _pending = [];
   bool _loading = true;
   bool _failed = false;
+  final Set<int> _deleting = {};
 
   @override
   void initState() {
@@ -54,6 +56,49 @@ class _PendingAnalysesScreenState extends State<PendingAnalysesScreen> {
       ),
     );
     if (mounted) await _load();
+  }
+
+  Future<void> _delete(BloodAnalysis analysis) async {
+    if (_deleting.contains(analysis.id)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => CiclaActionDialog(
+        title: '¿Eliminar PDF?',
+        icon: Icons.delete_outline_rounded,
+        destructive: true,
+        content: Text(
+          'Se borrará «${analysis.document.fileName}» y lo que leímos de él. No se puede deshacer.',
+        ),
+        cancelKey: const Key('cancel-delete-pending-analysis'),
+        confirmKey: const Key('confirm-delete-pending-analysis'),
+        onCancel: () => Navigator.of(context).pop(false),
+        onConfirm: () => Navigator.of(context).pop(true),
+        confirmLabel: 'Eliminar',
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() => _deleting.add(analysis.id));
+    try {
+      await widget.apiClient.deleteBloodAnalysis(analysis.id);
+      if (!mounted) return;
+      setState(() => _pending.removeWhere((item) => item.id == analysis.id));
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(const SnackBar(content: Text('Eliminamos el PDF.')));
+    } on SessionExpiredException {
+      // La navegación de sesión lleva a la paciente al login.
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('No pudimos eliminar el PDF. Intentá de nuevo.'),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _deleting.remove(analysis.id));
+    }
   }
 
   @override
@@ -100,7 +145,12 @@ class _PendingAnalysesScreenState extends State<PendingAnalysesScreen> {
                   for (final analysis in _pending) ...[
                     _PendingCard(
                       analysis: analysis,
-                      onReview: () => _review(analysis),
+                      onReview: _deleting.contains(analysis.id)
+                          ? null
+                          : () => _review(analysis),
+                      onDelete: _deleting.contains(analysis.id)
+                          ? null
+                          : () => _delete(analysis),
                     ),
                     const SizedBox(height: 14),
                   ],
@@ -115,10 +165,15 @@ class _PendingAnalysesScreenState extends State<PendingAnalysesScreen> {
 }
 
 class _PendingCard extends StatelessWidget {
-  const _PendingCard({required this.analysis, required this.onReview});
+  const _PendingCard({
+    required this.analysis,
+    required this.onReview,
+    required this.onDelete,
+  });
 
   final BloodAnalysis analysis;
-  final VoidCallback onReview;
+  final VoidCallback? onReview;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -161,6 +216,21 @@ class _PendingCard extends StatelessWidget {
                       style: CiclaText.secondary,
                     ),
                   ],
+                ),
+              ),
+              const SizedBox(width: CiclaSpace.xs),
+              IconButton(
+                key: Key('delete-pending-analysis-${analysis.id}'),
+                tooltip: 'Eliminar PDF',
+                onPressed: onDelete,
+                style: IconButton.styleFrom(
+                  backgroundColor: CiclaColors.errorSoft,
+                  minimumSize: const Size(44, 44),
+                ),
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  size: 20,
+                  color: CiclaColors.error,
                 ),
               ),
             ],

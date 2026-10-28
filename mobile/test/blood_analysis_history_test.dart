@@ -254,6 +254,54 @@ void main() {
     expect(find.text('pendiente.pdf'), findsOneWidget);
   });
 
+  testWidgets('a pending PDF can be deleted after confirming', (tester) async {
+    final api = _AnalysisHistoryApi()
+      ..pendingAnalyses = [pendingAnalysis(resultId: 501, value: '92')];
+    await showAnalysisHistory(tester, api);
+    await tester.tap(find.byKey(const Key('open-pending-analyses')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('delete-pending-analysis-37')));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Eliminar PDF?'), findsOneWidget);
+    expect(find.textContaining('«pendiente.pdf»'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cancel-delete-pending-analysis')));
+    await tester.pumpAndSettle();
+    expect(api.deletedAnalysisIds, isEmpty);
+    expect(find.byKey(const Key('pending-analysis-37')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('delete-pending-analysis-37')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-delete-pending-analysis')));
+    await tester.pumpAndSettle();
+    expect(api.deletedAnalysisIds, [37]);
+    expect(find.byKey(const Key('pending-analysis-37')), findsNothing);
+    expect(find.text('Eliminamos el PDF.'), findsOneWidget);
+    expect(find.text('No tenés análisis pendientes.'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('open-pending-analyses')), findsNothing);
+  });
+
+  testWidgets('a failed deletion keeps the pending PDF', (tester) async {
+    final api = _AnalysisHistoryApi()
+      ..pendingAnalyses = [pendingAnalysis(resultId: 501, value: '92')]
+      ..failDelete = true;
+    await showAnalysisHistory(tester, api);
+    await tester.tap(find.byKey(const Key('open-pending-analyses')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('delete-pending-analysis-37')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-delete-pending-analysis')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pending-analysis-37')), findsOneWidget);
+    expect(
+      find.text('No pudimos eliminar el PDF. Intentá de nuevo.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('reloads a pending analysis after returning from its review', (
     tester,
   ) async {
@@ -392,6 +440,7 @@ class _AnalysisHistoryApi extends CiclaApiClient {
   List<BloodAnalysis> analyses = [];
   List<BloodAnalysis> pendingAnalyses = [];
   bool fail = false;
+  bool failDelete = false;
   int calls = 0;
   final List<int> requestedAnalysisIds = [];
   final List<int> deletedAnalysisIds = [];
@@ -454,7 +503,12 @@ class _AnalysisHistoryApi extends CiclaApiClient {
 
   @override
   Future<void> deleteBloodAnalysis(int analysisId) async {
+    if (failDelete) throw const CiclaApiException('Offline');
     deletedAnalysisIds.add(analysisId);
     analyses.removeWhere((analysis) => analysis.id == analysisId);
+    pendingAnalyses = [
+      for (final analysis in pendingAnalyses)
+        if (analysis.id != analysisId) analysis,
+    ];
   }
 }
