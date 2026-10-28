@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
-import '../calendar/calendar_dates.dart';
 import '../calendar/cicla_date_picker.dart';
+import '../theme/cicla_app_bar.dart';
+import '../theme/cicla_banner.dart';
+import '../theme/cicla_field_label.dart';
 import '../theme/cicla_theme.dart';
+import 'study_form_fields.dart';
 import 'study_style.dart';
 
 class OtherStudyEditScreen extends StatefulWidget {
@@ -92,146 +95,152 @@ class _OtherStudyEditScreenState extends State<OtherStudyEditScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_saving,
-    child: Scaffold(
-      appBar: AppBar(
-        title: Text(
-          'Editar estudio',
-          style: editorialStyle.copyWith(fontSize: 24),
+  Widget build(BuildContext context) {
+    final editable = !_saving && !_notFound;
+    return PopScope(
+      canPop: !_saving,
+      child: Scaffold(
+        appBar: ciclaAppBar(context, 'Editar estudio', canGoBack: !_saving),
+        bottomNavigationBar: SafeArea(
+          minimum: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  onPressed: _saving ? null : () => Navigator.of(context).pop(),
+                  style: TextButton.styleFrom(
+                    foregroundColor: CiclaColors.primaryStrong,
+                    minimumSize: const Size(0, 56),
+                  ),
+                  child: Text(_notFound ? 'Volver a estudios' : 'Cancelar'),
+                ),
+              ),
+              if (!_notFound) ...[
+                const SizedBox(width: CiclaSpace.xs),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton(
+                    key: const Key('save-study-changes'),
+                    onPressed: _saving ? null : _save,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 56),
+                    ),
+                    child: Text(_saving ? 'Guardando…' : 'Guardar cambios'),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Form(
-              key: _form,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                children: [
-                  TextFormField(
-                    key: const Key('edit-study-name'),
-                    controller: _name,
-                    enabled: !_saving && !_notFound,
-                    decoration: const InputDecoration(
-                      labelText: 'Nombre del estudio',
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Form(
+                key: _form,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  children: [
+                    CiclaFieldLabel(
+                      label: 'Nombre',
+                      child: TextFormField(
+                        key: const Key('edit-study-name'),
+                        controller: _name,
+                        enabled: editable,
+                        textCapitalization: TextCapitalization.sentences,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        onChanged: (_) {
+                          if (_nameError != null) {
+                            setState(() => _nameError = null);
+                          }
+                        },
+                        validator: (value) {
+                          if (_nameError != null) return _nameError;
+                          final name = value?.trim() ?? '';
+                          if (name.isEmpty) {
+                            return 'Ingresá un nombre para el estudio.';
+                          }
+                          if (name.length > 255) {
+                            return 'El nombre no puede superar los 255 caracteres.';
+                          }
+                          return null;
+                        },
+                      ),
                     ),
-                    textCapitalization: TextCapitalization.sentences,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    onChanged: (_) {
-                      if (_nameError != null) setState(() => _nameError = null);
-                    },
-                    validator: (value) {
-                      if (_nameError != null) return _nameError;
-                      final name = value?.trim() ?? '';
-                      if (name.isEmpty) {
-                        return 'Ingresá un nombre para el estudio.';
-                      }
-                      if (name.length > 255) {
-                        return 'El nombre no puede superar los 255 caracteres.';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 20),
-                  FormField<DateTime>(
-                    key: _dateField,
-                    initialValue: _date,
-                    validator: (_) {
-                      if (_date == null) return 'Elegí la fecha del estudio.';
-                      if (_date!.isAfter(DateUtils.dateOnly(DateTime.now()))) {
-                        return 'La fecha no puede ser posterior a hoy.';
-                      }
-                      return null;
-                    },
-                    builder: (field) => InkWell(
-                      key: const Key('edit-study-date'),
-                      onTap: _saving || _notFound ? null : _pickDate,
-                      child: InputDecorator(
-                        decoration: InputDecoration(
-                          labelText: 'Fecha del estudio',
+                    const SizedBox(height: CiclaSpace.md),
+                    CiclaFieldLabel(
+                      label: 'Fecha del estudio',
+                      child: FormField<DateTime>(
+                        key: _dateField,
+                        initialValue: _date,
+                        validator: (_) {
+                          if (_date == null) {
+                            return 'Elegí la fecha del estudio.';
+                          }
+                          if (_date!.isAfter(
+                            DateUtils.dateOnly(DateTime.now()),
+                          )) {
+                            return 'La fecha no puede ser posterior a hoy.';
+                          }
+                          return null;
+                        },
+                        builder: (field) => StudyDateField(
+                          key: const Key('edit-study-date'),
+                          date: _date,
                           errorText: field.errorText,
-                          suffixIcon: const Icon(Icons.calendar_today_outlined),
-                        ),
-                        child: Text(
-                          _date == null
-                              ? 'Elegir fecha'
-                              : shortDateLabel(_date!),
+                          onTap: editable ? _pickDate : null,
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 20),
-                  DropdownButtonFormField<OtherStudyCategory>(
-                    key: const Key('edit-study-category'),
-                    initialValue: _category,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Categoría'),
-                    validator: (value) =>
-                        value == null ? 'Seleccioná una categoría.' : null,
-                    items: [
-                      for (final category in OtherStudyCategory.values)
-                        DropdownMenuItem(
-                          value: category,
-                          child: Row(
-                            children: [
-                              Icon(
-                                category.icon,
-                                size: 22,
-                                color: CiclaColors.primary,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  category.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                    const SizedBox(height: CiclaSpace.lg),
+                    const CiclaSectionLabel('Tipo de estudio'),
+                    const SizedBox(height: CiclaSpace.sm),
+                    FormField<OtherStudyCategory>(
+                      initialValue: _category,
+                      validator: (_) => _category == null
+                          ? 'Elegí el tipo de estudio.'
+                          : null,
+                      builder: (field) => StudyTypeGrid<OtherStudyCategory>(
+                        options: [
+                          for (final category in OtherStudyCategory.values)
+                            (category, category.style),
+                        ],
+                        selected: _category,
+                        keyOf: (category) => category.code,
+                        errorText: field.errorText,
+                        onSelect: editable
+                            ? (category) {
+                                setState(() => _category = category);
+                                field.didChange(category);
+                              }
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(height: CiclaSpace.xs),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        'Los análisis de sangre se editan desde la revisión de sus resultados.',
+                        style: CiclaText.secondary.copyWith(fontSize: 12),
+                      ),
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: CiclaSpace.md),
+                      CiclaBanner(
+                        key: const Key('edit-study-error'),
+                        message: _error!,
+                        tone: CiclaBannerTone.error,
+                      ),
                     ],
-                    onChanged: _saving || _notFound
-                        ? null
-                        : (value) => setState(() => _category = value),
-                  ),
-                  const SizedBox(height: 24),
-                  if (_error != null) ...[
-                    Text(
-                      _error!,
-                      key: const Key('edit-study-error'),
-                      style: const TextStyle(
-                        color: CiclaColors.error,
-                        height: 1.5,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
                   ],
-                  if (_saving)
-                    const Center(child: CircularProgressIndicator())
-                  else if (!_notFound)
-                    FilledButton(
-                      key: const Key('save-study-changes'),
-                      onPressed: _save,
-                      child: const Text('Guardar cambios'),
-                    ),
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    onPressed: _saving
-                        ? null
-                        : () => Navigator.of(context).pop(),
-                    child: Text(_notFound ? 'Volver a estudios' : 'Cancelar'),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

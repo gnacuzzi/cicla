@@ -212,8 +212,10 @@ void main() {
           find.byKey(const Key('picker-day-2026-10-08')),
         );
         await _tapVisible(tester, find.byKey(const Key('confirm-date')));
-        await _tapVisible(tester, find.byKey(const Key('edit-study-category')));
-        await _tapVisible(tester, find.text('Mamografía').last);
+        await _tapVisible(
+          tester,
+          find.byKey(const Key('study-type-MAMMOGRAPHY')),
+        );
         if (!fullList) backend.editFailures = 1;
         await _tapVisible(tester, find.byKey(const Key('save-study-changes')));
         if (!fullList) {

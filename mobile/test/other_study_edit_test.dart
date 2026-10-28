@@ -77,7 +77,7 @@ void main() {
             .text,
         'Original',
       );
-      expect(find.text('10 oct 2026'), findsOneWidget);
+      expect(find.text('10 de octubre de 2026'), findsOneWidget);
       await tester.enterText(
         find.byKey(const Key('edit-study-name')),
         '  Control de octubre  ',
@@ -88,12 +88,13 @@ void main() {
         find.byType(CiclaDatePicker),
       );
       expect(picker.lastDate, DateUtils.dateOnly(DateTime.now()));
-      await tester.tap(find.text('8'));
+      await tester.tap(find.byKey(const Key('picker-day-2026-10-08')));
       await tester.tap(find.byKey(const Key('confirm-date')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('edit-study-category')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Mamografía').last);
+      await tester.ensureVisible(
+        find.byKey(const Key('study-type-MAMMOGRAPHY')),
+      );
+      await tester.tap(find.byKey(const Key('study-type-MAMMOGRAPHY')));
       await tester.pumpAndSettle();
       await save(tester);
       expect(api.calls, 1);
@@ -149,7 +150,7 @@ void main() {
       await save(tester);
       expect(find.text('Ingresá un nombre para el estudio.'), findsOneWidget);
       expect(find.text('Elegí la fecha del estudio.'), findsOneWidget);
-      expect(find.text('Seleccioná una categoría.'), findsOneWidget);
+      expect(find.text('Elegí el tipo de estudio.'), findsOneWidget);
       expect(api.calls, 0);
       await tester.enterText(
         find.byKey(const Key('edit-study-name')),
@@ -168,9 +169,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirm-date')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('edit-study-category')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Ecografía').last);
+      await tester.ensureVisible(
+        find.byKey(const Key('study-type-ULTRASOUND')),
+      );
+      await tester.tap(find.byKey(const Key('study-type-ULTRASOUND')));
       await tester.pumpAndSettle();
       await save(tester);
       expect(api.calls, 1);
@@ -223,7 +225,13 @@ void main() {
       await tester.tap(find.byKey(const Key('save-study-changes')));
       await tester.pump();
       expect(api.calls, 1);
-      expect(find.byKey(const Key('save-study-changes')), findsNothing);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('save-study-changes')))
+            .onPressed,
+        isNull,
+      );
+      expect(find.text('Guardando…'), findsOneWidget);
       expect(
         tester.widget<PopScope>(find.byType(PopScope).last).canPop,
         isFalse,
