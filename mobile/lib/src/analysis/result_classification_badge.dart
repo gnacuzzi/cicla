@@ -21,7 +21,7 @@ class ResultClassificationBadge extends StatelessWidget {
         style: TextStyle(
           color: presentation.foreground,
           fontSize: 11,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );

@@ -22,7 +22,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Revisar estudio'), findsOneWidget);
+    expect(find.text('Revisar análisis'), findsOneWidget);
     expect(find.text('laboratorio.pdf'), findsOneWidget);
     expect(find.text('Fecha del análisis'), findsOneWidget);
     expect(find.text('No informada'), findsOneWidget);
@@ -33,11 +33,13 @@ void main() {
     expect(find.byKey(const Key('edit-analysis-data')), findsOneWidget);
     expect(find.byType(TextFormField), findsNothing);
     expect(
-      tester.getSize(find.byKey(const Key('edit-analysis-data'))),
-      tester.getSize(find.byKey(const Key('request-analysis-confirmation'))),
+      tester.getSize(find.byKey(const Key('edit-analysis-data'))).height,
+      tester
+          .getSize(find.byKey(const Key('request-analysis-confirmation')))
+          .height,
     );
     expect(
-      tester.getCenter(find.text('Confirmar estudio')).dx,
+      tester.getCenter(find.text('Confirmar análisis')).dx,
       closeTo(
         tester
             .getCenter(find.byKey(const Key('request-analysis-confirmation')))
@@ -71,7 +73,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('edit-analysis-data')));
     await tester.pumpAndSettle();
-    expect(find.text('Editar estudio'), findsOneWidget);
+    expect(find.text('Editar análisis'), findsOneWidget);
     expect(
       find.text('Rango de referencia informado por el laboratorio'),
       findsOneWidget,
@@ -80,8 +82,8 @@ void main() {
     expect(find.text('Rango máximo'), findsNothing);
     expect(find.byKey(const Key('save-analysis-corrections')), findsOneWidget);
     expect(
-      tester.getSize(find.byKey(const Key('cancel-analysis-edit'))),
-      tester.getSize(find.byKey(const Key('save-analysis-corrections'))),
+      tester.getSize(find.byKey(const Key('cancel-analysis-edit'))).height,
+      tester.getSize(find.byKey(const Key('save-analysis-corrections'))).height,
     );
     expect(
       tester.getCenter(find.text('Guardar cambios')).dx,
@@ -280,7 +282,7 @@ void main() {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
 
-    expect(find.text('Revisar estudio'), findsOneWidget);
+    expect(find.text('Revisar análisis'), findsOneWidget);
     expect(find.byKey(const Key('edit-analysis-data')), findsOneWidget);
     expect(find.byType(TextFormField), findsNothing);
     expect(api.savedResults, isEmpty);
@@ -346,13 +348,13 @@ void main() {
 
     await tester.tap(find.byKey(const Key('request-analysis-confirmation')));
     await tester.pumpAndSettle();
-    expect(find.text('¿Confirmar estudio?'), findsOneWidget);
+    expect(find.text('¿Confirmar análisis?'), findsOneWidget);
     expect(find.textContaining('se agregará a tu historial'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('cancel-analysis-confirmation')));
     await tester.pumpAndSettle();
     expect(api.confirmationCount, 0);
-    expect(find.text('Revisar estudio'), findsOneWidget);
+    expect(find.text('Revisar análisis'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('request-analysis-confirmation')));
     await tester.pumpAndSettle();
@@ -362,8 +364,8 @@ void main() {
     expect(api.confirmationCount, 1);
     expect(api.confirmedResults, hasLength(1));
     expect(api.confirmedResults.single.originalName, 'Glucosa');
-    expect(find.text('Detalle del estudio'), findsOneWidget);
-    expect(find.text('Análisis de sangre confirmado'), findsOneWidget);
+    expect(find.text('Análisis'), findsOneWidget);
+    expect(find.text('ANÁLISIS DE SANGRE'), findsOneWidget);
   });
 
   testWidgets('allows confirmation when a result has no reference range', (
@@ -384,14 +386,14 @@ void main() {
 
     await tester.tap(find.byKey(const Key('request-analysis-confirmation')));
     await tester.pumpAndSettle();
-    expect(find.text('¿Confirmar estudio?'), findsOneWidget);
+    expect(find.text('¿Confirmar análisis?'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('confirm-analysis')));
     await tester.pumpAndSettle();
 
     expect(api.confirmationCount, 1);
     expect(api.confirmedResults.single.referenceRange, isNull);
-    expect(find.text('Análisis de sangre confirmado'), findsOneWidget);
+    expect(find.text('ANÁLISIS DE SANGRE'), findsOneWidget);
   });
 
   testWidgets('requires complete data before opening confirmation', (
@@ -413,7 +415,7 @@ void main() {
     await tester.tap(find.byKey(const Key('request-analysis-confirmation')));
     await tester.pumpAndSettle();
 
-    expect(find.text('¿Confirmar estudio?'), findsNothing);
+    expect(find.text('¿Confirmar análisis?'), findsNothing);
     expect(
       find.text('Agregá la fecha del análisis antes de confirmar.'),
       findsOneWidget,
@@ -440,7 +442,7 @@ void main() {
     await tester.tap(find.byKey(const Key('request-analysis-confirmation')));
     await tester.pumpAndSettle();
 
-    expect(find.text('¿Confirmar estudio?'), findsNothing);
+    expect(find.text('¿Confirmar análisis?'), findsNothing);
     expect(
       find.text(
         'Hay un resultado vacío. Completalo o eliminalo antes de confirmar.',

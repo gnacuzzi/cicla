@@ -131,7 +131,7 @@ void main() {
         findsNothing,
       );
       await _tap(tester, 'history-document-bloodAnalysis-1');
-      expect(find.text('Detalle del estudio'), findsOneWidget);
+      expect(find.text('Análisis'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('history-active-filters')), findsOneWidget);
@@ -332,7 +332,7 @@ void main() {
       await tester.pumpAndSettle();
       await _section(tester, 'documents');
       await _tap(tester, 'history-document-bloodAnalysis-1');
-      expect(find.text('Detalle del estudio'), findsOneWidget);
+      expect(find.text('Análisis'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
       await _section(tester, 'documents');

@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import '../theme/cicla_theme.dart';
 
 enum ResultClassification {
-  aboveRange('Alto', CiclaColors.error, CiclaColors.softRose),
-  belowRange('Bajo', CiclaColors.primary, CiclaColors.softRose),
-  withinRange('Dentro del rango', CiclaColors.success, Color(0xFFE4F1ED)),
-  unclassified('Sin clasificar', CiclaColors.muted, CiclaColors.background);
+  aboveRange('Alto', CiclaColors.error, CiclaColors.errorSoft),
+  belowRange('Bajo', CiclaColors.lilac, CiclaColors.lilacSoft),
+  withinRange('En rango', CiclaColors.success, Color(0xFFE4F1ED)),
+  unclassified('Sin clasificar', CiclaColors.muted, Color(0xFFF1ECEE));
 
   const ResultClassification(this.label, this.foreground, this.background);
 

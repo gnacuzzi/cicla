@@ -31,7 +31,7 @@ void main() {
     expect(find.text('laboratorio.pdf'), findsOneWidget);
     expect(find.text('Glucosa en sangre'), findsOneWidget);
     expect(find.text('92 mg/dL'), findsOneWidget);
-    expect(find.text('Dentro del rango'), findsOneWidget);
+    expect(find.text('En rango'), findsOneWidget);
     expect(find.text('Rango de referencia: 70 - 100'), findsOneWidget);
     expect(find.text('Hemoglobina'), findsOneWidget);
     expect(find.text('Alto'), findsOneWidget);
@@ -59,7 +59,7 @@ void main() {
     await tester.tap(find.byKey(const Key('edit-confirmed-analysis')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Editar estudio'), findsOneWidget);
+    expect(find.text('Editar análisis'), findsOneWidget);
     expect(find.text('Corregí los datos del estudio'), findsOneWidget);
     expect(
       find.byKey(const Key('request-analysis-confirmation')),
@@ -81,7 +81,7 @@ void main() {
       api.updatedResults.firstWhere((result) => result.id == 501).value,
       '105',
     );
-    expect(find.text('Detalle del estudio'), findsOneWidget);
+    expect(find.text('Análisis'), findsOneWidget);
     expect(find.text('105 mg/dL'), findsOneWidget);
     expect(find.text('Guardamos tus correcciones.'), findsOneWidget);
   });
@@ -99,7 +99,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(api.deletedAnalysisIds, [47]);
-    expect(find.text('Detalle del estudio'), findsOneWidget);
+    expect(find.text('Análisis'), findsOneWidget);
     expect(
       find.text('No pudimos eliminar el estudio. Intentá de nuevo.'),
       findsOneWidget,

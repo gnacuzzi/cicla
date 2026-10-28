@@ -250,7 +250,7 @@ void main() {
       const descriptions = {
         501: '04/10/2026: 120 mg/dL. Alto.',
         502: '01/10/2026: 60 mg/dL. Bajo.',
-        503: '03/10/2026: 92 mg/dL. Dentro del rango.',
+        503: '03/10/2026: 92 mg/dL. En rango.',
         504: '02/10/2026: 120 mg/dL. Sin clasificar. El rango informado es ambiguo o depende de condiciones.',
         505: '05/10/2026: 120 mg/dL. Sin clasificar. El estudio no informa un rango de referencia.',
         507: '06/10/2026: 88 mg/dL. Sin clasificar. No se pudo clasificar este resultado con la información disponible.',
@@ -270,12 +270,7 @@ void main() {
         findsNothing,
       );
       final legend = find.byKey(const ValueKey('chart-legend-glucose|mg/dL'));
-      for (final label in [
-        'Alto',
-        'Bajo',
-        'Dentro del rango',
-        'Sin clasificar',
-      ]) {
+      for (final label in ['Alto', 'Bajo', 'En rango', 'Sin clasificar']) {
         expect(
           find.descendant(of: legend, matching: find.text(label)),
           findsOneWidget,
@@ -362,12 +357,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      for (final label in [
-        'Alto',
-        'Bajo',
-        'Dentro del rango',
-        'Sin clasificar',
-      ]) {
+      for (final label in ['Alto', 'Bajo', 'En rango', 'Sin clasificar']) {
         expect(find.text(label), findsOneWidget);
       }
       final point = find.byKey(const ValueKey('chart-point-glucose|mg/dL-501'));
@@ -389,12 +379,12 @@ void main() {
       classification: 'BELOW_RANGE',
       value: 60,
       label: 'Bajo',
-      color: CiclaColors.primary,
+      color: CiclaColors.lilac,
     ),
     (
       classification: 'WITHIN_RANGE',
       value: 92,
-      label: 'Dentro del rango',
+      label: 'En rango',
       color: CiclaColors.success,
     ),
     (
@@ -997,7 +987,7 @@ void main() {
             )
             .properties
             .label,
-        '01/08/2026: 92 mg/dL. Dentro del rango.',
+        '01/08/2026: 92 mg/dL. En rango.',
       );
       expect(
         tester
@@ -1172,7 +1162,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('evolution-open-analysis')));
       await tester.pumpAndSettle();
-      expect(find.text('Detalle del estudio'), findsOneWidget);
+      expect(find.text('Análisis'), findsOneWidget);
       backend.analyses = [];
       backend.evolutions['glucose'] = _evolution(
         'glucose',
@@ -1342,7 +1332,7 @@ void registerCombinedEvolutionFlowTest({bool nativePdf = false}) {
           minimum: '70',
           maximum: '110',
           original: '70 - 110 mg/dL',
-          label: 'Dentro del rango',
+          label: 'En rango',
           range: '70 - 110 mg/dL',
         ),
         (

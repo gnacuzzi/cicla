@@ -310,7 +310,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('review-uploaded-analysis')));
     await tester.pumpAndSettle();
-    expect(find.text('Revisar estudio'), findsOneWidget);
+    expect(find.text('Revisar análisis'), findsOneWidget);
     expect(find.byKey(const Key('review-no-results')), findsOneWidget);
   });
 

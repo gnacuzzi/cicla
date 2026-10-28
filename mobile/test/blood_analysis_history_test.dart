@@ -178,8 +178,8 @@ void main() {
     await tester.tap(find.byKey(const Key('blood-analysis-47')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Detalle del estudio'), findsOneWidget);
-    expect(find.text('Documento original'), findsOneWidget);
+    expect(find.text('Análisis'), findsOneWidget);
+    expect(find.text('Ver PDF'), findsOneWidget);
     expect(api.requestedAnalysisIds, [47]);
   });
 
@@ -194,13 +194,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('delete-analysis')));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Cerrar'), findsOneWidget);
-    expect(find.text('Cancelar'), findsNothing);
+    expect(find.text('Cancelar'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('cancel-delete-analysis')));
     await tester.pumpAndSettle();
     expect(api.deletedAnalysisIds, isEmpty);
-    expect(find.text('Detalle del estudio'), findsOneWidget);
+    expect(find.text('Análisis'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('delete-analysis')));
     await tester.pumpAndSettle();
@@ -251,7 +250,7 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('review-pending-analysis-37')));
     await tester.pumpAndSettle();
-    expect(find.text('Revisar estudio'), findsOneWidget);
+    expect(find.text('Revisar análisis'), findsOneWidget);
     expect(find.text('pendiente.pdf'), findsOneWidget);
   });
 

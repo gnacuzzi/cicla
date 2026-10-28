@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
+import '../theme/cicla_action_dialog.dart';
+import '../theme/cicla_app_bar.dart';
 import '../theme/cicla_theme.dart';
 import 'blood_analysis_document_screen.dart';
 import 'blood_analysis_review_screen.dart';
 import 'file_size_label.dart';
 import 'result_classification_badge.dart';
 import 'result_classification_explanation.dart';
+import 'study_style.dart';
 
 class BloodAnalysisDetailScreen extends StatefulWidget {
   const BloodAnalysisDetailScreen({
@@ -88,9 +91,18 @@ class _BloodAnalysisDetailScreenState extends State<BloodAnalysisDetailScreen> {
     if (_deleting) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => _DeleteAnalysisDialog(
+      builder: (dialogContext) => CiclaActionDialog(
+        title: '¿Eliminar estudio?',
+        icon: Icons.delete_outline_rounded,
+        destructive: true,
+        content: const Text(
+          'Se borrarán el documento PDF y todos sus resultados, también de tu historia médica. No se puede deshacer.',
+        ),
+        cancelKey: const Key('cancel-delete-analysis'),
+        confirmKey: const Key('confirm-delete-analysis'),
         onCancel: () => Navigator.of(dialogContext).pop(false),
         onConfirm: () => Navigator.of(dialogContext).pop(true),
+        confirmLabel: 'Eliminar',
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -112,103 +124,52 @@ class _BloodAnalysisDetailScreenState extends State<BloodAnalysisDetailScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(
-        'Detalle del estudio',
-        style: editorialStyle.copyWith(fontSize: 24),
-      ),
-      actions: [
-        if (_analysis case final analysis?)
-          IconButton(
-            key: const Key('delete-analysis'),
-            tooltip: 'Eliminar estudio',
-            onPressed: _loading || _deleting
-                ? null
-                : () => _requestDeletion(analysis),
-            icon: const Icon(Icons.delete_outline_rounded),
-          ),
-        if (_analysis case final analysis?)
-          IconButton(
-            key: const Key('edit-confirmed-analysis'),
-            tooltip: 'Editar estudio',
-            onPressed: _loading || _deleting ? null : () => _edit(analysis),
-            icon: const Icon(Icons.edit_outlined),
-          ),
-      ],
-    ),
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: switch ((_loading, _failed, _analysis)) {
-            (true, _, _) => const Center(child: CircularProgressIndicator()),
-            (_, true, _) => _DetailError(onRetry: _load),
-            (_, _, final analysis?) => _DetailContent(
-              analysis: analysis,
-              onOpenDocument: () => _openDocument(analysis),
+  Widget build(BuildContext context) {
+    final analysis = _analysis;
+    final idle = !_loading && !_deleting;
+    return Scaffold(
+      appBar: ciclaAppBar(
+        context,
+        'Análisis',
+        actions: [
+          if (analysis != null) ...[
+            StudyHeaderAction(
+              key: const Key('edit-confirmed-analysis'),
+              tooltip: 'Editar estudio',
+              icon: Icons.edit_outlined,
+              color: CiclaColors.primaryStrong,
+              onPressed: idle ? () => _edit(analysis) : null,
             ),
-            _ => _DetailError(onRetry: _load),
-          },
+            const SizedBox(width: CiclaSpace.xs),
+            StudyHeaderAction(
+              key: const Key('delete-analysis'),
+              tooltip: 'Eliminar estudio',
+              icon: Icons.delete_outline_rounded,
+              color: CiclaColors.error,
+              onPressed: idle ? () => _requestDeletion(analysis) : null,
+            ),
+            const SizedBox(width: CiclaSpace.md),
+          ],
+        ],
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: switch ((_loading, _failed, analysis)) {
+              (true, _, _) => const Center(child: CircularProgressIndicator()),
+              (_, true, _) => _DetailError(onRetry: _load),
+              (_, _, final analysis?) => _DetailContent(
+                analysis: analysis,
+                onOpenDocument: () => _openDocument(analysis),
+              ),
+              _ => _DetailError(onRetry: _load),
+            },
+          ),
         ),
       ),
-    ),
-  );
-}
-
-class _DeleteAnalysisDialog extends StatelessWidget {
-  const _DeleteAnalysisDialog({
-    required this.onCancel,
-    required this.onConfirm,
-  });
-
-  final VoidCallback onCancel;
-  final VoidCallback onConfirm;
-
-  @override
-  Widget build(BuildContext context) => Dialog(
-    child: Stack(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 32),
-                child: Text(
-                  '¿Eliminar estudio?',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-              ),
-              const SizedBox(height: 18),
-              const Text(
-                'Se eliminarán el documento PDF y todos sus resultados. El estudio dejará de aparecer en tu historial y en las visualizaciones. Esta acción no se puede deshacer.',
-                style: TextStyle(height: 1.45),
-              ),
-              const SizedBox(height: 24),
-              FilledButton(
-                key: const Key('confirm-delete-analysis'),
-                onPressed: onConfirm,
-                child: const Text('Eliminar estudio'),
-              ),
-            ],
-          ),
-        ),
-        Positioned(
-          top: 4,
-          right: 4,
-          child: IconButton(
-            key: const Key('cancel-delete-analysis'),
-            tooltip: 'Cerrar',
-            onPressed: onCancel,
-            icon: const Icon(Icons.close_rounded),
-          ),
-        ),
-      ],
-    ),
-  );
+    );
+  }
 }
 
 class _DetailContent extends StatelessWidget {
@@ -220,206 +181,203 @@ class _DetailContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final date = analysis.date;
+    final count = analysis.results.length;
+    final outOfRange = analysis.results
+        .where(
+          (result) =>
+              result.classification == 'ABOVE_RANGE' ||
+              result.classification == 'BELOW_RANGE',
+        )
+        .length;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
       children: [
         Container(
-          padding: const EdgeInsets.all(20),
+          key: const Key('analysis-summary'),
+          padding: const EdgeInsets.all(CiclaSpace.md),
           decoration: BoxDecoration(
-            color: CiclaColors.softRose,
-            borderRadius: BorderRadius.circular(24),
+            color: CiclaColors.surface,
+            borderRadius: BorderRadius.circular(CiclaRadius.lg),
+            boxShadow: CiclaShadows.card,
           ),
-          child: Row(
+          child: Column(
             children: [
-              const Icon(
-                Icons.biotech_outlined,
-                color: CiclaColors.primary,
-                size: 30,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      date == null ? 'Fecha no informada' : dateLabel(date),
-                      style: editorialStyle.copyWith(fontSize: 23),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Análisis de sangre confirmado',
-                      style: TextStyle(fontSize: 12, color: CiclaColors.muted),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(
-                Icons.check_circle_rounded,
-                color: CiclaColors.success,
-                size: 20,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 24),
-        Text(
-          'Documento original',
-          style: editorialStyle.copyWith(fontSize: 22),
-        ),
-        const SizedBox(height: 10),
-        Material(
-          color: CiclaColors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: CiclaColors.border),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: const Key('open-analysis-document'),
-            onTap: onOpenDocument,
-            child: Padding(
-              padding: const EdgeInsets.all(17),
-              child: Row(
+              Row(
                 children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: const BoxDecoration(
-                      color: CiclaColors.softRose,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.picture_as_pdf_outlined,
-                      color: CiclaColors.primary,
-                      size: 21,
-                    ),
-                  ),
-                  const SizedBox(width: 13),
+                  const StudyIcon(StudyStyle.bloodAnalysis, size: 52),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          analysis.document.fileName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          fileSizeLabel(analysis.document.sizeBytes),
+                          StudyStyle.bloodAnalysis.label.toUpperCase(),
                           style: const TextStyle(
                             fontSize: 12,
-                            color: CiclaColors.muted,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1,
+                            color: CiclaColors.menstruation,
                           ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          date == null ? 'Fecha sin informar' : dateLabel(date),
+                          style: CiclaText.body.copyWith(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            height: 1.3,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            '$count ${count == 1 ? 'resultado' : 'resultados'}',
+                            if (outOfRange > 0) '$outOfRange fuera de rango',
+                          ].join(' · '),
+                          style: CiclaText.secondary,
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  const Icon(Icons.chevron_right_rounded),
                 ],
               ),
-            ),
+              const SizedBox(height: CiclaSpace.sm),
+              const Divider(height: 1, color: CiclaColors.border),
+              InkWell(
+                key: const Key('open-analysis-document'),
+                onTap: onOpenDocument,
+                borderRadius: BorderRadius.circular(CiclaRadius.sm),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: CiclaSpace.sm),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.picture_as_pdf_outlined,
+                        size: 18,
+                        color: CiclaColors.primaryStrong,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              analysis.document.fileName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: CiclaText.label.copyWith(fontSize: 14),
+                            ),
+                            Text(
+                              fileSizeLabel(analysis.document.sizeBytes),
+                              style: CiclaText.secondary.copyWith(fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        'Ver PDF',
+                        style: CiclaText.label.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: CiclaColors.primaryStrong,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 28),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Resultados',
-                style: editorialStyle.copyWith(fontSize: 25),
-              ),
-            ),
-            Text(
-              '${analysis.results.length}',
-              style: const TextStyle(
-                color: CiclaColors.muted,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
+        const SizedBox(height: 18),
+        const StudySectionTitle('Resultados'),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: CiclaSpace.md),
+          decoration: BoxDecoration(
+            color: CiclaColors.surface,
+            borderRadius: BorderRadius.circular(CiclaRadius.lg),
+            boxShadow: CiclaShadows.card,
+          ),
+          child: analysis.results.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 18),
+                  child: Text(
+                    'Este estudio no tiene resultados registrados.',
+                    style: CiclaText.secondary,
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (final (index, result) in analysis.results.indexed) ...[
+                      if (index > 0)
+                        const Divider(height: 1, color: CiclaColors.border),
+                      _ResultRow(result: result),
+                    ],
+                  ],
+                ),
         ),
-        const SizedBox(height: 12),
-        if (analysis.results.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: CiclaColors.surface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: CiclaColors.border),
-            ),
-            child: const Text('Este estudio no tiene resultados registrados.'),
-          )
-        else
-          for (final result in analysis.results) ...[
-            _ResultCard(result: result),
-            const SizedBox(height: 12),
-          ],
       ],
     );
   }
 }
 
-class _ResultCard extends StatelessWidget {
-  const _ResultCard({required this.result});
+class _ResultRow extends StatelessWidget {
+  const _ResultRow({required this.result});
 
   final BloodAnalysisResult result;
 
   @override
   Widget build(BuildContext context) {
     final name = result.originalName?.trim();
-    final value = result.value?.trim();
-    final unit = result.unit?.trim();
+    final value = [
+      result.value?.trim(),
+      result.unit?.trim(),
+    ].whereType<String>().where((part) => part.isNotEmpty).join(' ');
     final range = _rangeLabel(result.referenceRange);
-    return Container(
+    return Padding(
       key: Key('analysis-result-${result.id}'),
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: CiclaColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: CiclaColors.border),
-      ),
-      child: Column(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            name == null || name.isEmpty ? 'Resultado sin nombre' : name,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name == null || name.isEmpty ? 'Resultado sin nombre' : name,
+                  style: CiclaText.body.copyWith(
+                    fontWeight: FontWeight.w700,
+                    height: 1.3,
+                  ),
+                ),
+                if (range != null)
+                  Text(
+                    'Rango de referencia: $range',
+                    style: CiclaText.secondary.copyWith(fontSize: 12),
+                  ),
+                ResultClassificationExplanation(
+                  classification: result.classification,
+                  reason: result.classificationReason,
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          const SizedBox(width: CiclaSpace.sm),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                [
-                      if (value != null && value.isNotEmpty) value,
-                      if (unit != null && unit.isNotEmpty) unit,
-                    ].join(' ').isEmpty
-                    ? 'No informado'
-                    : [
-                        if (value != null && value.isNotEmpty) value,
-                        if (unit != null && unit.isNotEmpty) unit,
-                      ].join(' '),
-                style: editorialStyle.copyWith(fontSize: 24),
+                value.isEmpty ? 'No informado' : value,
+                style: CiclaText.body.copyWith(
+                  fontWeight: FontWeight.w700,
+                  height: 1.3,
+                ),
               ),
+              const SizedBox(height: CiclaSpace.xxs),
               ResultClassificationBadge(classification: result.classification),
             ],
           ),
-          ResultClassificationExplanation(
-            classification: result.classification,
-            reason: result.classificationReason,
-          ),
-          if (range != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              'Rango de referencia: $range',
-              style: const TextStyle(fontSize: 12, color: CiclaColors.muted),
-            ),
-          ],
         ],
       ),
     );

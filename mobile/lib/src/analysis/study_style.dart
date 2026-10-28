@@ -102,3 +102,60 @@ class StudyIcon extends StatelessWidget {
     child: Icon(style.icon, color: style.ink, size: size / 2),
   );
 }
+
+/// Round white icon button for a detail screen's header.
+class StudyHeaderAction extends StatelessWidget {
+  const StudyHeaderAction({
+    super.key,
+    required this.tooltip,
+    required this.icon,
+    required this.color,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final Color color;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: const BoxDecoration(
+      shape: BoxShape.circle,
+      boxShadow: CiclaShadows.card,
+    ),
+    child: IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        backgroundColor: CiclaColors.surface,
+        disabledBackgroundColor: CiclaColors.surface,
+        minimumSize: const Size(44, 44),
+      ),
+      icon: Icon(icon, size: 20, color: color),
+    ),
+  );
+}
+
+/// Small uppercase heading between the cards of a study screen.
+class StudySectionTitle extends StatelessWidget {
+  const StudySectionTitle(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 4),
+    child: Semantics(
+      header: true,
+      child: Text(
+        text.toUpperCase(),
+        style: CiclaText.secondary.copyWith(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1,
+        ),
+      ),
+    ),
+  );
+}

@@ -412,7 +412,7 @@ void main() {
         if (!source.other) {
           await tester.pumpAndSettle();
           expect(find.byType(BloodAnalysisDetailScreen), findsOneWidget);
-          expect(find.text('Detalle del estudio'), findsOneWidget);
+          expect(find.text('Análisis'), findsOneWidget);
           expect(backend.requests.last, '/api/analyses/7');
           expect(
             backend.requests.where((path) => path == source.path),
@@ -1344,7 +1344,7 @@ void registerCombinedMedicalHistoryFlowTest() {
       await tap(find.byKey(const Key('evolution-measurement-704')));
       expect(find.text('Rango de referencia: 10 - 16 g/dL'), findsOneWidget);
       await tap(find.byKey(const Key('evolution-open-analysis')));
-      expect(find.text('Detalle del estudio'), findsOneWidget);
+      expect(find.text('Análisis'), findsOneWidget);
       for (final result in [
         'Resultado sin asociación',
         'Resultado con rango ambiguo',
@@ -1377,7 +1377,7 @@ void registerCombinedMedicalHistoryFlowTest() {
       );
       expect(find.text('borrador.pdf'), findsNothing);
       await tap(find.byKey(const Key('history-document-bloodAnalysis-7')));
-      expect(find.text('Detalle del estudio'), findsOneWidget);
+      expect(find.text('Análisis'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
       await section('documents');
