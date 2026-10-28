@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
+import '../calendar/cicla_date_picker.dart';
 import '../calendar/calendar_dates.dart';
 import '../theme/cicla_theme.dart';
 import 'blood_analysis_detail_screen.dart';
@@ -66,13 +67,14 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
 
   Future<void> _chooseDate() async {
     final today = DateUtils.dateOnly(DateTime.now());
-    final selected = await showDatePicker(
-      context: context,
+    final selected = await showCiclaDatePicker(
+      context,
       initialDate: _analysisDate == null || _analysisDate!.isAfter(today)
           ? today
           : _analysisDate!,
       firstDate: DateTime(1900),
       lastDate: today,
+      title: 'Fecha del análisis',
     );
     if (selected != null && mounted) {
       setState(() => _analysisDate = selected);

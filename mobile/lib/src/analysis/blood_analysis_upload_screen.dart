@@ -64,16 +64,12 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
   Future<void> _chooseStudyDate() async {
     if (_hasUnresolvedUpload || _uploading) return;
     final now = DateUtils.dateOnly(DateTime.now());
-    final selected = await showDialog<DateTime>(
-      context: context,
-      builder: (_) => CiclaDatePicker(
-        initialDate: _studyDate ?? now,
-        firstDate: DateTime(1900),
-        lastDate: now,
-        title: 'FECHA DEL ESTUDIO',
-        showDuration: false,
-        allowYearSelection: true,
-      ),
+    final selected = await showCiclaDatePicker(
+      context,
+      initialDate: _studyDate ?? now,
+      firstDate: DateTime(1900),
+      lastDate: now,
+      title: 'Fecha del estudio',
     );
     if (!mounted || selected == null || selected == _studyDate) return;
     setState(() {

@@ -51,17 +51,13 @@ class _MedicalHistoryFilterControlsState
   }
 
   Future<void> _chooseDate({required bool from}) async {
-    final selected = await showDialog<DateTime>(
-      context: context,
-      builder: (_) => CiclaDatePicker(
-        initialDate:
-            (from ? _from ?? _to : _to ?? _from) ??
-            DateUtils.dateOnly(DateTime.now()),
-        firstDate: DateTime(1),
-        title: from ? 'DESDE' : 'HASTA',
-        showDuration: false,
-        allowYearSelection: true,
-      ),
+    final selected = await showCiclaDatePicker(
+      context,
+      initialDate:
+          (from ? _from ?? _to : _to ?? _from) ??
+          DateUtils.dateOnly(DateTime.now()),
+      firstDate: DateTime(1),
+      title: from ? 'Desde' : 'Hasta',
     );
     if (!mounted || selected == null) return;
     setState(() {

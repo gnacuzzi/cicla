@@ -39,16 +39,12 @@ class _OtherStudyEditScreenState extends State<OtherStudyEditScreen> {
 
   Future<void> _pickDate() async {
     final today = DateUtils.dateOnly(DateTime.now());
-    final selected = await showDialog<DateTime>(
-      context: context,
-      builder: (_) => CiclaDatePicker(
-        initialDate: _date == null || _date!.isAfter(today) ? today : _date!,
-        firstDate: DateTime(1900),
-        lastDate: today,
-        title: 'FECHA DEL ESTUDIO',
-        showDuration: false,
-        allowYearSelection: true,
-      ),
+    final selected = await showCiclaDatePicker(
+      context,
+      initialDate: _date == null || _date!.isAfter(today) ? today : _date!,
+      firstDate: DateTime(1900),
+      lastDate: today,
+      title: 'Fecha del estudio',
     );
     if (!mounted || selected == null) return;
     setState(() => _date = selected);

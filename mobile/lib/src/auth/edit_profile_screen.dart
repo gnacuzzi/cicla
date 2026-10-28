@@ -59,18 +59,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   Future<void> _pickBirthDate() async {
     FocusScope.of(context).unfocus();
     final today = DateUtils.dateOnly(DateTime.now());
-    final date = await showDialog<DateTime>(
-      context: context,
-      builder: (_) => CiclaDatePicker(
-        initialDate: _birthDate != null && !_birthDate!.isAfter(today)
-            ? _birthDate!
-            : DateTime(today.year - 20, today.month, today.day),
-        firstDate: DateTime(1),
-        lastDate: today,
-        title: 'FECHA DE NACIMIENTO',
-        showDuration: false,
-        allowYearSelection: true,
-      ),
+    final date = await showCiclaDatePicker(
+      context,
+      initialDate: _birthDate != null && !_birthDate!.isAfter(today)
+          ? _birthDate!
+          : DateTime(today.year - 20, today.month, today.day),
+      firstDate: DateTime(1),
+      lastDate: today,
+      title: 'Fecha de nacimiento',
     );
     if (date != null && mounted) {
       setState(() {

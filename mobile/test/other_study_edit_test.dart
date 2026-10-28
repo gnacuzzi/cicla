@@ -89,7 +89,7 @@ void main() {
       );
       expect(picker.lastDate, DateUtils.dateOnly(DateTime.now()));
       await tester.tap(find.text('8'));
-      await tester.tap(find.text('Aceptar'));
+      await tester.tap(find.byKey(const Key('confirm-date')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('edit-study-category')));
       await tester.pumpAndSettle();
@@ -166,7 +166,7 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('edit-study-date')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Aceptar'));
+      await tester.tap(find.byKey(const Key('confirm-date')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('edit-study-category')));
       await tester.pumpAndSettle();

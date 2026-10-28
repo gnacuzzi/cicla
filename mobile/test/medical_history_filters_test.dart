@@ -53,7 +53,7 @@ Future<void> _tap(WidgetTester tester, String key) async {
 Future<void> _pick(WidgetTester tester, String field, int day) async {
   await _tap(tester, 'history-filter-$field');
   await tester.tap(find.byKey(Key('picker-day-${_date(day)}')));
-  await tester.tap(find.text('Aceptar'));
+  await tester.tap(find.byKey(const Key('confirm-date')));
   await tester.pumpAndSettle();
 }
 
@@ -345,7 +345,7 @@ void main() {
         findsOneWidget,
       );
       await _tap(tester, 'history-filter-from');
-      expect(find.text('DESDE'), findsOneWidget);
+      expect(find.text('Desde'), findsOneWidget);
       await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
       expect(find.text('Desde\n${shortDateLabel(_day(1))}'), findsOneWidget);

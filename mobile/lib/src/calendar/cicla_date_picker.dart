@@ -3,420 +3,452 @@ import 'package:flutter/material.dart';
 import '../theme/cicla_theme.dart';
 import 'calendar_dates.dart';
 
+/// Opens the date picker as a bottom sheet and returns the chosen day.
+Future<DateTime?> showCiclaDatePicker(
+  BuildContext context, {
+  required DateTime initialDate,
+  required DateTime firstDate,
+  DateTime? lastDate,
+  required String title,
+}) => showModalBottomSheet<DateTime>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  backgroundColor: CiclaColors.background,
+  shape: const RoundedRectangleBorder(
+    borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+  ),
+  builder: (_) => CiclaDatePicker(
+    initialDate: initialDate,
+    firstDate: firstDate,
+    lastDate: lastDate,
+    title: title,
+  ),
+);
+
 class CiclaDatePicker extends StatefulWidget {
   const CiclaDatePicker({
     super.key,
     required this.initialDate,
     required this.firstDate,
     this.lastDate,
-    this.periodStart,
-    this.periodEnd,
-    this.selectingPeriodStart = false,
-    this.title = 'ÚLTIMO DÍA',
-    this.showDuration = true,
-    this.allowYearSelection = false,
-    this.onConfirm,
-    this.selectableDay,
-    this.beforeConfirm,
-    this.errorMessage = 'No pudimos guardar la finalización. Intentá de nuevo.',
+    required this.title,
   });
 
   final DateTime initialDate;
   final DateTime firstDate;
   final DateTime? lastDate;
-  final DateTime? periodStart;
-  final DateTime? periodEnd;
-  final bool selectingPeriodStart;
   final String title;
-  final bool showDuration;
-  final bool allowYearSelection;
-  final Future<void> Function(DateTime)? onConfirm;
-  final bool Function(DateTime)? selectableDay;
-  final Future<bool> Function(DateTime)? beforeConfirm;
-  final String errorMessage;
 
   @override
   State<CiclaDatePicker> createState() => _CiclaDatePickerState();
 }
 
 class _CiclaDatePickerState extends State<CiclaDatePicker> {
-  late DateTime _selected = widget.initialDate;
+  late DateTime _selected = DateUtils.dateOnly(widget.initialDate);
   late DateTime _month = DateTime(_selected.year, _selected.month);
+  bool _choosingYear = false;
 
-  bool _saving = false;
-  bool _failed = false;
   DateTime get _lastDate => widget.lastDate ?? DateTime(9999, 12, 31);
-
-  Future<void> _pickYear() async {
-    final year = await showDialog<int>(
-      context: context,
-      builder: (context) => Dialog(
-        backgroundColor: CiclaColors.background,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        child: SizedBox(
-          width: 320,
-          height: 360,
-          child: Column(
-            children: [
-              const Padding(
-                padding: EdgeInsets.all(20),
-                child: Text('Elegí el año'),
-              ),
-              Expanded(
-                child: YearPicker(
-                  firstDate: widget.firstDate,
-                  lastDate: _lastDate,
-                  selectedDate: _month,
-                  onChanged: (date) => Navigator.of(context).pop(date.year),
-                ),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Cancelar'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (year == null || !mounted) return;
-    setState(() {
-      _month = DateTime(year, _month.month);
-      final lastMonth = DateTime(_lastDate.year, _lastDate.month);
-      final firstMonth = DateTime(
-        widget.firstDate.year,
-        widget.firstDate.month,
-      );
-      if (_month.isAfter(lastMonth)) _month = lastMonth;
-      if (_month.isBefore(firstMonth)) _month = firstMonth;
-    });
-  }
-
-  int get _duration =>
-      DateTime.utc(_selected.year, _selected.month, _selected.day)
-          .difference(
-            DateTime.utc(
-              widget.firstDate.year,
-              widget.firstDate.month,
-              widget.firstDate.day,
-            ),
-          )
-          .inDays +
-      1;
+  DateTime get _firstMonth =>
+      DateTime(widget.firstDate.year, widget.firstDate.month);
+  DateTime get _lastMonth => DateTime(_lastDate.year, _lastDate.month);
 
   bool _isSelectable(DateTime date) =>
-      !date.isBefore(widget.firstDate) &&
-      !date.isAfter(_lastDate) &&
-      (widget.selectableDay?.call(date) ?? true);
-
-  Future<void> _confirm() async {
-    if (_saving || !_isSelectable(_selected)) return;
-    setState(() {
-      _saving = true;
-      _failed = false;
-    });
-    try {
-      if (widget.beforeConfirm != null &&
-          !await widget.beforeConfirm!(_selected)) {
-        if (mounted) setState(() => _saving = false);
-        return;
-      }
-      if (!mounted) return;
-      await widget.onConfirm?.call(_selected);
-      if (mounted) Navigator.of(context).pop(_selected);
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          _failed = true;
-        });
-      }
-    }
-  }
+      !date.isBefore(DateUtils.dateOnly(widget.firstDate)) &&
+      !date.isAfter(_lastDate);
 
   void _moveMonth(int step) => setState(() {
     _month = DateTime(_month.year, _month.month + step);
   });
 
+  void _chooseYear(int year) => setState(() {
+    var month = DateTime(year, _month.month);
+    if (month.isAfter(_lastMonth)) month = _lastMonth;
+    if (month.isBefore(_firstMonth)) month = _firstMonth;
+    _month = month;
+    _choosingYear = false;
+  });
+
   @override
   Widget build(BuildContext context) {
-    final firstMonth = DateTime(widget.firstDate.year, widget.firstDate.month);
-    final lastMonth = DateTime(_lastDate.year, _lastDate.month);
-    final offset = _month.weekday - 1;
-    final days = DateTime(_month.year, _month.month + 1, 0).day;
-    final cells = ((offset + days) / 7).ceil() * 7;
-    final today = DateUtils.dateOnly(DateTime.now());
     final name = monthNames[_month.month - 1];
-    return PopScope(
-      canPop: !_saving,
-      child: Dialog(
-        backgroundColor: CiclaColors.background,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      widget.title,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        letterSpacing: 2.2,
-                        fontWeight: FontWeight.w600,
-                        color: CiclaColors.muted,
-                      ),
-                    ),
-                    Text(
-                      dateLabel(_selected),
-                      key: const Key('period-end-date'),
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w500,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 5,
+              decoration: BoxDecoration(
+                color: CiclaColors.border,
+                borderRadius: BorderRadius.circular(CiclaRadius.pill),
+              ),
+            ),
+          ),
+          const SizedBox(height: CiclaSpace.sm),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.title,
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(height: 24),
-                Container(
-                  padding: const EdgeInsets.fromLTRB(8, 12, 8, 16),
-                  decoration: BoxDecoration(
-                    color: CiclaColors.surface,
-                    border: Border.all(color: CiclaColors.border),
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          IconButton(
-                            tooltip: 'Mes anterior',
-                            onPressed: !_saving && _month.isAfter(firstMonth)
-                                ? () => _moveMonth(-1)
-                                : null,
-                            icon: const Icon(Icons.chevron_left_rounded),
-                          ),
-                          Expanded(
-                            child: Column(
+              ),
+              IconButton(
+                tooltip: 'Cerrar',
+                onPressed: () => Navigator.of(context).pop(),
+                style: IconButton.styleFrom(
+                  backgroundColor: CiclaColors.surface,
+                  minimumSize: const Size(44, 44),
+                  side: const BorderSide(color: CiclaColors.border),
+                ),
+                icon: const Icon(Icons.close_rounded, size: 20),
+              ),
+            ],
+          ),
+          const SizedBox(height: CiclaSpace.sm),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+                decoration: BoxDecoration(
+                  color: CiclaColors.surface,
+                  borderRadius: BorderRadius.circular(CiclaRadius.lg),
+                  boxShadow: CiclaShadows.card,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        _MonthButton(
+                          tooltip: 'Mes anterior',
+                          icon: Icons.chevron_left_rounded,
+                          onPressed:
+                              !_choosingYear && _month.isAfter(_firstMonth)
+                              ? () => _moveMonth(-1)
+                              : null,
+                        ),
+                        Expanded(
+                          child: TextButton(
+                            key: const Key('picker-choose-year'),
+                            onPressed: () =>
+                                setState(() => _choosingYear = !_choosingYear),
+                            style: TextButton.styleFrom(
+                              foregroundColor: CiclaColors.text,
+                              minimumSize: const Size(0, 44),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  '${name[0].toUpperCase()}${name.substring(1)}',
-                                  style: editorialStyle.copyWith(fontSize: 26),
-                                ),
-                                if (widget.allowYearSelection)
-                                  TextButton(
-                                    onPressed: _saving ? null : _pickYear,
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
+                                Flexible(
+                                  child: Text.rich(
+                                    TextSpan(
+                                      text:
+                                          '${name[0].toUpperCase()}${name.substring(1)} ',
                                       children: [
-                                        Text('${_month.year}'),
-                                        const Icon(
-                                          Icons.expand_more_rounded,
-                                          size: 18,
+                                        TextSpan(
+                                          text: '${_month.year}',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w500,
+                                            color: CiclaColors.muted,
+                                          ),
                                         ),
                                       ],
                                     ),
-                                  )
-                                else
-                                  Text(
-                                    '${_month.year}',
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontSize: 12,
-                                      color: CiclaColors.muted,
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
+                                ),
+                                Icon(
+                                  _choosingYear
+                                      ? Icons.expand_less_rounded
+                                      : Icons.expand_more_rounded,
+                                  size: 18,
+                                  color: CiclaColors.muted,
+                                ),
                               ],
                             ),
                           ),
-                          IconButton(
-                            tooltip: 'Mes siguiente',
-                            onPressed: !_saving && _month.isBefore(lastMonth)
-                                ? () => _moveMonth(1)
-                                : null,
-                            icon: const Icon(Icons.chevron_right_rounded),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          for (final label in [
-                            'L',
-                            'M',
-                            'M',
-                            'J',
-                            'V',
-                            'S',
-                            'D',
-                          ])
-                            Expanded(
-                              child: Center(
-                                child: Text(
-                                  label,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: CiclaColors.muted,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: cells,
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 7,
-                              mainAxisSpacing: 6,
-                              crossAxisSpacing: 3,
-                            ),
-                        itemBuilder: (context, index) {
-                          final day = index - offset + 1;
-                          if (day < 1 || day > days) {
-                            return const SizedBox.shrink();
-                          }
-                          final date = DateTime(_month.year, _month.month, day);
-                          final hasPeriod =
-                              widget.periodStart != null &&
-                              widget.periodEnd != null;
-                          final rangeStart = hasPeriod
-                              ? (widget.selectingPeriodStart
-                                    ? _selected
-                                    : widget.periodStart!)
-                              : widget.firstDate;
-                          final rangeEnd = hasPeriod
-                              ? (widget.selectingPeriodStart
-                                    ? widget.periodEnd!
-                                    : _selected)
-                              : _selected;
-                          final inPeriod =
-                              (hasPeriod || widget.showDuration) &&
-                              !date.isBefore(rangeStart) &&
-                              !date.isAfter(rangeEnd);
-                          final enabled = !_saving && _isSelectable(date);
-                          final selected = DateUtils.isSameDay(date, _selected);
-                          return Semantics(
-                            label:
-                                '${dateLabel(date)}${inPeriod ? ', día del período' : ''}',
-                            button: true,
-                            selected: selected,
-                            enabled: enabled,
-                            child: ExcludeSemantics(
-                              child: Material(
-                                color: selected
-                                    ? CiclaColors.primary
-                                    : inPeriod
-                                    ? (hasPeriod
-                                          ? CiclaColors.softRose
-                                          : CiclaColors.blush)
-                                    : CiclaColors.background,
-                                shape: CircleBorder(
-                                  side: DateUtils.isSameDay(date, today)
-                                      ? const BorderSide(
-                                          color: CiclaColors.primary,
-                                        )
-                                      : BorderSide.none,
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                child: InkWell(
-                                  key: Key('picker-day-${dateKey(date)}'),
-                                  onTap: enabled
-                                      ? () => setState(() {
-                                          _selected = date;
-                                          _failed = false;
-                                        })
-                                      : null,
-                                  child: Center(
-                                    child: Text(
-                                      '$day',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: selected
-                                            ? CiclaColors.surface
-                                            : enabled
-                                            ? CiclaColors.text
-                                            : CiclaColors.border,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                if (widget.showDuration) ...[
-                  const SizedBox(height: 16),
-                  Text(
-                    'Duración: $_duration ${DateUtils.isSameDay(_selected, widget.firstDate) ? 'día' : 'días'}',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: CiclaColors.muted,
-                    ),
-                  ),
-                ],
-                if (_failed) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    widget.errorMessage,
-                    style: const TextStyle(
-                      color: CiclaColors.error,
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextButton(
-                        onPressed: _saving
-                            ? null
-                            : () => Navigator.of(context).pop(),
-                        child: const Text('Cancelar'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 48),
                         ),
-                        onPressed: _saving || !_isSelectable(_selected)
-                            ? null
-                            : _confirm,
-                        child: Text(
-                          _saving
-                              ? 'Guardando…'
-                              : widget.onConfirm == null
-                              ? 'Aceptar'
-                              : 'Guardar',
+                        _MonthButton(
+                          tooltip: 'Mes siguiente',
+                          icon: Icons.chevron_right_rounded,
+                          onPressed:
+                              !_choosingYear && _month.isBefore(_lastMonth)
+                              ? () => _moveMonth(1)
+                              : null,
                         ),
-                      ),
+                      ],
                     ),
+                    const SizedBox(height: CiclaSpace.xs),
+                    if (_choosingYear)
+                      _YearGrid(
+                        firstYear: widget.firstDate.year,
+                        lastYear: _lastDate.year,
+                        selectedYear: _month.year,
+                        onSelected: _chooseYear,
+                      )
+                    else
+                      _MonthGrid(
+                        month: _month,
+                        selected: _selected,
+                        isSelectable: _isSelectable,
+                        onSelected: (date) => setState(() => _selected = date),
+                      ),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
-        ),
+          const SizedBox(height: CiclaSpace.md),
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: TextButton.styleFrom(
+                    foregroundColor: CiclaColors.primaryStrong,
+                    minimumSize: const Size(0, 56),
+                  ),
+                  child: const Text('Cancelar'),
+                ),
+              ),
+              const SizedBox(width: CiclaSpace.xs),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  key: const Key('confirm-date'),
+                  onPressed: _isSelectable(_selected)
+                      ? () => Navigator.of(context).pop(_selected)
+                      : null,
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+                  child: Text(
+                    'Elegir ${_selected.day} de ${monthNames[_selected.month - 1]}',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
+}
+
+class _MonthButton extends StatelessWidget {
+  const _MonthButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: onPressed,
+    style: IconButton.styleFrom(
+      backgroundColor: CiclaColors.surfaceSoft,
+      disabledBackgroundColor: CiclaColors.surfaceSoft.withValues(alpha: 0.5),
+      minimumSize: const Size(44, 44),
+    ),
+    icon: Icon(icon, size: 20),
+  );
+}
+
+class _MonthGrid extends StatelessWidget {
+  const _MonthGrid({
+    required this.month,
+    required this.selected,
+    required this.isSelectable,
+    required this.onSelected,
+  });
+
+  final DateTime month;
+  final DateTime selected;
+  final bool Function(DateTime) isSelectable;
+  final ValueChanged<DateTime> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final offset = month.weekday - 1;
+    final days = DateTime(month.year, month.month + 1, 0).day;
+    final cells = ((offset + days) / 7).ceil() * 7;
+    final today = DateUtils.dateOnly(DateTime.now());
+    final extent =
+        44 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4);
+    return Column(
+      children: [
+        Row(
+          children: [
+            for (final label in ['L', 'M', 'X', 'J', 'V', 'S', 'D'])
+              Expanded(
+                child: Center(
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: CiclaColors.muted,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: CiclaSpace.xxs),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: cells,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 7,
+            mainAxisExtent: extent,
+          ),
+          itemBuilder: (context, index) {
+            final day = index - offset + 1;
+            if (day < 1 || day > days) return const SizedBox.shrink();
+            final date = DateTime(month.year, month.month, day);
+            final enabled = isSelectable(date);
+            final isSelected = DateUtils.isSameDay(date, selected);
+            final isToday = DateUtils.isSameDay(date, today);
+            return Semantics(
+              label: '${dateLabel(date)}${isToday ? ', hoy' : ''}',
+              button: true,
+              selected: isSelected,
+              enabled: enabled,
+              child: ExcludeSemantics(
+                child: Center(
+                  child: SizedBox.square(
+                    dimension: 40,
+                    child: Material(
+                      color: isSelected
+                          ? CiclaColors.primary
+                          : Colors.transparent,
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: Key('picker-day-${dateKey(date)}'),
+                        onTap: enabled ? () => onSelected(date) : null,
+                        child: Center(
+                          child: FittedBox(
+                            child: Text(
+                              '$day',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: isSelected || isToday
+                                    ? FontWeight.w800
+                                    : FontWeight.w500,
+                                color: isSelected
+                                    ? CiclaColors.surface
+                                    : enabled
+                                    ? CiclaColors.text
+                                    : const Color(0xFFC9BDC3),
+                                decoration: isToday && !isSelected
+                                    ? TextDecoration.underline
+                                    : null,
+                                decorationColor: CiclaColors.lilac,
+                                decorationThickness: 2,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _YearGrid extends StatefulWidget {
+  const _YearGrid({
+    required this.firstYear,
+    required this.lastYear,
+    required this.selectedYear,
+    required this.onSelected,
+  });
+
+  final int firstYear;
+  final int lastYear;
+  final int selectedYear;
+  final ValueChanged<int> onSelected;
+
+  @override
+  State<_YearGrid> createState() => _YearGridState();
+}
+
+class _YearGridState extends State<_YearGrid> {
+  static const _rowExtent = 52.0;
+
+  // Newest years first, starting scrolled to the selected one.
+  late final _controller = ScrollController(
+    initialScrollOffset:
+        ((widget.lastYear - widget.selectedYear) ~/ 3 - 1).clamp(0, 1 << 20) *
+        _rowExtent,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: _rowExtent * 5,
+    child: GridView.builder(
+      controller: _controller,
+      itemCount: widget.lastYear - widget.firstYear + 1,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        mainAxisExtent: _rowExtent,
+      ),
+      itemBuilder: (context, index) {
+        final year = widget.lastYear - index;
+        final selected = year == widget.selectedYear;
+        return Padding(
+          padding: const EdgeInsets.all(4),
+          child: Material(
+            color: selected ? CiclaColors.primary : CiclaColors.surfaceSoft,
+            borderRadius: BorderRadius.circular(CiclaRadius.pill),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: Key('picker-year-$year'),
+              onTap: () => widget.onSelected(year),
+              child: Center(
+                child: Text(
+                  '$year',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? CiclaColors.surface : CiclaColors.text,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
 }

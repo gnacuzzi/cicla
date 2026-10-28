@@ -199,7 +199,7 @@ void main() {
           tester,
           find.byKey(const Key('picker-day-2026-10-08')),
         );
-        await _tapVisible(tester, find.text('Aceptar'));
+        await _tapVisible(tester, find.byKey(const Key('confirm-date')));
         await _tapVisible(tester, find.byKey(const Key('edit-study-category')));
         await _tapVisible(tester, find.text('Mamografía').last);
         if (!fullList) backend.editFailures = 1;
@@ -1094,7 +1094,7 @@ void registerCombinedMedicalHistoryFlowTest() {
       Future<void> pick(String field, int day) async {
         await tap(find.byKey(Key('history-filter-$field')));
         await tap(find.byKey(Key('picker-day-${_flowDate(day)}')));
-        await tap(find.text('Aceptar'));
+        await tap(find.byKey(const Key('confirm-date')));
       }
 
       void checkMenstruations(List<int> ids) {

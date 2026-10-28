@@ -90,8 +90,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('16').last);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Aceptar'));
-    await tester.tap(find.text('Aceptar'));
+    await tester.ensureVisible(find.byKey(const Key('confirm-date')));
+    await tester.tap(find.byKey(const Key('confirm-date')));
     await tester.pumpAndSettle();
     expect(find.text('16/03/2000'), findsOneWidget);
     await save(tester);

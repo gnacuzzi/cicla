@@ -415,7 +415,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(birthField);
       await tester.pumpAndSettle();
-      expect(find.text('FECHA DE NACIMIENTO'), findsOneWidget);
+      expect(find.text('Fecha de nacimiento'), findsOneWidget);
       expect(find.textContaining('Duración:'), findsNothing);
       expect(
         tester
@@ -440,14 +440,14 @@ void main() {
             .onPressed,
         isNull,
       );
-      await tester.tap(find.text('2026'));
+      await tester.tap(find.byKey(const Key('picker-choose-year')));
       await tester.pumpAndSettle();
-      expect(find.byType(YearPicker), findsOneWidget);
-      await tester.tap(find.text('2025'));
+      expect(find.byKey(const Key('picker-year-2027')), findsNothing);
+      await tester.tap(find.byKey(const Key('picker-year-2025')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('picker-day-2025-10-08')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Aceptar'));
+      await tester.tap(find.byKey(const Key('confirm-date')));
       await tester.pumpAndSettle();
       expect(
         tester

@@ -116,18 +116,14 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   Future<void> _pickBirthDate() async {
     final entered = _birthDate();
     FocusScope.of(context).unfocus();
-    final date = await showDialog<DateTime>(
-      context: context,
-      builder: (_) => CiclaDatePicker(
-        initialDate: entered != null && !entered.isAfter(_today)
-            ? entered
-            : DateTime(_today.year - 20, _today.month, _today.day),
-        firstDate: DateTime(1),
-        lastDate: _today,
-        title: 'FECHA DE NACIMIENTO',
-        showDuration: false,
-        allowYearSelection: true,
-      ),
+    final date = await showCiclaDatePicker(
+      context,
+      initialDate: entered != null && !entered.isAfter(_today)
+          ? entered
+          : DateTime(_today.year - 20, _today.month, _today.day),
+      firstDate: DateTime(1),
+      lastDate: _today,
+      title: 'Fecha de nacimiento',
     );
     if (date != null && mounted) {
       setState(() {

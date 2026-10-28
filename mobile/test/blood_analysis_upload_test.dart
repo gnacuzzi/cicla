@@ -50,7 +50,7 @@ Future<void> _fillMetadata(WidgetTester tester) async {
     expect(find.text('ACEPTAR'), findsNothing);
     final picker = tester.widget<CiclaDatePicker>(find.byType(CiclaDatePicker));
     expect(picker.lastDate, DateUtils.dateOnly(DateTime.now()));
-    await tester.tap(find.text('Aceptar'));
+    await tester.tap(find.byKey(const Key('confirm-date')));
     await tester.pumpAndSettle();
   }
   final category = tester.widget<DropdownButtonFormField<OtherStudyCategory>>(
@@ -236,7 +236,7 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('other-study-date')));
       await tester.tap(find.byKey(const Key('other-study-date')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Aceptar'));
+      await tester.tap(find.byKey(const Key('confirm-date')));
       await tester.pumpAndSettle();
       expect(find.text('Elegí la fecha del estudio.'), findsNothing);
       expect(find.text('Seleccioná una categoría.'), findsOneWidget);

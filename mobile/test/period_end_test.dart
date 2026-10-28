@@ -56,17 +56,6 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
-Color? dayColor(WidgetTester tester, String date) => tester
-    .widget<Material>(
-      find
-          .ancestor(
-            of: find.byKey(Key('picker-day-$date')),
-            matching: find.byType(Material),
-          )
-          .first,
-    )
-    .color;
-
 void main() {
   testWidgets(
     'custom picker navigates leap months, blocks earlier dates and returns actual selected date',
@@ -78,12 +67,11 @@ void main() {
           body: Builder(
             builder: (context) => FilledButton(
               onPressed: () async {
-                selected = await showDialog<DateTime>(
-                  context: context,
-                  builder: (_) => CiclaDatePicker(
-                    initialDate: DateTime(2028, 2, 28),
-                    firstDate: DateTime(2028, 2, 27),
-                  ),
+                selected = await showCiclaDatePicker(
+                  context,
+                  initialDate: DateTime(2028, 2, 28),
+                  firstDate: DateTime(2028, 2, 27),
+                  title: 'Fecha del estudio',
                 );
               },
               child: const Text('Elegir fecha'),
@@ -109,15 +97,16 @@ void main() {
             .onPressed,
         isNull,
       );
-      expect(dayColor(tester, '2028-02-27'), CiclaColors.blush);
-      expect(dayColor(tester, '2028-02-29'), CiclaColors.background);
       await tap(tester, find.byKey(const Key('picker-day-2028-02-29')));
-      expect(dayColor(tester, '2028-02-28'), CiclaColors.blush);
+      expect(find.text('Elegir 29 de febrero'), findsOneWidget);
       await tap(tester, find.byTooltip('Mes siguiente'));
-      expect(find.text('Marzo'), findsOneWidget);
-      await tap(tester, find.byKey(const Key('picker-day-2028-03-01')));
-      await tap(tester, find.text('Aceptar'));
-      expect(selected, DateTime(2028, 3, 1));
+      expect(find.text('Marzo 2028'), findsOneWidget);
+      await tap(tester, find.byKey(const Key('picker-choose-year')));
+      await tap(tester, find.byKey(const Key('picker-year-2030')));
+      expect(find.text('Marzo 2030'), findsOneWidget);
+      await tap(tester, find.byKey(const Key('picker-day-2030-03-01')));
+      await tap(tester, find.byKey(const Key('confirm-date')));
+      expect(selected, DateTime(2030, 3, 1));
       expect(tester.takeException(), isNull);
     },
   );
