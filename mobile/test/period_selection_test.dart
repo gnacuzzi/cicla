@@ -59,39 +59,33 @@ void main() {
     });
   });
 
-  group('changes', () {
+  group('saved comparison', () {
     test('nothing changes when the days match the saved periods', () {
       final saved = [period(1, '2026-10-13')];
-      final changes = PeriodSelection.changes(
-        saved,
-        PeriodSelection.daysOf(saved),
+      final selected = PeriodSelection.daysOf(saved);
+      expect(PeriodSelection.hasChanges(saved, selected), isFalse);
+      expect(PeriodSelection.removesSavedDays(saved, selected), isFalse);
+    });
+
+    test('detects added and removed days without reconciling period ids', () {
+      final saved = [period(1, '2026-10-13')];
+      expect(PeriodSelection.hasChanges(saved, range(d(10, 13), 7)), isTrue);
+      expect(
+        PeriodSelection.removesSavedDays(saved, range(d(10, 13), 7)),
+        isFalse,
       );
-      expect(changes.isEmpty, isTrue);
-      expect(changes.removesDays, isFalse);
+      expect(
+        PeriodSelection.removesSavedDays(saved, range(d(10, 13), 3)),
+        isTrue,
+      );
     });
 
-    test('creates, updates and deletes so periods match the days', () {
-      final saved = [period(1, '2026-09-01'), period(2, '2026-10-13')];
-      final changes = PeriodSelection.changes(saved, {
-        ...range(d(10, 13), 7),
-        ...range(d(11, 1), 5),
+    test('turns marked days into inclusive ranges for the API', () {
+      final runs = PeriodSelection.runsOf({
+        ...range(d(10, 1), 8),
+        ...range(d(10, 20), 3),
       });
-      expect(changes.deletes, [1]);
-      expect(changes.updates.single.id, 2);
-      expect(changes.updates.single.end, d(10, 19));
-      expect(changes.creates.single.start, d(11, 1));
-      expect(changes.creates.single.days, 5);
-      expect(changes.removesDays, isTrue);
-    });
-
-    test('periods joined by filled days merge into the earliest one', () {
-      final saved = [period(1, '2026-10-01', 3), period(2, '2026-10-06', 3)];
-      final changes = PeriodSelection.changes(saved, range(d(10, 1), 8));
-      expect(changes.updates.single.id, 1);
-      expect(changes.updates.single.end, d(10, 8));
-      expect(changes.deletes, [2]);
-      expect(changes.creates, isEmpty);
-      expect(changes.removesDays, isFalse);
+      expect(runs, [(start: d(10, 1), days: 8), (start: d(10, 20), days: 3)]);
     });
   });
 }

@@ -6,7 +6,9 @@ import ar.edu.itba.cicla.model.auth.PatientIdentity;
 import ar.edu.itba.cicla.model.period.MenstrualPeriod;
 import ar.edu.itba.cicla.services.period.PeriodServiceImpl;
 import java.time.Instant;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
@@ -32,7 +34,8 @@ class PeriodControllerTest {
         SecurityContextHolder.getContext().setAuthentication(
                 UsernamePasswordAuthenticationToken.authenticated(identity, null, List.of()));
         dao = mock(PeriodDao.class);
-        mvc = MockMvcBuilders.standaloneSetup(new PeriodController(new PeriodServiceImpl(dao))).build();
+        var clock = Clock.fixed(Instant.parse("2030-01-01T12:00:00Z"), ZoneOffset.UTC);
+        mvc = MockMvcBuilders.standaloneSetup(new PeriodController(new PeriodServiceImpl(dao, clock))).build();
     }
 
     @AfterEach
@@ -123,8 +126,29 @@ class PeriodControllerTest {
         mvc.perform(post("/api/periods").contentType("application/json")
                         .content("{\"patientId\":999,\"startDate\":\"2026-10-07\"}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.patientId").value(1));
+        verify(dao).lockPatient(1L);
+        verify(dao).findByPatientId(1L);
         verify(dao).create(1L, start, 5);
         verifyNoMoreInteractions(dao);
+    }
+
+    @Test
+    void replacesTheCompleteHistoryWithOneRequest() throws Exception {
+        var existing = new MenstrualPeriod(7L, 1L, LocalDate.of(2026, 10, 1), 5);
+        var updated = new MenstrualPeriod(7L, 1L, LocalDate.of(2026, 10, 1), 8);
+        when(dao.findByPatientId(1L)).thenReturn(List.of(existing)).thenReturn(List.of(updated));
+
+        mvc.perform(put("/api/periods").contentType("application/json").content("""
+                        {"periods":[{"startDate":"2026-10-01","endDate":"2026-10-08"}]}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(7))
+                .andExpect(jsonPath("$[0].durationDays").value(8))
+                .andExpect(jsonPath("$[0].endDate").value("2026-10-08"));
+
+        verify(dao).lockPatient(1L);
+        verify(dao).updateDates(1L, 7L, LocalDate.of(2026, 10, 1), 8);
+        verify(dao).deleteUncoveredSymptoms(1L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 5));
     }
     @Test
     void correctsStartAndBothDatesWithoutChangingIdentity() throws Exception {

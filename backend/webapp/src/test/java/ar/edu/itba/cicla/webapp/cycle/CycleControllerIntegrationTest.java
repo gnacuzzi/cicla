@@ -78,7 +78,10 @@ class CycleControllerIntegrationTest {
     void returnsTheLastThreeClosedRangesWithoutChangingSavedDataOrSession() throws Exception {
         String email = "recent-cycles@example.com";
         long patient = account(email);
-        starts(patient, "2026-06-01", "2026-07-01", "2026-08-01", "2026-09-01", "2026-10-01", "2026-10-22");
+        starts(patient, "2026-06-01", "2026-07-01", "2026-08-01", "2026-09-01", "2026-10-01");
+        // Legacy/future data can exist in storage; summaries must still ignore it.
+        jdbc.update("INSERT INTO menstrual_periods (patient_id, start_date, duration_days) VALUES (?, ?, ?)",
+                patient, LocalDate.of(2026, 10, 22), 5);
         String auth = bearer(email);
         var saved = periods.list(patient);
         mvc.perform(get("/api/cycles/recent").header("Authorization", auth))
@@ -156,7 +159,9 @@ class CycleControllerIntegrationTest {
     void symptomSummaryIsPatientScopedAndDoesNotMixAdjacentCycles() throws Exception {
         String email = "cycle-symptoms@example.com";
         long patient = account(email);
-        starts(patient, "2026-09-28", "2026-10-19", "2026-10-25");
+        starts(patient, "2026-09-28", "2026-10-19");
+        jdbc.update("INSERT INTO menstrual_periods (patient_id, start_date, duration_days) VALUES (?, ?, ?)",
+                patient, LocalDate.of(2026, 10, 25), 5);
         symptoms.create(patient, LocalDate.of(2026, 9, 27), "Fuera del ciclo");
         symptoms.create(patient, LocalDate.of(2026, 9, 28), "Cansancio");
         symptoms.create(patient, LocalDate.of(2026, 9, 29), "cansancio");

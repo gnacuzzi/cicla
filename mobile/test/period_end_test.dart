@@ -26,6 +26,22 @@ class _Api extends CiclaApiClient {
   @override
   Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async => [];
   @override
+  Future<List<PeriodRegistration>> replacePeriods(
+    List<PeriodDateRange> ranges,
+  ) async {
+    writes++;
+    if (fail) throw const CiclaApiException('Unavailable');
+    final range = ranges.single;
+    period = PeriodRegistration(
+      id: period.id,
+      patientId: period.patientId,
+      startDate: range.start.toIso8601String().split('T').first,
+      durationDays: range.end.difference(range.start).inDays + 1,
+    );
+    return [period];
+  }
+
+  @override
   Future<PeriodRegistration> updatePeriodDates(
     int id, {
     required DateTime startDate,
@@ -124,7 +140,7 @@ void main() {
       await tap(tester, find.byKey(const Key('save-periods')));
       await tap(tester, find.text('Confirmar'));
       expect(
-        find.text('No pudimos guardar todos los cambios. Intentá de nuevo.'),
+        find.text('No pudimos guardar los cambios. Intentá de nuevo.'),
         findsOneWidget,
       );
       expect(api.period.durationDays, 5);

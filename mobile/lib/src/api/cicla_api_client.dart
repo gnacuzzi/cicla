@@ -826,6 +826,38 @@ class CiclaApiClient {
     );
   }
 
+  /// Atomically replaces the complete period history of the current patient.
+  Future<List<PeriodRegistration>> replacePeriods(
+    List<PeriodDateRange> periods,
+  ) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.put(
+        config.periodsUri,
+        headers: headers,
+        body: jsonEncode({
+          'periods': [
+            for (final period in periods)
+              {
+                'startDate': _formatDate(period.start),
+                'endDate': _formatDate(period.end),
+              },
+          ],
+        }),
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Period replacement failed with status ${response.statusCode}',
+      );
+    }
+    return (jsonDecode(response.body) as List<dynamic>)
+        .map(
+          (period) =>
+              PeriodRegistration.fromJson(period as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
   Future<PeriodRegistration> updatePeriodDates(
     int id, {
     required DateTime startDate,
@@ -1025,6 +1057,13 @@ class PeriodRegistration {
       durationDays: json['durationDays'] as int? ?? 5,
     );
   }
+}
+
+class PeriodDateRange {
+  const PeriodDateRange({required this.start, required this.end});
+
+  final DateTime start;
+  final DateTime end;
 }
 
 class SymptomRegistration {

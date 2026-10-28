@@ -92,64 +92,18 @@ abstract final class PeriodSelection {
     return next;
   }
 
-  /// What to send so the saved periods match [selected].
-  static PeriodChanges changes(
+  static bool hasChanges(
     List<PeriodRegistration> saved,
     Set<DateTime> selected,
   ) {
-    final ordered = [...saved]..sort((a, b) => a.start.compareTo(b.start));
-    final used = <int>{}, merged = <int>{};
-    final creates = <({DateTime start, int days})>[];
-    final updates = <({int id, DateTime start, DateTime end})>[];
-    for (final run in runsOf(selected)) {
-      final end = _plus(run.start, run.days - 1);
-      final overlapping = [
-        for (final period in ordered)
-          if (!used.contains(period.id) &&
-              !period.end.isBefore(run.start) &&
-              !period.start.isAfter(end))
-            period,
-      ];
-      if (overlapping.isEmpty) {
-        creates.add(run);
-        continue;
-      }
-      // The earliest overlapping period becomes this run; the rest merge in.
-      final kept = overlapping.first;
-      used.addAll(overlapping.map((period) => period.id));
-      if (kept.start != run.start || kept.durationDays != run.days) {
-        updates.add((id: kept.id, start: run.start, end: end));
-      }
-      merged.addAll(overlapping.skip(1).map((period) => period.id));
-    }
-    final deletes = [
-      for (final period in ordered)
-        if (!used.contains(period.id) || merged.contains(period.id)) period.id,
-    ];
     final savedDays = daysOf(saved);
-    return PeriodChanges(
-      creates: creates,
-      updates: updates,
-      deletes: deletes,
-      removesDays: savedDays.any((day) => !selected.contains(day)),
-    );
+    return savedDays.length != selected.length ||
+        savedDays.any((day) => !selected.contains(day));
   }
-}
-
-class PeriodChanges {
-  const PeriodChanges({
-    required this.creates,
-    required this.updates,
-    required this.deletes,
-    required this.removesDays,
-  });
-
-  final List<({DateTime start, int days})> creates;
-  final List<({int id, DateTime start, DateTime end})> updates;
-  final List<int> deletes;
 
   /// Some saved period loses days, which removes their symptoms.
-  final bool removesDays;
-
-  bool get isEmpty => creates.isEmpty && updates.isEmpty && deletes.isEmpty;
+  static bool removesSavedDays(
+    List<PeriodRegistration> saved,
+    Set<DateTime> selected,
+  ) => daysOf(saved).any((day) => !selected.contains(day));
 }

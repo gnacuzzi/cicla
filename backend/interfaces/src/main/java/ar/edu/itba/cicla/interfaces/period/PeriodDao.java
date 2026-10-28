@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 public interface PeriodDao {
+    void lockPatient(long patientId);
     List<MenstrualPeriod> findByPatientId(long patientId);
     Optional<MenstrualPeriod> findById(long patientId, long id);
     MenstrualPeriod create(long patientId, LocalDate startDate, int durationDays);

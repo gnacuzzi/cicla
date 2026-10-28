@@ -34,6 +34,33 @@ class _Api extends CiclaApiClient {
   Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async => [];
 
   @override
+  Future<List<PeriodRegistration>> replacePeriods(
+    List<PeriodDateRange> ranges,
+  ) async {
+    final unused = [...periods]..sort((a, b) => a.start.compareTo(b.start));
+    periods = [
+      for (final range in ranges)
+        (() {
+          final match = unused.cast<PeriodRegistration?>().firstWhere(
+            (period) =>
+                period != null &&
+                !period.end.isBefore(range.start) &&
+                !period.start.isAfter(range.end),
+            orElse: () => null,
+          );
+          if (match != null) unused.remove(match);
+          return PeriodRegistration(
+            id: match?.id ?? _nextId++,
+            patientId: 1,
+            startDate: range.start.toIso8601String().split('T').first,
+            durationDays: range.end.difference(range.start).inDays + 1,
+          );
+        })(),
+    ];
+    return periods;
+  }
+
+  @override
   Future<PeriodRegistration> createPeriod(DateTime date) async {
     final period = PeriodRegistration(
       id: _nextId++,

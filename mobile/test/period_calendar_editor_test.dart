@@ -15,7 +15,7 @@ class _Api extends CiclaApiClient {
 
   List<PeriodRegistration> periods;
   final writes = <String>[];
-  int failNextCreates = 0;
+  int failNextReplacements = 0;
   int _nextId = 50;
 
   @override
@@ -25,45 +25,26 @@ class _Api extends CiclaApiClient {
   Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async => [];
 
   @override
-  Future<PeriodRegistration> createPeriod(DateTime date) async {
-    if (failNextCreates > 0) {
-      failNextCreates--;
+  Future<List<PeriodRegistration>> replacePeriods(
+    List<PeriodDateRange> ranges,
+  ) async {
+    if (failNextReplacements > 0) {
+      failNextReplacements--;
       throw const CiclaApiException('Unavailable');
     }
-    writes.add('create ${dateKey(date)}');
-    final period = PeriodRegistration(
-      id: _nextId++,
-      patientId: 1,
-      startDate: dateKey(date),
-    );
-    periods = [...periods, period];
-    return period;
-  }
-
-  @override
-  Future<PeriodRegistration> updatePeriodDates(
-    int id, {
-    required DateTime startDate,
-    required DateTime endDate,
-  }) async {
-    writes.add('update $id ${dateKey(startDate)} ${dateKey(endDate)}');
-    final period = PeriodRegistration(
-      id: id,
-      patientId: 1,
-      startDate: dateKey(startDate),
-      durationDays: endDate.difference(startDate).inDays + 1,
+    writes.add(
+      'replace ${ranges.map((range) => '${dateKey(range.start)}..${dateKey(range.end)}').join(',')}',
     );
     periods = [
-      for (final saved in periods)
-        if (saved.id == id) period else saved,
+      for (var i = 0; i < ranges.length; i++)
+        PeriodRegistration(
+          id: i < periods.length ? periods[i].id : _nextId++,
+          patientId: 1,
+          startDate: dateKey(ranges[i].start),
+          durationDays: ranges[i].end.difference(ranges[i].start).inDays + 1,
+        ),
     ];
-    return period;
-  }
-
-  @override
-  Future<void> deletePeriod(int id) async {
-    writes.add('delete $id');
-    periods = periods.where((period) => period.id != id).toList();
+    return periods;
   }
 }
 
@@ -152,7 +133,7 @@ void main() {
       contains('día 1 de período'),
     );
     await _save(tester);
-    expect(api.writes, ['create 2026-10-05']);
+    expect(api.writes, ['replace 2026-10-05..2026-10-09']);
     expect(results, [true]);
     expect(find.text('Períodos actualizados'), findsOneWidget);
     semantics.dispose();
@@ -170,7 +151,7 @@ void main() {
     await _save(tester);
     // Only adds days: no symptoms warning.
     expect(find.text('¿Guardar la corrección?'), findsNothing);
-    expect(api.writes, ['update 1 2026-10-13 2026-10-20']);
+    expect(api.writes, ['replace 2026-10-13..2026-10-20']);
     semantics.dispose();
   });
 
@@ -188,7 +169,7 @@ void main() {
     await _save(tester);
     await tester.tap(find.text('Confirmar'));
     await tester.pumpAndSettle();
-    expect(api.writes, ['update 1 2026-10-13 2026-10-16']);
+    expect(api.writes, ['replace 2026-10-13..2026-10-16']);
   });
 
   testWidgets('filling the days between two periods merges them', (
@@ -202,7 +183,7 @@ void main() {
     await _tapDay(tester, '2026-10-04');
     await _tapDay(tester, '2026-10-05');
     await _save(tester);
-    expect(api.writes, ['delete 2', 'update 1 2026-10-01 2026-10-08']);
+    expect(api.writes, ['replace 2026-10-01..2026-10-08']);
     // Periods can no longer overlap.
     expect(api.periods.single.durationDays, 8);
   });
@@ -218,24 +199,24 @@ void main() {
     await _tapDay(tester, '2026-10-27');
     expect(_marked(tester, '2026-10-31'), isTrue);
     await _save(tester);
-    expect(api.writes, ['create 2026-10-27']);
+    expect(api.writes, ['replace 2026-10-27..2026-10-31']);
     semantics.dispose();
   });
 
   testWidgets('a failed save keeps the marks and the retry finishes', (
     tester,
   ) async {
-    final api = _Api([])..failNextCreates = 1;
+    final api = _Api([])..failNextReplacements = 1;
     final results = await _openEditor(tester, api);
     await _tapDay(tester, '2026-10-05');
     await _save(tester);
     expect(
-      find.text('No pudimos guardar todos los cambios. Intentá de nuevo.'),
+      find.text('No pudimos guardar los cambios. Intentá de nuevo.'),
       findsOneWidget,
     );
     expect(results, isEmpty);
     await _save(tester);
-    expect(api.writes, ['create 2026-10-05']);
+    expect(api.writes, ['replace 2026-10-05..2026-10-09']);
     expect(results, [true]);
   });
 
@@ -322,7 +303,7 @@ void main() {
     await _save(tester);
     await tester.tap(find.text('Confirmar'));
     await tester.pumpAndSettle();
-    expect(api.writes, ['delete 1']);
+    expect(api.writes, ['replace ']);
     expect(find.byType(PeriodDetailScreen), findsNothing);
     expect(find.text('Abrir detalle'), findsOneWidget);
   });

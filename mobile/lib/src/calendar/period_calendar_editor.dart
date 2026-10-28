@@ -88,7 +88,7 @@ class _PeriodCalendarEditorState extends State<PeriodCalendarEditor> {
     }
   }
 
-  PeriodChanges get _changes => PeriodSelection.changes(_saved, _selected);
+  bool get _hasChanges => PeriodSelection.hasChanges(_saved, _selected);
 
   void _tap(DateTime day) => setState(() {
     _selected = PeriodSelection.toggle(_selected, day);
@@ -96,9 +96,9 @@ class _PeriodCalendarEditorState extends State<PeriodCalendarEditor> {
   });
 
   Future<void> _save() async {
-    final changes = _changes;
-    if (_saving || changes.isEmpty) return;
-    if (changes.removesDays && !await confirmPeriodSymptomRemoval(context)) {
+    if (_saving || !_hasChanges) return;
+    if (PeriodSelection.removesSavedDays(_saved, _selected) &&
+        !await confirmPeriodSymptomRemoval(context)) {
       return;
     }
     setState(() {
@@ -106,45 +106,26 @@ class _PeriodCalendarEditorState extends State<PeriodCalendarEditor> {
       _error = null;
     });
     try {
-      final api = widget.apiClient;
-      for (final id in changes.deletes) {
-        await api.deletePeriod(id);
-      }
-      for (final update in changes.updates) {
-        await api.updatePeriodDates(
-          update.id,
-          startDate: update.start,
-          endDate: update.end,
-        );
-      }
-      for (final create in changes.creates) {
-        final period = await api.createPeriod(create.start);
-        if (period.durationDays != create.days) {
-          await api.updatePeriodDates(
-            period.id,
-            startDate: create.start,
-            endDate: DateTime(
-              create.start.year,
-              create.start.month,
-              create.start.day + create.days - 1,
+      await widget.apiClient.replacePeriods([
+        for (final run in PeriodSelection.runsOf(_selected))
+          PeriodDateRange(
+            start: run.start,
+            end: DateTime(
+              run.start.year,
+              run.start.month,
+              run.start.day + run.days - 1,
             ),
-          );
-        }
-      }
+          ),
+      ]);
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Períodos actualizados')));
       Navigator.of(context).pop(true);
     } catch (_) {
       if (!mounted) return;
-      // Compare again with what did get saved, keeping the marked days.
-      try {
-        _saved = await widget.apiClient.getPeriods();
-      } catch (_) {}
       if (mounted) {
         setState(
-          () => _error =
-              'No pudimos guardar todos los cambios. Intentá de nuevo.',
+          () => _error = 'No pudimos guardar los cambios. Intentá de nuevo.',
         );
       }
     } finally {
@@ -154,7 +135,7 @@ class _PeriodCalendarEditorState extends State<PeriodCalendarEditor> {
 
   Future<void> _close() async {
     if (_saving) return;
-    if (!_changes.isEmpty) {
+    if (_hasChanges) {
       final discard = await showDialog<bool>(
         context: context,
         builder: (context) => CiclaActionDialog(
@@ -243,9 +224,7 @@ class _PeriodCalendarEditorState extends State<PeriodCalendarEditor> {
               ],
               FilledButton(
                 key: const Key('save-periods'),
-                onPressed: _saving || _loading || _changes.isEmpty
-                    ? null
-                    : _save,
+                onPressed: _saving || _loading || !_hasChanges ? null : _save,
                 child: Text(_saving ? 'Guardando…' : 'Guardar'),
               ),
             ],

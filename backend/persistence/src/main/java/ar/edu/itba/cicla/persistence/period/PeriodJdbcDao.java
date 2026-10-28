@@ -19,6 +19,11 @@ public class PeriodJdbcDao implements PeriodDao {
     public PeriodJdbcDao(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     @Override
+    public void lockPatient(long patientId) {
+        jdbc.queryForObject("SELECT id FROM patients WHERE id = ? FOR UPDATE", Long.class, patientId);
+    }
+
+    @Override
     public List<MenstrualPeriod> findByPatientId(long patientId) {
         return jdbc.query("SELECT id, patient_id, start_date, duration_days FROM menstrual_periods WHERE patient_id = ? ORDER BY start_date DESC, id DESC",
                 this::map, patientId);

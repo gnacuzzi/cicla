@@ -113,11 +113,11 @@ void registerMedicalHistoryRecordActionsTests() {
       expect(find.textContaining('Se eliminarán los síntomas'), findsOneWidget);
       await _tap(tester, find.text('Cancelar').last);
       expect(backend.writes, hasLength(writesBeforeCorrection));
-      backend.failOnce.add('PATCH /api/periods/7');
+      backend.failOnce.add('PUT /api/periods');
       await _tap(tester, find.byKey(const Key('save-periods')));
       await _tap(tester, find.text('Confirmar'));
       expect(
-        find.text('No pudimos guardar todos los cambios. Intentá de nuevo.'),
+        find.text('No pudimos guardar los cambios. Intentá de nuevo.'),
         findsOneWidget,
       );
       await _tap(tester, find.byKey(const Key('save-periods')));
@@ -590,10 +590,49 @@ class _Backend {
         _ => throw StateError('Unexpected GET: $path'),
       };
     }
-    expectSync(request.method, anyOf('PATCH', 'DELETE'));
+    expectSync(request.method, anyOf('PUT', 'PATCH', 'DELETE'));
     final operation = '${request.method} $path';
     writes.add(operation);
     if (failOnce.remove(operation)) return http.Response('', 500);
+    if (request.method == 'PUT' && path == '/api/periods') {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      final desired = body['periods'] as List<dynamic>;
+      final oldPeriods = [
+        for (final period in periods) Map<String, dynamic>.of(period),
+      ];
+      final unused = [...oldPeriods];
+      final replacements = <Map<String, dynamic>>[];
+      var nextId = 100;
+      for (final value in desired) {
+        final range = value as Map<String, dynamic>;
+        final start = DateTime.parse(range['startDate'] as String);
+        final end = DateTime.parse(range['endDate'] as String);
+        final match = unused.cast<Map<String, dynamic>?>().firstWhere((period) {
+          if (period == null) return false;
+          final saved = PeriodRegistration.fromJson(period);
+          return !saved.end.isBefore(start) && !saved.start.isAfter(end);
+        }, orElse: () => null);
+        if (match != null) unused.remove(match);
+        replacements.add({
+          'id': match?['id'] ?? nextId++,
+          'patientId': 1,
+          'startDate': range['startDate'],
+          'durationDays': end.difference(start).inDays + 1,
+        });
+      }
+      periods
+        ..clear()
+        ..addAll(
+          replacements..sort(
+            (a, b) =>
+                (b['startDate'] as String).compareTo(a['startDate'] as String),
+          ),
+        );
+      for (final old in oldPeriods) {
+        _removeUncoveredSymptoms(old);
+      }
+      return _json(periods);
+    }
     final id = int.parse(path.split('/').last);
     final records = switch (path.split('/')[2]) {
       'periods' => periods,

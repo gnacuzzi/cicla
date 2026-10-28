@@ -680,6 +680,32 @@ void main() {
     );
   });
 
+  test('atomically replaces periods with inclusive ranges', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient((request) async {
+        expect(request.method, 'PUT');
+        expect(request.url.path, '/api/periods');
+        expect(jsonDecode(request.body), {
+          'periods': [
+            {'startDate': '2026-10-01', 'endDate': '2026-10-08'},
+          ],
+        });
+        return http.Response(
+          '[{"id":12,"patientId":1,"startDate":"2026-10-01","durationDays":8,"endDate":"2026-10-08"}]',
+          200,
+        );
+      }),
+    );
+
+    final periods = await client.replacePeriods([
+      PeriodDateRange(start: DateTime(2026, 10, 1), end: DateTime(2026, 10, 8)),
+    ]);
+
+    expect(periods.single.id, 12);
+    expect(periods.single.durationDays, 8);
+  });
+
   group('uploadBloodAnalysis', () {
     final pdf = Uint8List.fromList(utf8.encode('%PDF-1.7 contenido'));
     const key = '5b0f1c3e-8a52-4d7e-9a8c-2f2e6f1d9a10';
