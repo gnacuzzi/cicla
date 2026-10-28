@@ -18,11 +18,16 @@ class _Api extends CiclaApiClient {
   Future<List<PeriodRegistration>> getPeriods() async => periods;
 
   @override
-  Future<List<CompletedCycle>> getRecentCompletedCycles() async {
+  Future<CycleSummary> getCycleSummary() async {
     if (failCycles) throw const CiclaApiException('Unavailable');
-    return const [
-      CompletedCycle(startDate: '2026-09-01', endDate: '2026-09-30'),
-    ];
+    return const CycleSummary(
+      phase: 'CYCLE',
+      currentCycleStartDate: '2026-10-01',
+      currentPeriodEndDate: '2026-10-05',
+      currentCycleDay: 21,
+      averageCycleDays: 30,
+      lastCycleDays: 30,
+    );
   }
 
   @override

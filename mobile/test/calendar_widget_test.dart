@@ -392,7 +392,8 @@ class _CalendarApi extends CiclaApiClient {
   Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async => [];
 
   @override
-  Future<List<CompletedCycle>> getRecentCompletedCycles() async => [];
+  Future<CycleSummary> getCycleSummary() async =>
+      const CycleSummary(phase: 'NO_DATA');
 
   @override
   Future<List<PeriodRegistration>> getPeriods() async {

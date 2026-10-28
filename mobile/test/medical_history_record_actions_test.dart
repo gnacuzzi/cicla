@@ -567,7 +567,7 @@ class _Backend {
       return switch (path) {
         '/api/contraception/current' => http.Response('', 204),
         '/api/periods' => _json(periods),
-        '/api/cycles/recent' => _json([]),
+        '/api/cycles/summary' => _json({'phase': 'NO_DATA'}),
         '/api/symptoms' => _json(
           symptoms
               .where(

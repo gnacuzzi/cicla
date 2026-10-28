@@ -18,7 +18,8 @@ class _Api extends CiclaApiClient {
   int writes = 0;
   bool fail = false;
   @override
-  Future<List<CompletedCycle>> getRecentCompletedCycles() async => [];
+  Future<CycleSummary> getCycleSummary() async =>
+      const CycleSummary(phase: 'NO_DATA');
 
   @override
   Future<List<PeriodRegistration>> getPeriods() async => [period];

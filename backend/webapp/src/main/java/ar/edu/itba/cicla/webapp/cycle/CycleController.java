@@ -26,6 +26,11 @@ public class CycleController {
                 .map(CycleResponse::from).toList();
     }
 
+    @GetMapping("/summary")
+    public CycleSummaryResponse summary() {
+        return CycleSummaryResponse.from(service.summary(CurrentPatient.id()));
+    }
+
     @GetMapping("/{startDate}/symptoms")
     public ResponseEntity<CycleSymptomsResponse> symptoms(
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate) {

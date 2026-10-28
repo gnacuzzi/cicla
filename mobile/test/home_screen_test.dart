@@ -7,11 +7,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Api extends CiclaApiClient {
-  _Api({this.periods = const [], this.cycles = const []})
-    : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
+  _Api({
+    this.periods = const [],
+    this.summary = const CycleSummary(phase: 'NO_DATA'),
+  }) : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
 
   List<PeriodRegistration> periods;
-  List<CompletedCycle> cycles;
+  CycleSummary summary;
   int periodReads = 0;
 
   @override
@@ -21,7 +23,7 @@ class _Api extends CiclaApiClient {
   }
 
   @override
-  Future<List<CompletedCycle>> getRecentCompletedCycles() async => cycles;
+  Future<CycleSummary> getCycleSummary() async => summary;
 }
 
 Future<CycleSync> _show(WidgetTester tester, _Api api) async {
@@ -55,6 +57,12 @@ void main() {
         periods: const [
           PeriodRegistration(id: 1, patientId: 1, startDate: '2026-10-26'),
         ],
+        summary: const CycleSummary(
+          phase: 'MENSTRUATION',
+          currentCycleStartDate: '2026-10-26',
+          currentPeriodEndDate: '2026-10-30',
+          currentCycleDay: 2,
+        ),
       ),
     );
     expect(find.text('Martes 27 de octubre'), findsOneWidget);
@@ -75,6 +83,12 @@ void main() {
           // A future start never becomes the current cycle.
           PeriodRegistration(id: 2, patientId: 1, startDate: '2026-11-10'),
         ],
+        summary: const CycleSummary(
+          phase: 'CYCLE',
+          currentCycleStartDate: '2026-10-14',
+          currentPeriodEndDate: '2026-10-18',
+          currentCycleDay: 14,
+        ),
       ),
     );
     expect(find.text('Ciclo'), findsOneWidget);
@@ -100,10 +114,14 @@ void main() {
     await _show(
       tester,
       _Api(
-        cycles: const [
-          CompletedCycle(startDate: '2026-09-28', endDate: '2026-10-25'),
-          CompletedCycle(startDate: '2026-08-30', endDate: '2026-09-27'),
-        ],
+        summary: const CycleSummary(
+          phase: 'CYCLE',
+          currentCycleStartDate: '2026-10-01',
+          currentPeriodEndDate: '2026-10-05',
+          currentCycleDay: 27,
+          averageCycleDays: 29,
+          lastCycleDays: 28,
+        ),
       ),
     );
     // 28 and 29 days: the average rounds to 29, the last one is 28.

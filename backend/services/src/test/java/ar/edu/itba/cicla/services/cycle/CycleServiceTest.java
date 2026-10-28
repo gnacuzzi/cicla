@@ -5,6 +5,7 @@ import ar.edu.itba.cicla.interfaces.symptom.SymptomDao;
 import ar.edu.itba.cicla.model.symptom.SymptomRecord;
 import ar.edu.itba.cicla.model.cycle.SymptomFrequency;
 import ar.edu.itba.cicla.model.cycle.MenstrualCycle;
+import ar.edu.itba.cicla.model.cycle.CyclePhase;
 import ar.edu.itba.cicla.model.period.MenstrualPeriod;
 import java.time.Clock;
 import java.time.Instant;
@@ -85,6 +86,53 @@ class CycleServiceTest {
         var nearMidnight = Clock.fixed(Instant.parse("2026-10-22T01:30:00Z"), ZoneId.of("America/Argentina/Buenos_Aires"));
         when(dao.findByPatientId(42L)).thenReturn(List.of(period("2026-10-22"), period("2026-10-01"), period("2026-09-01")));
         assertEquals(List.of(cycle("2026-09-01", "2026-09-30")), new CycleServiceImpl(dao, symptoms, nearMidnight).recentCompleted(42L));
+    }
+
+    @Test
+    void summaryHasNoCurrentOrCompletedDataWithoutPeriods() {
+        when(dao.findByPatientId(42L)).thenReturn(List.of());
+
+        var summary = service.summary(42L);
+
+        assertEquals(CyclePhase.NO_DATA, summary.phase());
+        assertNull(summary.currentCycleStartDate());
+        assertNull(summary.currentPeriodEndDate());
+        assertNull(summary.currentCycleDay());
+        assertNull(summary.averageCycleDays());
+        assertNull(summary.lastCycleDays());
+    }
+
+    @Test
+    void summaryDescribesTheCurrentMenstruationWithoutInventingCycleStats() {
+        when(dao.findByPatientId(42L)).thenReturn(List.of(
+                new MenstrualPeriod(7L, 42L, LocalDate.of(2026, 10, 20), 5),
+                period("2026-10-22")));
+
+        var summary = service.summary(42L);
+
+        assertEquals(CyclePhase.MENSTRUATION, summary.phase());
+        assertEquals(LocalDate.of(2026, 10, 20), summary.currentCycleStartDate());
+        assertEquals(LocalDate.of(2026, 10, 24), summary.currentPeriodEndDate());
+        assertEquals(2, summary.currentCycleDay());
+        assertNull(summary.averageCycleDays());
+        assertNull(summary.lastCycleDays());
+    }
+
+    @Test
+    void summaryCalculatesCurrentDayLastCycleAndRoundedAverageFromThreeRecentCycles() {
+        when(dao.findByPatientId(42L)).thenReturn(List.of(
+                period("2026-08-30"), period("2026-10-22"), period("2026-10-26"),
+                period("2026-09-28"), period("2026-08-01"), period("2026-07-04"),
+                period("2026-06-01")));
+
+        var summary = service.summary(42L);
+
+        assertEquals(CyclePhase.CYCLE, summary.phase());
+        assertEquals(LocalDate.of(2026, 9, 28), summary.currentCycleStartDate());
+        assertEquals(LocalDate.of(2026, 10, 2), summary.currentPeriodEndDate());
+        assertEquals(24, summary.currentCycleDay());
+        assertEquals(29, summary.averageCycleDays());
+        assertEquals(29, summary.lastCycleDays());
     }
     @Test
     void completedSummaryUsesActualCycleRangeAndCountsDistinctDaysPerNormalizedSymptom() {

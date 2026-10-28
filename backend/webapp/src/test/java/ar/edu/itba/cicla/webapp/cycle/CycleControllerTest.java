@@ -5,6 +5,8 @@ import ar.edu.itba.cicla.model.auth.PatientAccount;
 import ar.edu.itba.cicla.model.auth.PatientIdentity;
 import ar.edu.itba.cicla.model.cycle.MenstrualCycle;
 import ar.edu.itba.cicla.model.cycle.CycleSymptoms;
+import ar.edu.itba.cicla.model.cycle.CyclePhase;
+import ar.edu.itba.cicla.model.cycle.CycleSummary;
 import ar.edu.itba.cicla.model.cycle.SymptomFrequency;
 import ar.edu.itba.cicla.model.symptom.SymptomRecord;
 import java.util.Optional;
@@ -69,6 +71,35 @@ class CycleControllerTest {
         mvc.perform(get("/api/cycles/recent")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].startDate").value("2026-09-01"));
+    }
+
+    @Test
+    void summaryDelegatesToAuthenticatedPatientAndReturnsCalculatedFields() throws Exception {
+        when(service.summary(1L)).thenReturn(new CycleSummary(CyclePhase.MENSTRUATION,
+                LocalDate.of(2026, 10, 20), LocalDate.of(2026, 10, 24), 2, 29, 28));
+
+        mvc.perform(get("/api/cycles/summary").param("patientId", "999"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.phase").value("MENSTRUATION"))
+                .andExpect(jsonPath("$.currentCycleStartDate").value("2026-10-20"))
+                .andExpect(jsonPath("$.currentPeriodEndDate").value("2026-10-24"))
+                .andExpect(jsonPath("$.currentCycleDay").value(2))
+                .andExpect(jsonPath("$.averageCycleDays").value(29))
+                .andExpect(jsonPath("$.lastCycleDays").value(28));
+        verify(service).summary(1L);
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test
+    void emptySummaryUsesExplicitNoDataPhaseAndNullValues() throws Exception {
+        when(service.summary(1L)).thenReturn(new CycleSummary(CyclePhase.NO_DATA,
+                null, null, null, null, null));
+
+        mvc.perform(get("/api/cycles/summary"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.phase").value("NO_DATA"))
+                .andExpect(jsonPath("$.currentCycleStartDate").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.averageCycleDays").value(org.hamcrest.Matchers.nullValue()));
     }
     @Test
     void summaryDelegatesStartAndAuthenticatedIdentityWithoutTrustingAnEndDate() throws Exception {

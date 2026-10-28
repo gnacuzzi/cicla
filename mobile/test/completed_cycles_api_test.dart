@@ -9,6 +9,37 @@ import 'package:http/testing.dart';
 const config = AppConfig(apiBaseUrl: 'http://localhost:8080');
 
 void main() {
+  test('API reads the cycle summary calculated by the backend', () async {
+    final api = CiclaApiClient(
+      config: config,
+      httpClient: MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/api/cycles/summary');
+        expect(request.headers['Authorization'], 'Bearer token');
+        return http.Response(
+          jsonEncode({
+            'phase': 'MENSTRUATION',
+            'currentCycleStartDate': '2026-10-20',
+            'currentPeriodEndDate': '2026-10-24',
+            'currentCycleDay': 2,
+            'averageCycleDays': 29,
+            'lastCycleDays': 28,
+          }),
+          200,
+        );
+      }),
+    )..setAccessToken('token');
+
+    final summary = await api.getCycleSummary();
+
+    expect(summary.phase, 'MENSTRUATION');
+    expect(summary.currentCycleStart, DateTime(2026, 10, 20));
+    expect(summary.currentPeriodEnd, DateTime(2026, 10, 24));
+    expect(summary.currentCycleDay, 2);
+    expect(summary.averageCycleDays, 29);
+    expect(summary.lastCycleDays, 28);
+  });
+
   test('API uses authenticated recent cycles endpoint and preserves server ranges and order', () async {
     final api = CiclaApiClient(
       config: config,

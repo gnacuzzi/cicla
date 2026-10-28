@@ -423,6 +423,20 @@ class CiclaApiClient {
         .toList();
   }
 
+  Future<CycleSummary> getCycleSummary() async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(config.cycleSummaryUri, headers: headers),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Cycle summary failed with status ${response.statusCode}',
+      );
+    }
+    return CycleSummary.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
   Future<List<PeriodRegistration>> getPeriods() async {
     final response = await _personalRequest(
       (headers) => _httpClient.get(config.periodsUri, headers: headers),
@@ -941,6 +955,40 @@ class CompletedCycle {
   factory CompletedCycle.fromJson(Map<String, dynamic> json) => CompletedCycle(
     startDate: json['startDate'] as String,
     endDate: json['endDate'] as String,
+  );
+}
+
+class CycleSummary {
+  const CycleSummary({
+    required this.phase,
+    this.currentCycleStartDate,
+    this.currentPeriodEndDate,
+    this.currentCycleDay,
+    this.averageCycleDays,
+    this.lastCycleDays,
+  });
+
+  final String phase;
+  final String? currentCycleStartDate;
+  final String? currentPeriodEndDate;
+  final int? currentCycleDay;
+  final int? averageCycleDays;
+  final int? lastCycleDays;
+
+  DateTime? get currentCycleStart => currentCycleStartDate == null
+      ? null
+      : DateTime.parse(currentCycleStartDate!);
+  DateTime? get currentPeriodEnd => currentPeriodEndDate == null
+      ? null
+      : DateTime.parse(currentPeriodEndDate!);
+
+  factory CycleSummary.fromJson(Map<String, dynamic> json) => CycleSummary(
+    phase: json['phase'] as String,
+    currentCycleStartDate: json['currentCycleStartDate'] as String?,
+    currentPeriodEndDate: json['currentPeriodEndDate'] as String?,
+    currentCycleDay: json['currentCycleDay'] as int?,
+    averageCycleDays: json['averageCycleDays'] as int?,
+    lastCycleDays: json['lastCycleDays'] as int?,
   );
 }
 

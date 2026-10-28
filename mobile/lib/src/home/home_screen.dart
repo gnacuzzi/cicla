@@ -40,8 +40,8 @@ class _HomeScreenState extends State<HomeScreen> {
     widget.today ?? DateTime.now(),
   );
   List<PeriodRegistration> _periods = [];
-  List<CompletedCycle> _cycles = [];
-  bool _loading = true, _failed = false;
+  CycleSummary? _summary;
+  bool _loading = true, _failed = false, _summaryFailed = false;
   int _loadVersion = 0;
 
   @override
@@ -64,19 +64,23 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _loading = true;
       _failed = false;
+      _summaryFailed = false;
     });
     try {
       final periods = await widget.apiClient.getPeriods();
       if (mounted && version == _loadVersion) {
         setState(() => _periods = periods);
       }
-      // Completed cycles only feed the two averages; without them Inicio
-      // still shows the periods.
-      final cycles = await widget.apiClient
-          .getRecentCompletedCycles()
-          .catchError((Object _) => <CompletedCycle>[]);
+      CycleSummary? summary;
+      try {
+        summary = await widget.apiClient.getCycleSummary();
+      } catch (_) {
+        if (mounted && version == _loadVersion) {
+          setState(() => _summaryFailed = true);
+        }
+      }
       if (mounted && version == _loadVersion) {
-        setState(() => _cycles = cycles);
+        setState(() => _summary = summary);
       }
     } catch (_) {
       if (mounted && version == _loadVersion) setState(() => _failed = true);
@@ -114,21 +118,8 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) widget.sync.periodsChanged();
   }
 
-  /// Latest period that started on or before today.
-  PeriodRegistration? get _latest {
-    PeriodRegistration? latest;
-    for (final period in _periods) {
-      if (!period.start.isAfter(_today) &&
-          (latest == null || period.start.isAfter(latest.start))) {
-        latest = period;
-      }
-    }
-    return latest;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final latest = _loading || _failed ? null : _latest;
     final weekday = weekdayNames[_today.weekday - 1];
     return Scaffold(
       body: SafeArea(
@@ -178,10 +169,20 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ],
                   )
+                else if (_summaryFailed || _summary == null)
+                  CiclaBanner(
+                    message: 'No pudimos cargar el resumen de tu ciclo.',
+                    tone: CiclaBannerTone.error,
+                    children: [
+                      TextButton(
+                        onPressed: _loadPeriods,
+                        child: const Text('Reintentar'),
+                      ),
+                    ],
+                  )
                 else
                   _CycleCard(
-                    today: _today,
-                    latest: latest,
+                    summary: _summary!,
                     onOpenCalendar: widget.onOpenCalendar,
                   ),
                 const SizedBox(height: CiclaSpace.md),
@@ -237,9 +238,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
-                if (_cycles.isNotEmpty) ...[
+                if (_summary?.averageCycleDays != null &&
+                    _summary?.lastCycleDays != null) ...[
                   const SizedBox(height: CiclaSpace.md),
-                  _CycleStats(cycles: _cycles),
+                  _CycleStats(summary: _summary!),
                 ],
                 const SizedBox(height: CiclaSpace.lg),
                 _RecentPeriods(
@@ -323,13 +325,8 @@ class _Glow extends StatelessWidget {
 }
 
 class _CycleCard extends StatelessWidget {
-  const _CycleCard({
-    required this.today,
-    required this.latest,
-    required this.onOpenCalendar,
-  });
-  final DateTime today;
-  final PeriodRegistration? latest;
+  const _CycleCard({required this.summary, required this.onOpenCalendar});
+  final CycleSummary summary;
   final VoidCallback onOpenCalendar;
 
   static String _dayMonth(DateTime date) =>
@@ -337,25 +334,21 @@ class _CycleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final latest = this.latest;
     const white = CiclaColors.surface;
     final String label, detail;
     String? big;
-    if (latest == null) {
+    if (summary.phase == 'NO_DATA') {
       label = 'Tu ciclo';
       detail = 'Registrá tu período para empezar a ver tu ciclo.';
     } else {
-      final start = latest.start;
-      final day =
-          DateTime.utc(today.year, today.month, today.day)
-              .difference(DateTime.utc(start.year, start.month, start.day))
-              .inDays +
-          1;
-      final inPeriod = !today.isAfter(latest.end);
+      final start = summary.currentCycleStart!;
+      final end = summary.currentPeriodEnd!;
+      final day = summary.currentCycleDay!;
+      final inPeriod = summary.phase == 'MENSTRUATION';
       label = inPeriod ? 'Período' : 'Ciclo';
       big = 'día $day';
       detail = inPeriod
-          ? 'Empezó el ${_dayMonth(start)}.\nRegistrado hasta el ${_dayMonth(latest.end)}.'
+          ? 'Empezó el ${_dayMonth(start)}.\nRegistrado hasta el ${_dayMonth(end)}.'
           : 'Tu último período empezó el ${_dayMonth(start)}.';
     }
     return Semantics(
@@ -420,31 +413,27 @@ class _CycleCard extends StatelessWidget {
 }
 
 class _CycleStats extends StatelessWidget {
-  const _CycleStats({required this.cycles});
-  final List<CompletedCycle> cycles;
-
-  static int _length(CompletedCycle cycle) =>
-      DateTime.utc(cycle.end.year, cycle.end.month, cycle.end.day)
-          .difference(
-            DateTime.utc(cycle.start.year, cycle.start.month, cycle.start.day),
-          )
-          .inDays +
-      1;
+  const _CycleStats({required this.summary});
+  final CycleSummary summary;
 
   static String _days(int days) => '$days ${days == 1 ? 'día' : 'días'}';
 
   @override
   Widget build(BuildContext context) {
-    final lengths = cycles.map(_length).toList();
-    final average = (lengths.reduce((a, b) => a + b) / lengths.length).round();
     return Row(
       children: [
         Expanded(
-          child: _Stat(label: 'Ciclo promedio', value: _days(average)),
+          child: _Stat(
+            label: 'Ciclo promedio',
+            value: _days(summary.averageCycleDays!),
+          ),
         ),
         const SizedBox(width: CiclaSpace.sm),
         Expanded(
-          child: _Stat(label: 'Último ciclo', value: _days(lengths.first)),
+          child: _Stat(
+            label: 'Último ciclo',
+            value: _days(summary.lastCycleDays!),
+          ),
         ),
       ],
     );
