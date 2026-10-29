@@ -8,6 +8,13 @@ import 'calendar_dates.dart';
 import 'period_delete_dialog.dart';
 import 'period_selection.dart';
 
+/// Label of the button that opens the period editor. The backend's cycle
+/// summary says whether a period is in course; without it, "Editar período".
+String periodActionLabel(CycleSummary? summary) =>
+    summary == null || summary.phase == 'MENSTRUATION'
+    ? 'Editar período'
+    : 'Registrar período';
+
 /// Opens the period editor over the tab bar, scrolled to [focus]. Returns
 /// true when periods were saved.
 Future<bool> openPeriodEditor(

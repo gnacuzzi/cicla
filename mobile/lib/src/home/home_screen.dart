@@ -208,8 +208,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           Icons.edit_calendar_outlined,
                           size: 18,
                         ),
-                        label: const Text(
-                          'Editar período',
+                        label: Text(
+                          periodActionLabel(_summary),
                           textAlign: TextAlign.center,
                         ),
                         style: FilledButton.styleFrom(

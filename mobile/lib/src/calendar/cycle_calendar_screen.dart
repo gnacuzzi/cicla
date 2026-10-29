@@ -40,6 +40,9 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
   final Map<DateTime, PeriodRegistration> _periodsByDay = {};
   bool _loading = true;
   bool _loadFailed = false;
+
+  /// Only names the period button; the calendar works without it.
+  CycleSummary? _summary;
   int _symptomsRevision = 0;
   int _seenRevision = 0;
   double _dragDistance = 0;
@@ -83,8 +86,15 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     });
     try {
       final periods = await widget.apiClient.getPeriods();
+      CycleSummary? summary;
+      try {
+        summary = await widget.apiClient.getCycleSummary();
+      } catch (_) {
+        // Without the summary the button keeps "Editar período".
+      }
       if (!mounted) return;
       setState(() {
+        _summary = summary;
         _periodStarts.clear();
         _periods.clear();
         _periodsByDay.clear();
@@ -379,6 +389,7 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                   period: ready ? _periodsByDay[_selected] : null,
                   apiClient: widget.apiClient,
                   symptomsRevision: _symptomsRevision,
+                  periodActionLabel: periodActionLabel(_summary),
                   onPeriodAction: ready ? _editPeriods : null,
                   onRegisterSymptom: _openSymptoms,
                 ),
@@ -422,6 +433,7 @@ class _SelectedDayCard extends StatelessWidget {
     required this.period,
     required this.apiClient,
     required this.symptomsRevision,
+    required this.periodActionLabel,
     required this.onPeriodAction,
     required this.onRegisterSymptom,
   });
@@ -429,6 +441,7 @@ class _SelectedDayCard extends StatelessWidget {
   final PeriodRegistration? period;
   final CiclaApiClient apiClient;
   final int symptomsRevision;
+  final String periodActionLabel;
 
   /// Opens the period sheet for [day]: to register it, or to see, edit or
   /// delete the period it belongs to.
@@ -487,7 +500,7 @@ class _SelectedDayCard extends StatelessWidget {
                   key: const Key('day-period-action'),
                   onPressed: onPeriodAction,
                   icon: const Icon(Icons.edit_calendar_outlined, size: 18),
-                  label: Text('Editar período', textAlign: TextAlign.center),
+                  label: Text(periodActionLabel, textAlign: TextAlign.center),
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
                       horizontal: CiclaSpace.sm,

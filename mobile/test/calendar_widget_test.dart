@@ -118,12 +118,39 @@ void main() {
       find.text('Todavía no registraste síntomas este día.'),
       findsOneWidget,
     );
-    expect(find.text('Editar período'), findsOneWidget);
+    // Without a period in course the action registers one.
+    expect(find.text('Registrar período'), findsOneWidget);
     await selectDay(tester, '2026-10-20');
     expect(find.text('Sin período registrado'), findsOneWidget);
-    // The same action whether or not the day has a period.
-    expect(find.text('Editar período'), findsOneWidget);
+    // The label follows today's phase, not the selected day.
+    expect(find.text('Registrar período'), findsOneWidget);
     expect(api.savedDates, isEmpty);
+  });
+
+  testWidgets('during a period the same action is named Editar período', (
+    tester,
+  ) async {
+    final api =
+        _CalendarApi(
+            periods: [
+              const PeriodRegistration(
+                id: 1,
+                patientId: 1,
+                startDate: '2026-10-06',
+              ),
+            ],
+          )
+          ..summary = const CycleSummary(
+            phase: 'MENSTRUATION',
+            currentCycleStartDate: '2026-10-06',
+            currentPeriodEndDate: '2026-10-10',
+            currentCycleDay: 3,
+          );
+    await showCalendar(tester, api);
+    expect(find.text('Editar período'), findsOneWidget);
+    expect(find.text('Registrar período'), findsNothing);
+    await tapDay(tester, '2026-10-08');
+    expect(find.text('Editar períodos'), findsOneWidget);
   });
 
   testWidgets('the cycle card in Inicio opens the calendar tab', (
@@ -401,9 +428,10 @@ class _CalendarApi extends CiclaApiClient {
   @override
   Future<List<SymptomRegistration>> getSymptoms([DateTime? date]) async => [];
 
+  CycleSummary summary = const CycleSummary(phase: 'NO_DATA');
+
   @override
-  Future<CycleSummary> getCycleSummary() async =>
-      const CycleSummary(phase: 'NO_DATA');
+  Future<CycleSummary> getCycleSummary() async => summary;
 
   @override
   Future<List<PeriodRegistration>> getPeriods() async {

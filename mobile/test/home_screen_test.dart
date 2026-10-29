@@ -147,25 +147,44 @@ void main() {
     );
   });
 
-  testWidgets('Editar período opens the period editor on today', (
-    tester,
-  ) async {
-    await _show(
+  for (final (phase, label) in [
+    ('MENSTRUATION', 'Editar período'),
+    ('CYCLE', 'Registrar período'),
+    ('NO_DATA', 'Registrar período'),
+  ]) {
+    testWidgets('$label opens the period editor on today ($phase)', (
       tester,
-      _Api(
-        periods: const [
-          PeriodRegistration(id: 1, patientId: 1, startDate: '2026-10-26'),
-        ],
-      ),
-    );
-    // Same label with or without a period in course.
-    expect(find.text('Editar período'), findsOneWidget);
-    expect(find.text('Ver período'), findsNothing);
-    await tester.tap(find.byKey(const Key('home-period-action')));
-    await tester.pumpAndSettle();
-    expect(find.text('Editar períodos'), findsOneWidget);
-    expect(find.byKey(const Key('edit-day-2026-10-27')), findsOneWidget);
-  });
+    ) async {
+      await _show(
+        tester,
+        _Api(
+          periods: const [
+            PeriodRegistration(id: 1, patientId: 1, startDate: '2026-10-26'),
+          ],
+          // The backend says whether a period is in course.
+          summary: phase == 'NO_DATA'
+              ? const CycleSummary(phase: 'NO_DATA')
+              : CycleSummary(
+                  phase: phase,
+                  currentCycleStartDate: '2026-10-26',
+                  currentPeriodEndDate: '2026-10-30',
+                  currentCycleDay: 2,
+                ),
+        ),
+      );
+      final action = find.byKey(const Key('home-period-action'));
+      expect(
+        find.descendant(of: action, matching: find.text(label)),
+        findsOneWidget,
+      );
+      expect(find.text('Ver período'), findsNothing);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      // The label changes; the editor is the same.
+      expect(find.text('Editar períodos'), findsOneWidget);
+      expect(find.byKey(const Key('edit-day-2026-10-27')), findsOneWidget);
+    });
+  }
 
   testWidgets('changes elsewhere reload Inicio', (tester) async {
     final api = _Api();
