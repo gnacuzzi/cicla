@@ -53,7 +53,7 @@ class MedicalHistoryBiomarkerRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (biomarker.trend.length > 1) ...[
+            if (biomarker.trend.isNotEmpty) ...[
               const SizedBox(width: CiclaSpace.sm),
               ExcludeSemantics(
                 child: CustomPaint(
@@ -106,6 +106,14 @@ class _SparklinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (values.length == 1) {
+      canvas.drawCircle(
+        size.center(Offset.zero),
+        3.5,
+        Paint()..color = lastColor,
+      );
+      return;
+    }
     const inset = 4.0;
     final lowest = values.reduce(math.min);
     final highest = values.reduce(math.max);

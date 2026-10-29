@@ -152,6 +152,21 @@ void main() {
           find.descendant(of: tsh, matching: find.text('1 medición · 1 ago')),
           findsOneWidget,
         );
+        final sparkline = find.byWidgetPredicate(
+          (widget) =>
+              widget is CustomPaint && widget.size == const Size(64, 28),
+        );
+        final singleMeasurement = find.descendant(of: tsh, matching: sparkline);
+        expect(singleMeasurement, findsOneWidget);
+        expect(singleMeasurement, paints..circle(x: 32, y: 14, radius: 3.5));
+        expect(singleMeasurement, paintsExactlyCountTimes(#drawCircle, 1));
+        expect(singleMeasurement, paintsExactlyCountTimes(#drawPath, 0));
+        final multipleMeasurements = find.descendant(
+          of: glucose,
+          matching: sparkline,
+        );
+        expect(multipleMeasurements, paintsExactlyCountTimes(#drawPath, 1));
+        expect(multipleMeasurements, paintsExactlyCountTimes(#drawCircle, 1));
         expect(
           tester.getTopLeft(glucose).dy,
           lessThan(tester.getTopLeft(tsh).dy),
