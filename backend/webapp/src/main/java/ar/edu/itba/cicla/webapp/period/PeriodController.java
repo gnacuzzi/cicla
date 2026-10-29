@@ -2,6 +2,7 @@ package ar.edu.itba.cicla.webapp.period;
 
 import ar.edu.itba.cicla.interfaces.period.PeriodService;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
+import jakarta.validation.Valid;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -33,13 +34,13 @@ public class PeriodController {
     }
 
     @PostMapping
-    public ResponseEntity<PeriodResponse> createPeriod(@RequestBody CreatePeriodRequest request) {
+    public ResponseEntity<PeriodResponse> createPeriod(@Valid @RequestBody CreatePeriodRequest request) {
         PeriodResponse response = PeriodResponse.from(periodService.create(CurrentPatient.id(), request.startDate()));
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @PutMapping
-    public List<PeriodResponse> replacePeriods(@RequestBody ReplacePeriodsRequest request) {
+    public List<PeriodResponse> replacePeriods(@Valid @RequestBody ReplacePeriodsRequest request) {
         return periodService.replaceAll(CurrentPatient.id(), request.toRanges()).stream()
                 .map(PeriodResponse::from)
                 .toList();
@@ -52,7 +53,7 @@ public class PeriodController {
 
     @PatchMapping("/{id}")
     public ResponseEntity<PeriodResponse> updatePeriod(@PathVariable long id,
-                                                      @RequestBody UpdatePeriodRequest request) {
+                                                      @Valid @RequestBody UpdatePeriodRequest request) {
         return periodService.update(CurrentPatient.id(), id, request.startDate(), request.endDate())
                 .map(PeriodResponse::from)
                 .map(ResponseEntity::ok)

@@ -7,6 +7,7 @@ import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentExcepti
 import ar.edu.itba.cicla.model.study.OtherStudy;
 import ar.edu.itba.cicla.model.study.StudyCategory;
 import ar.edu.itba.cicla.model.study.exception.DuplicateStudyNameException;
+import jakarta.validation.Valid;
 import java.util.Map;
 import ar.edu.itba.cicla.webapp.analysis.ApiError;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
@@ -80,8 +81,8 @@ public class OtherStudyController {
     }
 
     @PatchMapping("/{studyId}")
-    public ResponseEntity<?> update(@PathVariable long studyId, @RequestBody UpdateOtherStudyRequest request) {
-        if (request == null) throw new IllegalArgumentException("request is required");
+    public ResponseEntity<?> update(@PathVariable long studyId,
+                                    @Valid @RequestBody UpdateOtherStudyRequest request) {
         return service.update(CurrentPatient.id(), studyId, request.name(), request.studyDate(), request.category())
                 .<ResponseEntity<?>>map(study -> ResponseEntity.ok(OtherStudyResponse.from(study)))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)

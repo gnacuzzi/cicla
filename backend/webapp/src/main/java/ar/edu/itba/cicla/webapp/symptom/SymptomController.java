@@ -3,6 +3,7 @@ package ar.edu.itba.cicla.webapp.symptom;
 import ar.edu.itba.cicla.interfaces.symptom.SymptomService;
 import ar.edu.itba.cicla.model.symptom.DuplicateSymptomException;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
+import jakarta.validation.Valid;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -36,13 +37,13 @@ public class SymptomController {
     }
 
     @PostMapping
-    public ResponseEntity<SymptomResponse> create(@RequestBody CreateSymptomRequest request) {
+    public ResponseEntity<SymptomResponse> create(@Valid @RequestBody CreateSymptomRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(SymptomResponse.from(service.create(CurrentPatient.id(), request.date(), request.symptom())));
     }
 
     @PatchMapping("/{id}")
     public ResponseEntity<SymptomResponse> update(@PathVariable long id,
-                                                 @RequestBody UpdateSymptomRequest request) {
+                                                 @Valid @RequestBody UpdateSymptomRequest request) {
         return service.update(CurrentPatient.id(), id, request.symptom())
                 .map(SymptomResponse::from)
                 .map(ResponseEntity::ok)

@@ -29,7 +29,9 @@ class ContraceptiveControllerTest {
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 new PatientIdentity(patient, selected.plusSeconds(3600)), null, List.of()));
         service = mock(ContraceptiveService.class);
-        mvc = MockMvcBuilders.standaloneSetup(new ContraceptiveController(service)).build();
+        mvc = MockMvcBuilders.standaloneSetup(new ContraceptiveController(service))
+                .setControllerAdvice(new ar.edu.itba.cicla.webapp.config.RequestValidationExceptionHandler())
+                .build();
     }
 
     @AfterEach
@@ -85,10 +87,10 @@ class ContraceptiveControllerTest {
 
     @Test
     void validationReturnsFieldErrors() throws Exception {
-        when(service.select(1, null, null)).thenThrow(new ContraceptiveValidationException(Map.of("methodCode", "Obligatorio")));
         mvc.perform(put("/api/contraception/current").contentType("application/json").content("{}"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
-                .andExpect(jsonPath("$.fieldErrors.methodCode").value("Obligatorio"));
+                .andExpect(jsonPath("$.fieldErrors.methodCode").value("Elegí un método anticonceptivo."));
+        verifyNoInteractions(service);
     }
 
     @ParameterizedTest

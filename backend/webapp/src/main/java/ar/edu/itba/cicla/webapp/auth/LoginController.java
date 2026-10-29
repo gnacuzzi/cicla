@@ -4,6 +4,7 @@ import ar.edu.itba.cicla.interfaces.auth.LoginService;
 import ar.edu.itba.cicla.interfaces.auth.PatientAccountService;
 import ar.edu.itba.cicla.model.auth.PatientIdentity;
 import ar.edu.itba.cicla.model.auth.RegistrationException;
+import jakarta.validation.Valid;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -22,7 +23,7 @@ public class LoginController {
     }
 
     @PostMapping("/login")
-    public LoginResponse login(@RequestBody LoginRequest request) {
+    public LoginResponse login(@Valid @RequestBody LoginRequest request) {
         var result = service.login(request.toCredentials());
         return LoginResponse.from(result, patientService.findAgeByPatientId(result.patient().id()).orElse(null));
     }
@@ -40,7 +41,8 @@ public class LoginController {
     }
 
     @PatchMapping("/me")
-    public PatientResponse updateProfile(Authentication authentication, @RequestBody UpdatePatientRequest request) {
+    public PatientResponse updateProfile(Authentication authentication,
+                                         @Valid @RequestBody UpdatePatientRequest request) {
         var identity = (PatientIdentity) authentication.getPrincipal();
         var patient = patientService.updateProfile(identity.patient().id(), request.toData());
         return PatientResponse.from(patient, patientService.findAgeByPatientId(patient.id()).orElse(null));

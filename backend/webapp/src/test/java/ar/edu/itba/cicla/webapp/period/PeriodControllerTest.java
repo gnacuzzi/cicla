@@ -35,7 +35,9 @@ class PeriodControllerTest {
                 UsernamePasswordAuthenticationToken.authenticated(identity, null, List.of()));
         dao = mock(PeriodDao.class);
         var clock = Clock.fixed(Instant.parse("2030-01-01T12:00:00Z"), ZoneOffset.UTC);
-        mvc = MockMvcBuilders.standaloneSetup(new PeriodController(new PeriodServiceImpl(dao, clock))).build();
+        mvc = MockMvcBuilders.standaloneSetup(new PeriodController(new PeriodServiceImpl(dao, clock)))
+                .setControllerAdvice(new ar.edu.itba.cicla.webapp.config.RequestValidationExceptionHandler())
+                .build();
     }
 
     @AfterEach

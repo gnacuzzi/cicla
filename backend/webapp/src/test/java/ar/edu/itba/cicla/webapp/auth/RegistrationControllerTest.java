@@ -32,7 +32,9 @@ class RegistrationControllerTest {
         when(repository.create(anyString(), anyString(), any(), anyString(), anyString())).thenReturn(2L);
         var service = new RegistrationServiceImpl(repository, new SpringPasswordHasher(encoder),
                 Clock.fixed(Instant.parse("2026-10-10T12:00:00Z"), ZoneOffset.UTC), mock(VerificationService.class));
-        mvc = MockMvcBuilders.standaloneSetup(new RegistrationController(service)).build();
+        mvc = MockMvcBuilders.standaloneSetup(new RegistrationController(service))
+                .setControllerAdvice(new ar.edu.itba.cicla.webapp.config.RequestValidationExceptionHandler())
+                .build();
     }
 
     private java.util.HashMap<String, String> valid() {

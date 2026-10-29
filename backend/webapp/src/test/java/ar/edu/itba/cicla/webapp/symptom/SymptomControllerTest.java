@@ -106,7 +106,9 @@ class SymptomControllerTest {
     }
 
     private MockMvc mvc(SymptomDao repository) {
-        return MockMvcBuilders.standaloneSetup(new SymptomController(new SymptomServiceImpl(repository))).build();
+        return MockMvcBuilders.standaloneSetup(new SymptomController(new SymptomServiceImpl(repository)))
+                .setControllerAdvice(new ar.edu.itba.cicla.webapp.config.RequestValidationExceptionHandler())
+                .build();
     }
     private static class StubSymptomDao implements SymptomDao {
         @Override public List<SymptomRecord> findInRange(long patientId, LocalDate startDate, LocalDate endDate) {

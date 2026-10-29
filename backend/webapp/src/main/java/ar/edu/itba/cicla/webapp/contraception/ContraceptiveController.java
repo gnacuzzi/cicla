@@ -3,6 +3,7 @@ package ar.edu.itba.cicla.webapp.contraception;
 import ar.edu.itba.cicla.interfaces.contraception.ContraceptiveService;
 import ar.edu.itba.cicla.model.contraception.ContraceptiveValidationException;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
+import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -41,7 +42,7 @@ public class ContraceptiveController {
     }
 
     @PutMapping("/current")
-    public ResponseEntity<?> select(@RequestBody SelectContraceptiveRequest request) {
+    public ResponseEntity<?> select(@Valid @RequestBody SelectContraceptiveRequest request) {
         return service.select(CurrentPatient.id(), request.methodCode(), request.methodName())
                 .<ResponseEntity<?>>map(selection -> ResponseEntity.ok(ContraceptiveSelectionResponse.from(selection)))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ContraceptiveErrorResponse(

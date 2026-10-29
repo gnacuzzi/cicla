@@ -3,6 +3,10 @@ package ar.edu.itba.cicla.webapp.auth;
 import ar.edu.itba.cicla.interfaces.auth.PasswordResetService;
 import ar.edu.itba.cicla.model.auth.PasswordResetResult;
 import ar.edu.itba.cicla.model.auth.RegistrationException;
+import ar.edu.itba.cicla.webapp.config.validation.NormalizedEmail;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -16,7 +20,7 @@ public class PasswordResetController {
     public PasswordResetController(PasswordResetService service) { this.service = service; }
 
     @PostMapping("/forgot-password")
-    public ResponseEntity<?> request(@RequestBody RecoveryRequest request) {
+    public ResponseEntity<?> request(@Valid @RequestBody RecoveryRequest request) {
         service.request(request.email());
         return ResponseEntity.accepted().header("Cache-Control", "no-store").body(Map.of(
                 "code", "PASSWORD_RESET_REQUESTED",
@@ -29,7 +33,7 @@ public class PasswordResetController {
     }
 
     @PostMapping("/reset-password")
-    public ResponseEntity<?> reset(@RequestBody ResetRequest request) {
+    public ResponseEntity<?> reset(@Valid @RequestBody ResetRequest request) {
         return result(service.reset(request.token(), request.password()));
     }
 
@@ -67,11 +71,20 @@ public class PasswordResetController {
                 new RegistrationController.RegistrationError("INVALID_REQUEST", "Revisá los datos del formulario.", Map.of()));
     }
 
-    public record RecoveryRequest(String email) {
+    public record RecoveryRequest(
+            @NotBlank(message = "Debés completar el email.")
+            @Size(max = 254, message = "El email no puede superar los 254 caracteres.")
+            @NormalizedEmail
+            String email) {
         @Override public String toString() { return "RecoveryRequest[redacted]"; }
     }
 
-    public record ResetRequest(String token, String password) {
+    public record ResetRequest(
+            @NotBlank(message = "El enlace de recuperación no es válido.") String token,
+            @NotBlank(message = "Ingresá una contraseña.")
+            @Size(min = 8, message = "La contraseña debe tener al menos 8 caracteres.")
+            @Size(max = 128, message = "La contraseña no puede superar los 128 caracteres.")
+            String password) {
         @Override public String toString() { return "ResetRequest[redacted]"; }
     }
 }

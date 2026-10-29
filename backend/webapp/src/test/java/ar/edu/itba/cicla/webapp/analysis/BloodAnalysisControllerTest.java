@@ -86,6 +86,7 @@ class BloodAnalysisControllerTest {
                 .registerModule(new JavaTimeModule())
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         mvc = MockMvcBuilders.standaloneSetup(new BloodAnalysisController(service))
+                .setControllerAdvice(new ar.edu.itba.cicla.webapp.config.RequestValidationExceptionHandler())
                 .setMessageConverters(new ByteArrayHttpMessageConverter(),
                         new MappingJackson2HttpMessageConverter(json))
                 .build();
@@ -483,7 +484,8 @@ class BloodAnalysisControllerTest {
                         .contentType("application/json")
                         .content("{\"analysisDate\":\"2026-10-11\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.results").value("Los resultados son obligatorios."));
 
         verifyNoInteractions(service);
     }
@@ -540,7 +542,8 @@ class BloodAnalysisControllerTest {
                         .contentType("application/json")
                         .content("{\"analysisDate\":\"2026-10-11\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.results").value("Los resultados son obligatorios."));
 
         verifyNoInteractions(service);
     }

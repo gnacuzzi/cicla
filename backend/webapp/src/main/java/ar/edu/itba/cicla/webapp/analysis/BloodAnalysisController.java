@@ -9,6 +9,7 @@ import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
+import jakarta.validation.Valid;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -96,7 +97,7 @@ public class BloodAnalysisController {
 
     @PatchMapping("/{analysisId}")
     public ResponseEntity<?> update(@PathVariable long analysisId,
-                                    @RequestBody UpdateBloodAnalysisRequest request) {
+                                    @Valid @RequestBody UpdateBloodAnalysisRequest request) {
         long patientId = CurrentPatient.id();
         List<PendingAnalysisResultUpdate> updates = request.toUpdates();
         Optional<BloodAnalysis> current = service.findById(patientId, analysisId);
@@ -112,7 +113,7 @@ public class BloodAnalysisController {
 
     @PutMapping("/{analysisId}/confirmation")
     public ResponseEntity<?> confirm(@PathVariable long analysisId,
-                                     @RequestBody UpdateBloodAnalysisRequest request) {
+                                     @Valid @RequestBody UpdateBloodAnalysisRequest request) {
         try {
             return service.confirm(CurrentPatient.id(), analysisId, request.analysisDate(), request.toResults())
                     .<ResponseEntity<?>>map(analysis -> ResponseEntity.ok(BloodAnalysisResponse.from(analysis)))

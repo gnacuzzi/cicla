@@ -32,7 +32,9 @@ class SymptomMutationControllerTest {
         SecurityContextHolder.getContext().setAuthentication(
                 UsernamePasswordAuthenticationToken.authenticated(identity, null, List.of()));
         service = mock(SymptomService.class);
-        mvc = MockMvcBuilders.standaloneSetup(new SymptomController(service)).build();
+        mvc = MockMvcBuilders.standaloneSetup(new SymptomController(service))
+                .setControllerAdvice(new ar.edu.itba.cicla.webapp.config.RequestValidationExceptionHandler())
+                .build();
     }
 
     @AfterEach
