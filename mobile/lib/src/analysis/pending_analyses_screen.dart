@@ -47,7 +47,7 @@ class _PendingAnalysesScreenState extends State<PendingAnalysesScreen> {
   }
 
   Future<void> _review(BloodAnalysis analysis) async {
-    await Navigator.of(context).push<void>(
+    final confirmed = await Navigator.of(context).push<BloodAnalysis>(
       MaterialPageRoute(
         builder: (_) => BloodAnalysisReviewScreen(
           apiClient: widget.apiClient,
@@ -55,7 +55,13 @@ class _PendingAnalysesScreenState extends State<PendingAnalysesScreen> {
         ),
       ),
     );
-    if (mounted) await _load();
+    if (!mounted) return;
+    // A confirmed analysis is shown from Estudios, not over this list.
+    if (confirmed != null) {
+      Navigator.of(context).pop(confirmed);
+      return;
+    }
+    await _load();
   }
 
   Future<void> _delete(BloodAnalysis analysis) async {

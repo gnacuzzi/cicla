@@ -5,6 +5,43 @@ import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// Opens the review over a launcher; [popped] receives what it closes with.
+Future<void> _pushReview(
+  WidgetTester tester,
+  CiclaApiClient api,
+  BloodAnalysis analysis,
+  List<BloodAnalysis?> popped,
+) async {
+  await tester.binding.setSurfaceSize(const Size(390, 844));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildCiclaTheme(),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () async => popped.add(
+                await Navigator.of(context).push<BloodAnalysis>(
+                  MaterialPageRoute(
+                    builder: (_) => BloodAnalysisReviewScreen(
+                      apiClient: api,
+                      analysis: analysis,
+                    ),
+                  ),
+                ),
+              ),
+              child: const Text('Abrir revisión'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Abrir revisión'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('shows extracted data beside warnings and preserves bounds', (
     tester,
@@ -311,21 +348,12 @@ void main() {
     expect(find.byKey(const Key('result-value-501')), findsNothing);
   });
 
-  testWidgets('confirms the reviewed study and opens its confirmed detail', (
+  testWidgets('confirms the reviewed study and returns it to its caller', (
     tester,
   ) async {
     final api = _ReviewApi();
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildCiclaTheme(),
-        home: BloodAnalysisReviewScreen(
-          apiClient: api,
-          analysis: _numericPendingAnalysis,
-        ),
-      ),
-    );
+    final popped = <BloodAnalysis?>[];
+    await _pushReview(tester, api, _numericPendingAnalysis, popped);
 
     await tester.tap(find.byKey(const Key('request-analysis-confirmation')));
     await tester.pumpAndSettle();
@@ -345,24 +373,22 @@ void main() {
     expect(api.confirmationCount, 1);
     expect(api.confirmedResults, hasLength(1));
     expect(api.confirmedResults.single.originalName, 'Glucosa');
-    expect(find.text('Análisis'), findsOneWidget);
-    expect(find.text('ANÁLISIS DE SANGRE'), findsOneWidget);
+    // Estudios opens the detail, so leaving it returns to the list.
+    expect(find.byType(BloodAnalysisReviewScreen), findsNothing);
+    expect(popped.single!.id, _numericPendingAnalysis.id);
+    expect(popped.single!.status, 'CONFIRMED');
   });
 
   testWidgets('allows confirmation when a result has no reference range', (
     tester,
   ) async {
     final api = _ReviewApi();
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildCiclaTheme(),
-        home: BloodAnalysisReviewScreen(
-          apiClient: api,
-          analysis: _pendingAnalysisWithoutReferenceRange,
-        ),
-      ),
+    final popped = <BloodAnalysis?>[];
+    await _pushReview(
+      tester,
+      api,
+      _pendingAnalysisWithoutReferenceRange,
+      popped,
     );
 
     await tester.tap(find.byKey(const Key('request-analysis-confirmation')));
@@ -374,7 +400,7 @@ void main() {
 
     expect(api.confirmationCount, 1);
     expect(api.confirmedResults.single.referenceRange, isNull);
-    expect(find.text('ANÁLISIS DE SANGRE'), findsOneWidget);
+    expect(popped.single!.status, 'CONFIRMED');
   });
 
   testWidgets('requires complete data before opening confirmation', (

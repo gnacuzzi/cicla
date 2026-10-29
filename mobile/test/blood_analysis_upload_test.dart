@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cicla_mobile/src/analysis/blood_analysis_history_screen.dart';
+import 'package:cicla_mobile/src/analysis/blood_analysis_review_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_upload_screen.dart';
 import 'package:cicla_mobile/src/analysis/selected_pdf.dart';
 import 'package:cicla_mobile/src/analysis/study_form_fields.dart';
@@ -343,6 +344,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Revisar análisis'), findsOneWidget);
     expect(find.byKey(const Key('review-no-results')), findsOneWidget);
+  });
+
+  testWidgets('a review confirmed after uploading closes the upload with it', (
+    tester,
+  ) async {
+    final api = _UploadApi();
+    final popped = <Object?>[];
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final picks = <SelectedPdf?>[_pdf('laboratorio.pdf')];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCiclaTheme(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () async => popped.add(
+                  await Navigator.of(context).push<Object>(
+                    MaterialPageRoute(
+                      builder: (_) => BloodAnalysisUploadScreen(
+                        apiClient: api,
+                        pickPdf: () async => picks.removeAt(0),
+                        newKey: () => 'key-1',
+                      ),
+                    ),
+                  ),
+                ),
+                child: const Text('Abrir carga'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Abrir carga'));
+    await tester.pumpAndSettle();
+    await _chooseType(tester, bloodAnalysisType);
+    await _choose(tester);
+    await _submit(tester);
+    await tester.tap(find.byKey(const Key('review-uploaded-analysis')));
+    await tester.pumpAndSettle();
+    // The review closes with the confirmed analysis (see its own tests).
+    final confirmed = pendingAnalysis(resultId: 501, value: '92');
+    Navigator.of(tester.element(find.byType(BloodAnalysisReviewScreen)))
+        .pop(confirmed);
+    await tester.pumpAndSettle();
+    expect(find.byType(BloodAnalysisUploadScreen), findsNothing);
+    expect(popped, [confirmed]);
+    expect(api.requestedAnalysisIds, isEmpty);
   });
 
   testWidgets('reloads the uploaded analysis after returning from review', (

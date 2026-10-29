@@ -246,7 +246,7 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
   Future<void> _review() async {
     final analysis = _uploaded;
     if (analysis == null) return;
-    await Navigator.of(context).push<void>(
+    final confirmed = await Navigator.of(context).push<BloodAnalysis>(
       MaterialPageRoute(
         builder: (_) => BloodAnalysisReviewScreen(
           apiClient: widget.apiClient,
@@ -255,6 +255,11 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
       ),
     );
     if (!mounted) return;
+    // A confirmed analysis is shown from Estudios, not over this upload.
+    if (confirmed != null) {
+      Navigator.of(context).pop(confirmed);
+      return;
+    }
     try {
       final updated = await widget.apiClient.getBloodAnalysis(analysis.id);
       if (mounted) setState(() => _uploaded = updated);

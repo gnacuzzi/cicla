@@ -9,7 +9,6 @@ import '../theme/cicla_banner.dart';
 import '../theme/cicla_theme.dart';
 import '../validation/form_limits.dart';
 import 'analysis_form_validator.dart';
-import 'blood_analysis_detail_screen.dart';
 import 'blood_analysis_document_screen.dart';
 import 'file_size_label.dart';
 import 'study_style.dart';
@@ -283,15 +282,8 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
         analysisDate: _analysisDate!,
         results: _results.map((result) => result.toUpdate()).toList(),
       );
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement<void, void>(
-        MaterialPageRoute(
-          builder: (_) => BloodAnalysisDetailScreen(
-            apiClient: widget.apiClient,
-            analysisId: confirmed.id,
-          ),
-        ),
-      );
+      // Estudios opens its detail, so leaving it returns to the list.
+      if (mounted) Navigator.of(context).pop(confirmed);
     } on BloodAnalysisApiException catch (error) {
       if (mounted) {
         setState(() {

@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:cicla_mobile/src/analysis/blood_analysis_document_screen.dart';
 import 'package:cicla_mobile/src/analysis/blood_analysis_history_screen.dart';
+import 'package:cicla_mobile/src/analysis/pending_analyses_screen.dart';
+import 'package:cicla_mobile/src/analysis/blood_analysis_detail_screen.dart';
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
@@ -269,6 +271,46 @@ void main() {
     expect(find.text('pendiente.pdf'), findsOneWidget);
   });
 
+  testWidgets('confirming a pending analysis opens its detail over Estudios', (
+    tester,
+  ) async {
+    final api = _AnalysisHistoryApi()
+      ..pendingAnalyses = [pendingAnalysis(resultId: 501, value: '92')];
+    await showAnalysisHistory(tester, api);
+    await tester.tap(find.byKey(const Key('open-pending-analyses')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('review-pending-analysis-37')));
+    await tester.pumpAndSettle();
+    final confirm = find.byKey(const Key('request-analysis-confirmation'));
+    await tester.ensureVisible(confirm);
+    await tester.pumpAndSettle();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-analysis')));
+    await tester.pumpAndSettle();
+    expect(api.confirmedIds, [37]);
+    expect(
+      tester
+          .widget<BloodAnalysisDetailScreen>(
+            find.byType(BloodAnalysisDetailScreen),
+          )
+          .analysisId,
+      37,
+    );
+    expect(
+      find.byType(PendingAnalysesScreen, skipOffstage: false),
+      findsNothing,
+    );
+
+    // Leaving the detail returns to the updated list, not to Pendientes.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(BloodAnalysisDetailScreen), findsNothing);
+    expect(find.text('Estudios'), findsOneWidget);
+    expect(find.byKey(const Key('blood-analysis-37')), findsOneWidget);
+    expect(find.byKey(const Key('open-pending-analyses')), findsNothing);
+  });
+
   testWidgets('a pending PDF can be deleted after confirming', (tester) async {
     final api = _AnalysisHistoryApi()
       ..pendingAnalyses = [pendingAnalysis(resultId: 501, value: '92')];
@@ -513,6 +555,34 @@ class _AnalysisHistoryApi extends CiclaApiClient {
   Future<List<BloodAnalysis>> getPendingBloodAnalyses() async {
     if (fail) throw const CiclaApiException('Offline');
     return pendingAnalyses;
+  }
+
+  final List<int> confirmedIds = [];
+
+  @override
+  Future<BloodAnalysis> confirmBloodAnalysis({
+    required int analysisId,
+    required DateTime analysisDate,
+    required List<BloodAnalysisResultUpdate> results,
+  }) async {
+    confirmedIds.add(analysisId);
+    final pending = pendingAnalyses.singleWhere(
+      (analysis) => analysis.id == analysisId,
+    );
+    final confirmed = BloodAnalysis(
+      id: analysisId,
+      status: 'CONFIRMED',
+      extractionStatus: pending.extractionStatus,
+      analysisDate: analysisDate.toIso8601String().split('T').first,
+      document: pending.document,
+      results: pending.results,
+    );
+    pendingAnalyses = [
+      for (final analysis in pendingAnalyses)
+        if (analysis.id != analysisId) analysis,
+    ];
+    analyses = [...analyses, confirmed];
+    return confirmed;
   }
 
   @override

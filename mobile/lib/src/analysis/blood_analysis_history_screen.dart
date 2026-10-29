@@ -87,21 +87,31 @@ class _BloodAnalysisHistoryScreenState
   }
 
   Future<void> _openPending() async {
-    await Navigator.of(context).push<void>(
+    final result = await Navigator.of(context).push<BloodAnalysis>(
       MaterialPageRoute(
         builder: (_) => PendingAnalysesScreen(apiClient: widget.apiClient),
       ),
     );
-    if (mounted) await _load();
+    await _afterReview(result);
   }
 
   Future<void> _openUpload() async {
-    await Navigator.of(context).push<bool>(
+    final result = await Navigator.of(context).push<Object>(
       MaterialPageRoute(
         builder: (_) => BloodAnalysisUploadScreen(apiClient: widget.apiClient),
       ),
     );
-    if (mounted) await _load();
+    await _afterReview(result);
+  }
+
+  /// Reloads the list and, when an analysis was just confirmed, opens its
+  /// detail over it, so leaving the detail returns here.
+  Future<void> _afterReview(Object? result) async {
+    if (!mounted) return;
+    await _load();
+    if (mounted && result is BloodAnalysis) {
+      await _open(StudyListEntry.analysis(result));
+    }
   }
 
   @override
