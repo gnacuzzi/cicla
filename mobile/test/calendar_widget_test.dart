@@ -109,7 +109,8 @@ void main() {
         const PeriodRegistration(id: 1, patientId: 1, startDate: '2026-10-05'),
       ],
     );
-    await showCalendar(tester, api);
+    // Days after today cannot be selected.
+    await showCalendar(tester, api, today: DateTime(2026, 10, 21));
     await selectDay(tester, '2026-10-06');
     expect(find.byType(BottomSheet), findsNothing);
     expect(find.text('Martes 6 de octubre'), findsOneWidget);
@@ -153,6 +154,43 @@ void main() {
     expect(find.text('Editar períodos'), findsOneWidget);
   });
 
+  testWidgets('the calendar never moves past the current month', (
+    tester,
+  ) async {
+    final api = _CalendarApi();
+    await showCalendar(tester, api); // Today is 8 October 2026.
+    String month() =>
+        tester.widget<Text>(find.byKey(const Key('month-label'))).data!;
+    IconButton next() =>
+        tester.widget<IconButton>(find.byKey(const Key('next-month')));
+    expect(month(), 'Octubre');
+    expect(next().onPressed, isNull);
+
+    // Swiping towards the future does not move either.
+    await tester.drag(
+      find.byKey(const Key('calendar-grid')),
+      const Offset(-300, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(month(), 'Octubre');
+
+    // Future days are shown but cannot be chosen.
+    await tester.tap(find.byKey(const Key('day-2026-10-20')));
+    await tester.pumpAndSettle();
+    expect(find.text('Jueves 8 de octubre'), findsOneWidget);
+    expect(find.text('Martes 20 de octubre'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('previous-month')));
+    await tester.pumpAndSettle();
+    expect(month(), 'Septiembre');
+    expect(next().onPressed, isNotNull);
+    await tester.tap(find.byKey(const Key('next-month')));
+    await tester.pumpAndSettle();
+    expect(month(), 'Octubre');
+    expect(next().onPressed, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the cycle card in Inicio opens the calendar tab', (
     tester,
   ) async {
@@ -185,7 +223,7 @@ void main() {
         const PeriodRegistration(id: 1, patientId: 1, startDate: '2026-09-28'),
       ],
     );
-    await showCalendar(tester, api);
+    await showCalendar(tester, api, today: DateTime(2026, 10, 21));
     await tester.tap(find.byTooltip('Historial de períodos'));
     await tester.pumpAndSettle();
     expect(find.text('1 período registrado'), findsOneWidget);
@@ -270,7 +308,7 @@ void main() {
         ),
       ],
     );
-    await showCalendar(tester, api, today: DateTime(2027, 1, 1));
+    await showCalendar(tester, api, today: DateTime(2027, 1, 5));
     for (final date in [
       '2026-12-30',
       '2026-12-31',

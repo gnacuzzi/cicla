@@ -120,8 +120,14 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
     }
   }
 
+  /// Like the date pickers, the calendar never shows months after today's.
+  bool get _onCurrentMonth =>
+      _month.year == _today.year && _month.month == _today.month;
+
   void _moveMonth(int step) {
-    setState(() => _month = DateTime(_month.year, _month.month + step));
+    final target = DateTime(_month.year, _month.month + step);
+    if (target.isAfter(DateTime(_today.year, _today.month))) return;
+    setState(() => _month = target);
   }
 
   void _goToToday() {
@@ -277,7 +283,9 @@ class _CycleCalendarScreenState extends State<CycleCalendarScreen> {
                             buttonKey: const Key('next-month'),
                             tooltip: 'Mes siguiente',
                             icon: Icons.chevron_right_rounded,
-                            onPressed: () => _moveMonth(1),
+                            onPressed: _onCurrentMonth
+                                ? null
+                                : () => _moveMonth(1),
                           ),
                         ],
                       ),
@@ -412,7 +420,7 @@ class _MonthButton extends StatelessWidget {
   final Key buttonKey;
   final String tooltip;
   final IconData icon;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) => IconButton(
@@ -421,6 +429,7 @@ class _MonthButton extends StatelessWidget {
     onPressed: onPressed,
     style: IconButton.styleFrom(
       backgroundColor: CiclaColors.surfaceSoft,
+      disabledBackgroundColor: CiclaColors.surfaceSoft.withValues(alpha: 0.5),
       minimumSize: const Size(44, 44),
     ),
     icon: Icon(icon),
@@ -599,6 +608,9 @@ class _CalendarGrid extends StatelessWidget {
         final isStart = periodStarts.contains(date);
         final isToday = date == today;
         final isSelected = date == selected;
+        // Future days are shown, as in the date pickers, but cannot be chosen.
+        final future = date.isAfter(today);
+        final onTap = onDayTap == null || future ? null : () => onDayTap!(date);
         final fade = inMonth ? 1.0 : 0.45;
         final background = isToday
             ? CiclaColors.primary
@@ -609,6 +621,8 @@ class _CalendarGrid extends StatelessWidget {
             ? CiclaColors.surface
             : registered
             ? CiclaColors.menstruation.withValues(alpha: inMonth ? 1 : 0.6)
+            : future
+            ? _futureDay
             : inMonth
             ? CiclaColors.text
             : CiclaColors.muted.withValues(alpha: 0.55);
@@ -630,7 +644,7 @@ class _CalendarGrid extends StatelessWidget {
                   : ''}',
           button: true,
           selected: isSelected,
-          enabled: onDayTap != null,
+          enabled: onTap != null,
           excludeSemantics: true,
           child: Material(
             color: background,
@@ -638,7 +652,7 @@ class _CalendarGrid extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               key: Key('day-${dateKey(date)}'),
-              onTap: onDayTap == null ? null : () => onDayTap!(date),
+              onTap: onTap,
               child: Center(
                 child: Text(
                   '${date.day}',
@@ -658,6 +672,9 @@ class _CalendarGrid extends StatelessWidget {
     );
   }
 }
+
+/// The date pickers' color for days that cannot be chosen.
+const _futureDay = Color(0xFFC9BDC3);
 
 class _Legend extends StatelessWidget {
   const _Legend({required this.label, this.fill, this.ring});
