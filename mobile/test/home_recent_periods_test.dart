@@ -260,4 +260,65 @@ void main() {
     expect(_row(2), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a period open in Inicio follows edits made in Calendario', (
+    tester,
+  ) async {
+    final api = _Api([_period(1, '2026-10-01'), _period(2, '2026-09-01')]);
+    await _showApp(tester, api);
+    await _tap(tester, _row(1));
+    expect(find.text('1 – 5 de octubre de 2026'), findsOneWidget);
+
+    // Lengthen it from the calendar, in the other tab.
+    await _openTab(tester, 'calendario');
+    await _tap(tester, find.byKey(const Key('day-2026-10-02')));
+    await _tap(tester, find.byKey(const Key('day-period-action')));
+    await _tap(tester, find.byKey(const Key('edit-day-2026-10-07')));
+    await _tap(tester, find.byKey(const Key('save-periods')));
+
+    // Back in Inicio the detail already shows the new length.
+    await _openTab(tester, 'inicio');
+    expect(find.byType(PeriodDetailScreen), findsOneWidget);
+    expect(find.text('1 – 7 de octubre de 2026'), findsOneWidget);
+    expect(find.text('1 – 5 de octubre de 2026'), findsNothing);
+
+    // Deleted elsewhere, the detail closes and Inicio is shown.
+    await _openTab(tester, 'calendario');
+    await _tap(tester, find.byTooltip('Historial de períodos'));
+    await _tap(tester, find.byKey(const Key('history-period-1')));
+    await _tap(tester, find.byTooltip('Eliminar período'));
+    await _tap(tester, find.text('Eliminar'));
+    await _openTab(tester, 'inicio');
+    expect(find.byType(PeriodDetailScreen), findsNothing);
+    await tester.ensureVisible(find.byKey(const Key('recent-periods')));
+    expect(_row(1), findsNothing);
+    expect(_row(2), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the period history open in Inicio follows edits elsewhere', (
+    tester,
+  ) async {
+    final api = _Api([_period(1, '2026-10-01'), _period(2, '2026-09-01')]);
+    await _showApp(tester, api);
+    await _tap(tester, find.text('Ver todos'));
+    final first = find.byKey(const Key('history-period-1'));
+    expect(
+      find.descendant(of: first, matching: find.text('1 – 5 de octubre')),
+      findsOneWidget,
+    );
+
+    await _openTab(tester, 'calendario');
+    await _tap(tester, find.byKey(const Key('day-2026-10-02')));
+    await _tap(tester, find.byKey(const Key('day-period-action')));
+    await _tap(tester, find.byKey(const Key('edit-day-2026-10-07')));
+    await _tap(tester, find.byKey(const Key('save-periods')));
+
+    await _openTab(tester, 'inicio');
+    expect(
+      find.descendant(of: first, matching: find.text('1 – 7 de octubre')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

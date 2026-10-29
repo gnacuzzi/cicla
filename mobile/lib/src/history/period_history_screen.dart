@@ -5,6 +5,7 @@ import '../calendar/calendar_dates.dart';
 import '../theme/cicla_app_bar.dart';
 import '../theme/cicla_theme.dart';
 import '../theme/cicla_feedback_panel.dart';
+import '../home/cycle_sync.dart';
 import 'period_detail_screen.dart';
 import 'period_row.dart';
 
@@ -21,6 +22,7 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
   List<PeriodRegistration> _periods = [];
   bool _loading = true;
   bool _failed = false;
+  CycleSync? _sync;
 
   @override
   void initState() {
@@ -28,9 +30,27 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
     _load();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final sync = CycleSyncScope.maybeOf(context);
+    if (sync == _sync) return;
+    _sync?.revision.removeListener(_load);
+    _sync = sync?..revision.addListener(_load);
+  }
+
+  @override
+  void dispose() {
+    _sync?.revision.removeListener(_load);
+    super.dispose();
+  }
+
+  /// Reloads in place: once the list is shown, it stays until the new one
+  /// arrives, so an edit elsewhere shows up without a spinner.
   Future<void> _load() async {
+    final shown = !_loading && !_failed;
     setState(() {
-      _loading = true;
+      _loading = !shown;
       _failed = false;
     });
     try {

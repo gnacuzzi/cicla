@@ -227,10 +227,10 @@ void main() {
       await _show(tester, PeriodHistoryScreen(apiClient: api));
       await _tap(tester, find.byKey(const Key('history-period-7')));
       await _tap(tester, find.byTooltip('Eliminar período'));
-      // Deleting a period keeps the symptoms registered on its days.
+      // Deleting a period keeps its symptoms, so the dialog doesn't warn.
       expect(
-        find.textContaining(
-          'Los síntomas que registraste esos días se conservan.',
+        find.text(
+          'Se eliminará este período. Esta acción no se puede deshacer.',
         ),
         findsOneWidget,
       );

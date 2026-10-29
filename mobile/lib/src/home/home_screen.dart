@@ -62,8 +62,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadPeriods() async {
     final version = ++_loadVersion;
+    // After the first load, a reload keeps the cycle shown until it changes.
+    final shown = _summary != null && !_failed;
     setState(() {
-      _loading = true;
+      _loading = !shown;
       _failed = false;
       _summaryFailed = false;
     });

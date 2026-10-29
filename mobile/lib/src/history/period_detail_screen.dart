@@ -5,6 +5,7 @@ import '../calendar/calendar_dates.dart';
 import '../symptoms/symptom_screen.dart';
 import '../calendar/period_calendar_editor.dart';
 import '../calendar/period_delete_dialog.dart';
+import '../home/cycle_sync.dart';
 import '../theme/cicla_app_bar.dart';
 import '../theme/cicla_theme.dart';
 import '../theme/cicla_feedback_panel.dart';
@@ -30,12 +31,77 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
   bool _loading = true;
   bool _failed = false;
   int _loadVersion = 0;
+  CycleSync? _sync;
+  int _seenRevision = 0;
 
   @override
   void initState() {
     super.initState();
     _period = widget.period;
     _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final sync = CycleSyncScope.maybeOf(context);
+    if (sync == _sync) return;
+    _sync?.revision.removeListener(_onPeriodsChanged);
+    _sync = sync?..revision.addListener(_onPeriodsChanged);
+    _seenRevision = sync?.revision.value ?? 0;
+  }
+
+  @override
+  void dispose() {
+    _sync?.revision.removeListener(_onPeriodsChanged);
+    super.dispose();
+  }
+
+  /// Another screen, maybe in another tab, edited or deleted periods.
+  void _onPeriodsChanged() {
+    final revision = _sync!.revision.value;
+    if (revision == _seenRevision) return;
+    _seenRevision = revision;
+    _refreshPeriod();
+  }
+
+  /// Tells the other screens that periods changed, without reacting to it.
+  void _announce() {
+    final sync = _sync;
+    if (sync == null) return;
+    _seenRevision = sync.revision.value + 1;
+    sync.periodsChanged();
+  }
+
+  /// Shows this period's current dates, or leaves when it no longer exists
+  /// (its days were removed or joined another period).
+  Future<void> _refreshPeriod() async {
+    final List<PeriodRegistration> periods;
+    try {
+      periods = await widget.apiClient.getPeriods();
+    } catch (_) {
+      return; // Keeps what is shown; pulling down retries.
+    }
+    if (!mounted) return;
+    final same = periods.where((period) => period.id == _period.id);
+    if (same.isEmpty) {
+      _leave();
+      return;
+    }
+    setState(() => _period = same.first);
+    await _load();
+  }
+
+  /// Returns to the screen it was opened from, even if another screen is
+  /// on top of it in its tab.
+  void _leave() {
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    if (route.isCurrent) {
+      Navigator.of(context).pop();
+    } else {
+      Navigator.of(context).removeRoute(route);
+    }
   }
 
   Future<void> _load() async {
@@ -71,7 +137,9 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
       _period,
       widget.apiClient,
     );
-    if (mounted && deleted) Navigator.of(context).pop();
+    if (!mounted || !deleted) return;
+    _announce();
+    Navigator.of(context).pop();
   }
 
   /// Edits in the shared period calendar; afterwards this period may have
@@ -83,15 +151,8 @@ class _PeriodDetailScreenState extends State<PeriodDetailScreen> {
       focus: _period.start,
     );
     if (!saved || !mounted) return;
-    final periods = await widget.apiClient.getPeriods();
-    if (!mounted) return;
-    final same = periods.where((period) => period.id == _period.id);
-    if (same.isEmpty) {
-      Navigator.of(context).pop();
-      return;
-    }
-    setState(() => _period = same.first);
-    await _load();
+    _announce();
+    await _refreshPeriod();
   }
 
   @override

@@ -125,28 +125,31 @@ class _CiclaShellState extends State<CiclaShell> {
   @override
   Widget build(BuildContext context) => Scaffold(
     key: const Key('cicla-shell'),
-    body: Stack(
-      children: [
-        for (var i = 0; i < _tabs.length; i++)
-          Offstage(
-            offstage: i != _index,
-            child: TickerMode(
-              enabled: i == _index,
-              child: !_visited.contains(i)
-                  ? const SizedBox.shrink()
-                  : NavigatorPopHandler(
-                      enabled: i == _index,
-                      onPopWithResult: (_) =>
-                          _navigators[i].currentState?.maybePop(),
-                      child: Navigator(
-                        key: _navigators[i],
-                        onGenerateRoute: (_) =>
-                            MaterialPageRoute(builder: (_) => _root(i)),
+    body: CycleSyncScope(
+      sync: _sync,
+      child: Stack(
+        children: [
+          for (var i = 0; i < _tabs.length; i++)
+            Offstage(
+              offstage: i != _index,
+              child: TickerMode(
+                enabled: i == _index,
+                child: !_visited.contains(i)
+                    ? const SizedBox.shrink()
+                    : NavigatorPopHandler(
+                        enabled: i == _index,
+                        onPopWithResult: (_) =>
+                            _navigators[i].currentState?.maybePop(),
+                        child: Navigator(
+                          key: _navigators[i],
+                          onGenerateRoute: (_) =>
+                              MaterialPageRoute(builder: (_) => _root(i)),
+                        ),
                       ),
-                    ),
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     ),
     bottomNavigationBar: _CiclaTabBar(index: _index, onSelect: _select),
   );

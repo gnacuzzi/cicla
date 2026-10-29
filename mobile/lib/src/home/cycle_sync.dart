@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 /// Keeps the shell's tabs in step.
 ///
@@ -18,4 +18,19 @@ class CycleSync {
     studies.dispose();
     history.dispose();
   }
+}
+
+/// Makes the shell's [CycleSync] reachable from screens pushed in any tab,
+/// such as a period's detail opened from Inicio or Historia.
+class CycleSyncScope extends InheritedWidget {
+  const CycleSyncScope({super.key, required this.sync, required super.child});
+
+  final CycleSync sync;
+
+  /// Null outside the shell, for example in a screen tested on its own.
+  static CycleSync? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<CycleSyncScope>()?.sync;
+
+  @override
+  bool updateShouldNotify(CycleSyncScope oldWidget) => sync != oldWidget.sync;
 }
