@@ -352,6 +352,51 @@ void main() {
     expect(updated.extractionIssues, isEmpty);
   });
 
+  test('preserves blood analysis validation errors by result field', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'code': 'VALIDATION_ERROR',
+            'message': 'Revisá los resultados del análisis.',
+            'fieldErrors': {
+              'results[0].value': 'Este resultado requiere un valor numérico.',
+            },
+          }),
+          400,
+        ),
+      ),
+    )..setAccessToken('test-token');
+
+    await expectLater(
+      client.updatePendingBloodAnalysis(
+        analysisId: 37,
+        analysisDate: DateTime(2026, 10, 11),
+        results: const [
+          BloodAnalysisResultUpdate(
+            id: 501,
+            originalName: 'Glucosa',
+            value: 'hola',
+            valueType: 'NUMERIC',
+            unit: 'mg/dL',
+            referenceRange: null,
+            classification: 'UNCLASSIFIED',
+          ),
+        ],
+      ),
+      throwsA(
+        isA<BloodAnalysisApiException>()
+            .having((error) => error.code, 'code', 'VALIDATION_ERROR')
+            .having(
+              (error) => error.fieldErrors['results[0].value'],
+              'field error',
+              'Este resultado requiere un valor numérico.',
+            ),
+      ),
+    );
+  });
+
   test('updates a confirmed analysis with its corrected data', () async {
     final client = CiclaApiClient(
       config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),

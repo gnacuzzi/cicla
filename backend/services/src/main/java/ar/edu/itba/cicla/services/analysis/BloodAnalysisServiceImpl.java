@@ -20,6 +20,7 @@ import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
+import ar.edu.itba.cicla.model.analysis.exception.BloodAnalysisValidationException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import java.time.LocalDate;
 import java.util.HashSet;
@@ -154,7 +155,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         requirePositive(analysisId, "analysisId");
         if (results == null) throw new IllegalArgumentException("results are required");
         if (analysisDate != null && analysisDate.isAfter(LocalDate.now())) {
-            throw new IllegalArgumentException("analysisDate must not be in the future");
+            throw validation("analysisDate", "La fecha del análisis no puede ser posterior a hoy.");
         }
         validateUpdates(results);
 
@@ -221,6 +222,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         requirePositive(patientId, "patientId");
         requirePositive(analysisId, "analysisId");
         validateConfirmation(analysisDate, results);
+        validateResultShapes(results);
         List<NewAnalysisResult> finalResults = classify(results);
 
         Optional<BloodAnalysis> current = dao.findById(patientId, analysisId);
@@ -321,9 +323,19 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         for (int index = 0; index < results.size(); index++) {
             PendingAnalysisResultUpdate update = updates.get(index);
             NewAnalysisResult result = results.get(index);
-            if (update.id() == null && (!hasText(result.originalName()) || !hasText(result.value()))) {
-                throw new IllegalArgumentException("new results require originalName and value");
+            if (update.id() == null && !hasText(result.originalName())) {
+                throw validation(index, "originalName", "Ingresá la denominación.");
             }
+            if (update.id() == null && !hasText(result.value())) {
+                throw validation(index, "value", "Ingresá el valor.");
+            }
+        }
+        validateResultShapes(results);
+    }
+
+    private static void validateResultShapes(List<NewAnalysisResult> results) {
+        for (int index = 0; index < results.size(); index++) {
+            NewAnalysisResult result = results.get(index);
             requireMaximumLength(result.originalName(), MAX_RESULT_NAME_LENGTH, "result originalName");
             requireMaximumLength(result.value(), MAX_RESULT_VALUE_LENGTH, "result value");
             requireMaximumLength(result.unit(), MAX_UNIT_LENGTH, "result unit");
@@ -334,30 +346,33 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
                         "reference maximum");
                 requireMaximumLength(result.referenceRange().originalText(), MAX_RANGE_TEXT_LENGTH,
                         "reference originalText");
-                validateRangeShape(result);
+                validateRangeShape(result, index);
             }
-            validateValueShape(result);
+            validateValueShape(result, index);
         }
     }
 
-    private static void validateValueShape(NewAnalysisResult result) {
+    private static void validateValueShape(NewAnalysisResult result, int index) {
         if (!hasText(result.value())) return;
         String value = result.value().strip();
-        boolean valid = switch (result.valueType()) {
-            case NUMERIC -> FragmentClassifier.kindOf(value) == FragmentClassifier.Kind.NUMBER
-                    && !FragmentClassifier.isBound(value) && !FragmentClassifier.isTiter(value);
-            case NUMERIC_BOUND -> FragmentClassifier.isBound(value);
-            case QUALITATIVE, UNKNOWN -> true;
-        };
-        if (!valid) throw new IllegalArgumentException("result value does not match valueType");
+        if (result.valueType() == AnalysisValueType.NUMERIC
+                && (FragmentClassifier.kindOf(value) != FragmentClassifier.Kind.NUMBER
+                || FragmentClassifier.isBound(value) || FragmentClassifier.isTiter(value))) {
+            throw validation(index, "value", "Este resultado requiere un valor numérico.");
+        }
+        if (result.valueType() == AnalysisValueType.NUMERIC_BOUND && !FragmentClassifier.isBound(value)) {
+            throw validation(index, "value", "Ingresá un límite, por ejemplo <5 o mayor a 90.");
+        }
     }
 
-    private static void validateRangeShape(NewAnalysisResult result) {
+    private static void validateRangeShape(NewAnalysisResult result, int index) {
         String minimum = result.referenceRange().minimum();
         String maximum = result.referenceRange().maximum();
-        if (hasText(minimum) && !isExactNumber(minimum)
-                || hasText(maximum) && !isExactNumber(maximum)) {
-            throw new IllegalArgumentException("reference bounds must be numeric");
+        if (hasText(minimum) && !isExactNumber(minimum)) {
+            throw validation(index, "referenceRange.minimum", "Ingresá un mínimo numérico válido.");
+        }
+        if (hasText(maximum) && !isExactNumber(maximum)) {
+            throw validation(index, "referenceRange.maximum", "Ingresá un máximo numérico válido.");
         }
         String originalText = result.referenceRange().originalText();
         boolean numericResult = result.valueType() == AnalysisValueType.NUMERIC
@@ -365,8 +380,16 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         if (numericResult && hasText(originalText)
                 && originalText.chars().noneMatch(Character::isDigit)
                 && !QUALITATIVE_RANGE.matcher(originalText).find()) {
-            throw new IllegalArgumentException("reference originalText is not a recognizable range");
+            throw validation(index, "referenceRange.originalText", "Ingresá un rango válido.");
         }
+    }
+
+    private static BloodAnalysisValidationException validation(int index, String field, String message) {
+        return validation("results[" + index + "]." + field, message);
+    }
+
+    private static BloodAnalysisValidationException validation(String field, String message) {
+        return new BloodAnalysisValidationException("Revisá los resultados del análisis.", Map.of(field, message));
     }
 
     private static boolean isExactNumber(String value) {
@@ -452,24 +475,29 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     }
 
     private static void validateConfirmation(LocalDate analysisDate, List<NewAnalysisResult> results) {
-        if (analysisDate == null) throw new IllegalArgumentException("analysisDate is required");
+        if (analysisDate == null) throw validation("analysisDate", "Ingresá la fecha del análisis.");
         if (results == null || results.isEmpty()) {
-            throw new IllegalArgumentException("at least one result is required");
+            throw validation("results", "Agregá al menos un resultado.");
         }
         validateResultPositions(results);
-        boolean complete = results.stream().allMatch(result -> hasText(result.originalName())
-                && hasText(result.value()));
-        if (!complete) throw new IllegalArgumentException("result name and value are required");
+        for (int index = 0; index < results.size(); index++) {
+            if (!hasText(results.get(index).originalName())) {
+                throw validation(index, "originalName", "Ingresá la denominación.");
+            }
+            if (!hasText(results.get(index).value())) {
+                throw validation(index, "value", "Ingresá el valor.");
+            }
+        }
     }
 
     private static void validateConfirmedUpdate(LocalDate analysisDate,
                                                 List<PendingAnalysisResultUpdate> results) {
-        if (analysisDate == null) throw new IllegalArgumentException("analysisDate is required");
+        if (analysisDate == null) throw validation("analysisDate", "Ingresá la fecha del análisis.");
         if (analysisDate.isAfter(LocalDate.now())) {
-            throw new IllegalArgumentException("analysisDate must not be in the future");
+            throw validation("analysisDate", "La fecha del análisis no puede ser posterior a hoy.");
         }
         if (results == null || results.isEmpty()) {
-            throw new IllegalArgumentException("at least one result is required");
+            throw validation("results", "Agregá al menos un resultado.");
         }
         validateUpdates(results);
     }

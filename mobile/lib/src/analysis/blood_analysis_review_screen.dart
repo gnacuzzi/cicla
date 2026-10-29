@@ -7,6 +7,7 @@ import '../theme/cicla_action_dialog.dart';
 import '../theme/cicla_app_bar.dart';
 import '../theme/cicla_banner.dart';
 import '../theme/cicla_theme.dart';
+import 'analysis_form_validator.dart';
 import 'blood_analysis_detail_screen.dart';
 import 'blood_analysis_document_screen.dart';
 import 'file_size_label.dart';
@@ -39,6 +40,7 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
   late bool _editing;
   bool _saving = false;
   String? _error;
+  Map<String, String> _serverFieldErrors = {};
 
   @override
   void initState() {
@@ -81,16 +83,25 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
       title: 'Fecha del análisis',
     );
     if (selected != null && mounted) {
-      setState(() => _analysisDate = selected);
+      setState(() {
+        _analysisDate = selected;
+        _serverFieldErrors.remove('analysisDate');
+      });
     }
   }
 
   void _addResult() {
-    setState(() => _results.add(_EditableResult.empty(_nextNewResultId++)));
+    setState(() {
+      _serverFieldErrors = {};
+      _results.add(_EditableResult.empty(_nextNewResultId++));
+    });
   }
 
   void _removeResult(_EditableResult result) {
-    setState(() => _results.remove(result));
+    setState(() {
+      _serverFieldErrors = {};
+      _results.remove(result);
+    });
   }
 
   Future<void> _confirmRemoveResult(_EditableResult result) async {
@@ -119,6 +130,7 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
       _replaceAnalysis(_analysis);
       _editing = true;
       _error = null;
+      _serverFieldErrors = {};
     });
   }
 
@@ -131,6 +143,7 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
       _replaceAnalysis(_analysis);
       _editing = false;
       _error = null;
+      _serverFieldErrors = {};
     });
   }
 
@@ -152,6 +165,7 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
     setState(() {
       _saving = true;
       _error = null;
+      _serverFieldErrors = {};
     });
     try {
       final results = _results.map((result) => result.toUpdate()).toList();
@@ -178,6 +192,16 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Guardamos tus correcciones.')),
       );
+    } on BloodAnalysisApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _serverFieldErrors = error.fieldErrors;
+          _error = error.message;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _formKey.currentState?.validate();
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -250,6 +274,7 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
     setState(() {
       _saving = true;
       _error = null;
+      _serverFieldErrors = {};
     });
     try {
       final confirmed = await widget.apiClient.confirmBloodAnalysis(
@@ -266,6 +291,18 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
           ),
         ),
       );
+    } on BloodAnalysisApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _formKey = GlobalKey<FormState>();
+          _editing = true;
+          _serverFieldErrors = error.fieldErrors;
+          _error = error.message;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _formKey.currentState?.validate();
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -328,7 +365,15 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
                             'edit-result-${_results[index].editorKey}',
                           ),
                           result: _results[index],
+                          index: index,
                           issues: _issuesFor(_results[index]),
+                          serverFieldErrors: _serverFieldErrors,
+                          onFieldChanged: (field) {
+                            final path = 'results[$index].$field';
+                            if (_serverFieldErrors.containsKey(path)) {
+                              setState(() => _serverFieldErrors.remove(path));
+                            }
+                          },
                           onRemove: () => _confirmRemoveResult(_results[index]),
                         )
                       else
@@ -705,13 +750,22 @@ class _EditableResultCard extends StatelessWidget {
   const _EditableResultCard({
     super.key,
     required this.result,
+    required this.index,
     required this.issues,
+    required this.serverFieldErrors,
+    required this.onFieldChanged,
     required this.onRemove,
   });
 
   final _EditableResult result;
+  final int index;
   final List<BloodAnalysisExtractionIssue> issues;
+  final Map<String, String> serverFieldErrors;
+  final ValueChanged<String> onFieldChanged;
   final VoidCallback onRemove;
+
+  String? serverError(String field) =>
+      serverFieldErrors['results[$index].$field'];
 
   @override
   Widget build(BuildContext context) => Container(
@@ -744,9 +798,17 @@ class _EditableResultCard extends StatelessWidget {
           key: Key('result-name-${result.editorKey}'),
           initialValue: result.name,
           label: 'Denominación original',
-          onChanged: (value) => result.name = value,
+          onChanged: (value) {
+            result.name = value;
+            onFieldChanged('originalName');
+          },
           validator: (value) =>
-              _requiredText(value, 255, 'Ingresá la denominación.'),
+              serverError('originalName') ??
+              AnalysisFormValidator.requiredText(
+                value,
+                maximum: 255,
+                emptyMessage: 'Ingresá la denominación.',
+              ),
         ),
         const SizedBox(height: 12),
         Row(
@@ -758,8 +820,17 @@ class _EditableResultCard extends StatelessWidget {
                 key: Key('result-value-${result.editorKey}'),
                 initialValue: result.value,
                 label: 'Valor',
-                onChanged: (value) => result.value = value,
-                validator: (value) => _resultValueError(result, value),
+                onChanged: (value) {
+                  result.value = value;
+                  onFieldChanged('value');
+                },
+                validator: (value) =>
+                    serverError('value') ??
+                    AnalysisFormValidator.requiredText(
+                      value,
+                      maximum: 255,
+                      emptyMessage: 'Ingresá el valor.',
+                    ),
               ),
             ),
             const SizedBox(width: 10),
@@ -768,8 +839,13 @@ class _EditableResultCard extends StatelessWidget {
                 key: Key('result-unit-${result.editorKey}'),
                 initialValue: result.unit,
                 label: 'Unidad',
-                onChanged: (value) => result.unit = value,
-                validator: (value) => _maximumLength(value, 100),
+                onChanged: (value) {
+                  result.unit = value;
+                  onFieldChanged('unit');
+                },
+                validator: (value) =>
+                    serverError('unit') ??
+                    AnalysisFormValidator.maximumLength(value, 100),
               ),
             ),
           ],
@@ -780,8 +856,13 @@ class _EditableResultCard extends StatelessWidget {
           initialValue: result.rangeText,
           label: 'Rango de referencia informado por el laboratorio',
           maxLines: 5,
-          onChanged: (value) => result.rangeText = value,
-          validator: (value) => _rangeTextError(result, value),
+          onChanged: (value) {
+            result.rangeText = value;
+            onFieldChanged('referenceRange.originalText');
+          },
+          validator: (value) =>
+              serverError('referenceRange.originalText') ??
+              AnalysisFormValidator.maximumLength(value, 500),
         ),
         for (final issue in issues) ...[
           const SizedBox(height: 10),
@@ -1032,44 +1113,6 @@ BoxDecoration _resultDecoration(List<BloodAnalysisExtractionIssue> issues) =>
 
 bool _hasText(String value) => value.trim().isNotEmpty;
 
-final RegExp _numericValue = RegExp(
-  r'^(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)$',
-);
-final RegExp _numericBoundValue = RegExp(
-  r'^(?:(?:hasta|(?:menor|mayor)(?:\s+o\s+igual)?\s+(?:a|de|que))\s*|[<>≤≥]\s*)(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)$',
-  caseSensitive: false,
-);
-final RegExp _qualitativeRange = RegExp(
-  r'(negativ|positiv|reactiv|ausente|presente|detectable|indetectable|normal|deseable|indeterminad)',
-  caseSensitive: false,
-);
-
-String? _requiredText(String? value, int maximum, String emptyMessage) {
-  final text = value?.trim() ?? '';
-  if (text.isEmpty) return emptyMessage;
-  return _maximumLength(text, maximum);
-}
-
-String? _maximumLength(String? value, int maximum) {
-  if ((value?.trim().length ?? 0) > maximum) {
-    return 'No puede superar los $maximum caracteres.';
-  }
-  return null;
-}
-
-String? _resultValueError(_EditableResult result, String? value) {
-  final requiredError = _requiredText(value, 255, 'Ingresá el valor.');
-  if (requiredError != null) return requiredError;
-  final text = value!.trim();
-  return switch (result.valueType) {
-    'NUMERIC' when !_numericValue.hasMatch(text) =>
-      'Este resultado requiere un valor numérico.',
-    'NUMERIC_BOUND' when !_numericBoundValue.hasMatch(text) =>
-      'Ingresá un límite, por ejemplo <5 o mayor a 90.',
-    _ => null,
-  };
-}
-
 String _referenceRangeText(BloodAnalysisReferenceRange? range) {
   if (range == null) return '';
   final original = range.originalText?.trim();
@@ -1082,26 +1125,6 @@ String _referenceRangeText(BloodAnalysisReferenceRange? range) {
   }
   if (maximum != null && maximum.isNotEmpty) return 'Hasta $maximum';
   return '';
-}
-
-String? _rangeTextError(_EditableResult result, String? value) {
-  final lengthError = _maximumLength(value, 500);
-  if (lengthError != null) return lengthError;
-  final text = value?.trim() ?? '';
-  if (text.isEmpty) return null;
-  final type =
-      result.valueType ??
-      (_numericBoundValue.hasMatch(result.value.trim())
-          ? 'NUMERIC_BOUND'
-          : _numericValue.hasMatch(result.value.trim())
-          ? 'NUMERIC'
-          : 'QUALITATIVE');
-  if ((type == 'NUMERIC' || type == 'NUMERIC_BOUND') &&
-      !text.contains(RegExp(r'\d')) &&
-      !_qualitativeRange.hasMatch(text)) {
-    return 'Ingresá un rango válido.';
-  }
-  return null;
 }
 
 String? _textOrNull(String value) {

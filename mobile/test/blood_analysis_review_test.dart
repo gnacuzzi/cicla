@@ -153,7 +153,7 @@ void main() {
     expect(find.byKey(const Key('edit-analysis-data')), findsOneWidget);
   });
 
-  testWidgets('rejects text for numeric values and empty new results', (
+  testWidgets('shows clinical validation returned by the backend', (
     tester,
   ) async {
     final api = _ReviewApi();
@@ -181,29 +181,10 @@ void main() {
       find.byKey(const Key('result-range-text-601')),
       'hola',
     );
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('add-analysis-result')),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.byKey(const Key('add-analysis-result')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('save-analysis-corrections')));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text(
-        'No pudimos guardar porque hay campos incompletos o con un formato inválido.',
-      ),
-      findsOneWidget,
-    );
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('result-name-new-0')),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('Ingresá la denominación.'), findsOneWidget);
-    expect(find.text('Ingresá el valor.'), findsOneWidget);
+    expect(find.text('Revisá los resultados del análisis.'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.byKey(const Key('result-value-601')),
       -250,
@@ -468,6 +449,16 @@ class _ReviewApi extends CiclaApiClient {
     required DateTime? analysisDate,
     required List<BloodAnalysisResultUpdate> results,
   }) async {
+    if (results.any((result) => result.value == 'hola')) {
+      throw const BloodAnalysisApiException(
+        'Revisá los resultados del análisis.',
+        code: 'VALIDATION_ERROR',
+        fieldErrors: {
+          'results[0].value': 'Este resultado requiere un valor numérico.',
+          'results[0].referenceRange.originalText': 'Ingresá un rango válido.',
+        },
+      );
+    }
     savedResults = results;
     return BloodAnalysis(
       id: analysisId,

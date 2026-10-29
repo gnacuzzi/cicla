@@ -26,6 +26,7 @@ import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
 import ar.edu.itba.cicla.model.analysis.exception.DocumentRejectionReason;
+import ar.edu.itba.cicla.model.analysis.exception.BloodAnalysisValidationException;
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
@@ -509,18 +510,39 @@ class BloodAnalysisServiceTest {
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
         BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
 
-        assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L,
+        BloodAnalysisValidationException valueError = assertThrows(BloodAnalysisValidationException.class,
+                () -> service.updatePending(7L, 11L,
                 current.analysisDate(), List.of(update(31L, 0, "Glucosa", "hola",
                         AnalysisValueType.NUMERIC, "mg/dL", null))));
-        assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L,
+        assertEquals("Este resultado requiere un valor numérico.",
+                valueError.fieldErrors().get("results[0].value"));
+        BloodAnalysisValidationException nameError = assertThrows(BloodAnalysisValidationException.class,
+                () -> service.updatePending(7L, 11L,
                 current.analysisDate(), List.of(update(null, 0, "", "",
                         null, null, null))));
-        assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L,
+        assertEquals("Ingresá la denominación.", nameError.fieldErrors().get("results[0].originalName"));
+        BloodAnalysisValidationException rangeError = assertThrows(BloodAnalysisValidationException.class,
+                () -> service.updatePending(7L, 11L,
                 current.analysisDate(), List.of(update(31L, 0, "Glucosa", "92",
                         AnalysisValueType.NUMERIC, "mg/dL", new ReferenceRange(null, null, "hola")))));
+        assertEquals("Ingresá un rango válido.",
+                rangeError.fieldErrors().get("results[0].referenceRange.originalText"));
 
         verify(dao, times(3)).findById(7L, 11L);
         verifyNoMoreInteractions(dao);
+    }
+
+    @Test
+    void confirmationUsesBackendClinicalValidation() {
+        BloodAnalysisServiceImpl service = service(mock(BloodAnalysisDao.class), NO_EXTRACTION);
+        NewAnalysisResult invalid = new NewAnalysisResult(0, "Glucosa", "hola", AnalysisValueType.NUMERIC,
+                "mg/dL", new ReferenceRange(null, null, "70 - 100"), ResultClassification.UNCLASSIFIED);
+
+        BloodAnalysisValidationException error = assertThrows(BloodAnalysisValidationException.class,
+                () -> service.confirm(7L, 11L, LocalDate.of(2026, 10, 12), List.of(invalid)));
+
+        assertEquals("Este resultado requiere un valor numérico.",
+                error.fieldErrors().get("results[0].value"));
     }
 
     @Test

@@ -8,6 +8,7 @@ import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
+import ar.edu.itba.cicla.model.analysis.exception.BloodAnalysisValidationException;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
 import jakarta.validation.Valid;
 import java.io.IOException;
@@ -114,15 +115,16 @@ public class BloodAnalysisController {
     @PutMapping("/{analysisId}/confirmation")
     public ResponseEntity<?> confirm(@PathVariable long analysisId,
                                      @Valid @RequestBody UpdateBloodAnalysisRequest request) {
-        try {
-            return service.confirm(CurrentPatient.id(), analysisId, request.analysisDate(), request.toResults())
-                    .<ResponseEntity<?>>map(analysis -> ResponseEntity.ok(BloodAnalysisResponse.from(analysis)))
-                    .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
-                            .body(ApiError.of("ANALYSIS_NOT_FOUND", "No se encontró el análisis.")));
-        } catch (IllegalArgumentException exception) {
-            return ResponseEntity.badRequest()
-                    .body(ApiError.of("VALIDATION_FAILED", "Completá los datos requeridos antes de confirmar."));
-        }
+        return service.confirm(CurrentPatient.id(), analysisId, request.analysisDate(), request.toResults())
+                .<ResponseEntity<?>>map(analysis -> ResponseEntity.ok(BloodAnalysisResponse.from(analysis)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(ApiError.of("ANALYSIS_NOT_FOUND", "No se encontró el análisis.")));
+    }
+
+    @ExceptionHandler(BloodAnalysisValidationException.class)
+    public ResponseEntity<ApiError> handleValidation(BloodAnalysisValidationException exception) {
+        return ResponseEntity.badRequest().body(new ApiError(
+                "VALIDATION_ERROR", exception.getMessage(), exception.fieldErrors()));
     }
 
     @ExceptionHandler(InvalidAnalysisDocumentException.class)

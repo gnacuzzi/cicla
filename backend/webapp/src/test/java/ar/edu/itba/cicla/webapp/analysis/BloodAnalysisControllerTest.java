@@ -19,6 +19,7 @@ import ar.edu.itba.cicla.model.analysis.ClassificationReason;
 import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
 import ar.edu.itba.cicla.model.analysis.exception.DocumentRejectionReason;
+import ar.edu.itba.cicla.model.analysis.exception.BloodAnalysisValidationException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
 import ar.edu.itba.cicla.model.auth.PatientAccount;
@@ -476,6 +477,23 @@ class BloodAnalysisControllerTest {
                         .content("{\"analysisDate\":null,\"results\":[]}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVALID_ANALYSIS_STATE"));
+    }
+
+    @Test
+    void returnsClinicalValidationErrorsByResultField() throws Exception {
+        when(service.findById(1L, 37L)).thenReturn(Optional.of(correctedPendingAnalysis()));
+        when(service.updatePending(eq(1L), eq(37L), any(), any()))
+                .thenThrow(new BloodAnalysisValidationException("Revisá los resultados del análisis.",
+                        java.util.Map.of("results[0].value", "Este resultado requiere un valor numérico.")));
+
+        mvc.perform(patch("/api/analyses/37")
+                        .contentType("application/json")
+                        .content(reviewedAnalysisJson()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.message").value("Revisá los resultados del análisis."))
+                .andExpect(jsonPath("$.fieldErrors['results[0].value']")
+                        .value("Este resultado requiere un valor numérico."));
     }
 
     @Test

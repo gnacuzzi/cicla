@@ -605,6 +605,9 @@ class CiclaApiClient {
       ),
     );
     if (response.statusCode != 200) {
+      if (response.statusCode == 400) {
+        throw BloodAnalysisApiException.fromResponse(response.body);
+      }
       throw CiclaApiException(
         'Blood analysis update failed with status ${response.statusCode}',
       );
@@ -630,6 +633,9 @@ class CiclaApiClient {
       ),
     );
     if (response.statusCode != 200) {
+      if (response.statusCode == 400) {
+        throw BloodAnalysisApiException.fromResponse(response.body);
+      }
       throw CiclaApiException(
         'Blood analysis confirmation failed with status ${response.statusCode}',
       );
@@ -1684,6 +1690,42 @@ class CiclaApiException implements Exception {
 
   @override
   String toString() => message;
+}
+
+class BloodAnalysisApiException extends CiclaApiException {
+  const BloodAnalysisApiException(
+    super.message, {
+    required this.code,
+    required this.fieldErrors,
+  });
+
+  factory BloodAnalysisApiException.fromResponse(String body) {
+    try {
+      final error = jsonDecode(body) as Map<String, dynamic>;
+      return BloodAnalysisApiException(
+        error['message'] as String? ?? 'Revisá los datos del análisis.',
+        code: error['code'] as String? ?? 'VALIDATION_ERROR',
+        fieldErrors: error['fieldErrors'] is Map
+            ? Map<String, String>.from(error['fieldErrors'] as Map)
+            : const {},
+      );
+    } on FormatException {
+      return const BloodAnalysisApiException(
+        'Revisá los datos del análisis.',
+        code: 'VALIDATION_ERROR',
+        fieldErrors: {},
+      );
+    } on TypeError {
+      return const BloodAnalysisApiException(
+        'Revisá los datos del análisis.',
+        code: 'VALIDATION_ERROR',
+        fieldErrors: {},
+      );
+    }
+  }
+
+  final String code;
+  final Map<String, String> fieldErrors;
 }
 
 class RegistrationApiException extends CiclaApiException {
