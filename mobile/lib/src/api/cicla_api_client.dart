@@ -479,6 +479,31 @@ class CiclaApiClient {
         .toList();
   }
 
+  /// Periods overlapping the inclusive [from]..[to]; the backend filters them.
+  Future<List<PeriodRegistration>> getPeriodsBetween(
+    DateTime from,
+    DateTime to,
+  ) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(
+        config.periodsUri.replace(
+          queryParameters: {'from': _formatDate(from), 'to': _formatDate(to)},
+        ),
+        headers: headers,
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException(
+        'Period history failed with status ${response.statusCode}',
+      );
+    }
+    return (jsonDecode(response.body) as List<dynamic>)
+        .map(
+          (item) => PeriodRegistration.fromJson(item as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
   Future<List<BloodAnalysis>> getBloodAnalyses() async {
     final response = await _personalRequest(
       (headers) => _httpClient.get(config.analysesUri, headers: headers),

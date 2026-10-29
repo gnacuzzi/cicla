@@ -1334,8 +1334,11 @@ void registerCombinedMedicalHistoryFlowTest() {
       await openFilters();
       await pick('from', 1);
       await pick('to', 14);
-      await tap(find.byKey(const Key('history-filter-type-bloodAnalysis')));
-      await tap(find.byKey(const Key('history-filter-type-ultrasound')));
+      // Historia filters by date only; types belong to the studies list.
+      expect(
+        find.byKey(const Key('history-filter-type-ultrasound')),
+        findsNothing,
+      );
       await tap(find.byKey(const Key('history-apply-filters')));
       await section('contraceptive', upwards: true);
       expect(find.text('Pastillas'), findsOneWidget);
@@ -1348,8 +1351,7 @@ void registerCombinedMedicalHistoryFlowTest() {
       final filterSummary = tester
           .widget<Text>(find.byKey(const Key('history-active-filters')))
           .data;
-      expect(filterSummary, contains('Análisis de sangre'));
-      expect(filterSummary, contains('Ecografía'));
+      expect(filterSummary, isNot(contains('Ecografía')));
       await tap(find.byKey(const Key('history-edit-contraceptive')));
       final editor = tester.widget<ContraceptiveEditor>(
         find.byType(ContraceptiveEditor),
@@ -1553,27 +1555,6 @@ void registerCombinedMedicalHistoryFlowTest() {
       await section('biomarkers');
       checkBiomarker(2);
       await openFilters();
-      await tap(find.byKey(const Key('history-filter-type-bloodAnalysis')));
-      await tap(find.byKey(const Key('history-apply-filters')));
-      await section('menstruations');
-      checkMenstruations([3, 2, 1]);
-      await section('biomarkers');
-      expect(
-        find.text(
-          'No hay biomarcadores en los análisis de los filtros elegidos.',
-        ),
-        findsOneWidget,
-      );
-      await section('documents');
-      expect(
-        find.byKey(const Key('history-document-otherStudy-7')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const Key('history-document-bloodAnalysis-7')),
-        findsNothing,
-      );
-      await openFilters();
       await tap(find.byKey(const Key('history-clear-filters')));
       await section('menstruations');
       checkMenstruations([4, 3, 2]);
@@ -1637,13 +1618,14 @@ void registerCombinedMedicalHistoryFlowTest() {
       );
       await tester.pageBack();
       await tester.pumpAndSettle();
+      // Historia kept the dates but not the list's type.
       await section('documents');
       expect(
         find.byKey(const Key('history-document-otherStudy-7')),
         findsNothing,
       );
       expect(
-        find.text('No hay estudios para los filtros elegidos.'),
+        find.byKey(const Key('history-document-bloodAnalysis-7')),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

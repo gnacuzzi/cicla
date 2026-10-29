@@ -110,7 +110,6 @@ void main() {
       expect(find.byKey(const Key('history-biomarker-A')), findsNothing);
       await _pick(tester, 'from', 1);
       await _pick(tester, 'to', 22);
-      await _tap(tester, 'history-filter-type-bloodAnalysis');
       await _tap(tester, 'history-apply-filters');
       await _section(tester, 'biomarkers');
       expect(_visibleCodes(tester), ['D', 'C', 'B']);
@@ -182,12 +181,11 @@ void main() {
     await _show(tester, _Api());
     await _pick(tester, 'from', 1);
     await _pick(tester, 'to', 14);
-    await _tap(tester, 'history-filter-type-bloodAnalysis');
     await _tap(tester, 'history-apply-filters');
     final applied = tester
         .widget<Text>(find.byKey(const Key('history-active-filters')))
         .data;
-    await _tap(tester, 'history-filter-type-ultrasound');
+    await _pick(tester, 'to', 20);
     await Scrollable.ensureVisible(
       tester.element(find.byTooltip('Cerrar filtros')),
       alignment: 0.5,
@@ -200,23 +198,8 @@ void main() {
       applied,
     );
     await _tap(tester, 'history-open-filters');
-    expect(
-      tester
-          .widget<FilterChip>(
-            find.byKey(const Key('history-filter-type-ultrasound')),
-          )
-          .selected,
-      isFalse,
-    );
-    expect(
-      tester
-          .widget<FilterChip>(
-            find.byKey(const Key('history-filter-type-bloodAnalysis')),
-          )
-          .selected,
-      isTrue,
-    );
     expect(_dateValue('from', 1), findsOneWidget);
+    expect(_dateValue('to', 14), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -264,23 +247,24 @@ void main() {
   );
 
   testWidgets(
-    'multiple study types affect documents and biomarkers while preserving menstruations',
+    'study types are chosen in the studies list and leave the rest of Historia alone',
     (tester) async {
       final api = _Api();
       await _show(tester, api);
+      // Periods, contraception and biomarkers do not depend on study types.
+      await _tap(tester, 'history-open-filters');
+      expect(find.text('Filtrar historia'), findsOneWidget);
+      expect(
+        find.byKey(const Key('history-filter-type-ultrasound')),
+        findsNothing,
+      );
+      await tester.tap(find.byTooltip('Cerrar filtros'));
+      await tester.pumpAndSettle();
+
+      await _section(tester, 'documents');
+      await _tap(tester, 'history-all-documents');
       await _tap(tester, 'history-filter-type-ultrasound');
       await _tap(tester, 'history-apply-filters');
-      await _section(tester, 'menstruations');
-      expect(_periodIds(tester), [4, 3, 2]);
-      await _section(tester, 'biomarkers');
-      expect(
-        find.text(
-          'No hay biomarcadores en los análisis de los filtros elegidos.',
-        ),
-        findsOneWidget,
-      );
-      expect(find.byType(MedicalHistoryBiomarkerRow), findsNothing);
-      await _section(tester, 'documents');
       expect(
         find.byKey(const Key('history-document-otherStudy-7')),
         findsOneWidget,
@@ -288,59 +272,35 @@ void main() {
       expect(
         find.byKey(const Key('history-document-bloodAnalysis-1')),
         findsNothing,
-      );
-
-      await _tap(tester, 'history-filter-type-bloodAnalysis');
-      expect(
-        tester
-            .widget<FilterChip>(
-              find.byKey(const Key('history-filter-type-ultrasound')),
-            )
-            .selected,
-        isTrue,
-      );
-      expect(
-        tester
-            .widget<FilterChip>(
-              find.byKey(const Key('history-filter-type-bloodAnalysis')),
-            )
-            .selected,
-        isTrue,
-      );
-      await _tap(tester, 'history-apply-filters');
-      await _section(tester, 'biomarkers');
-      expect(_hemoglobinCount(tester), 3);
-      await _section(tester, 'documents');
-      await _tap(tester, 'history-all-documents');
-      expect(
-        find.byKey(const Key('history-document-otherStudy-7')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const Key('history-document-bloodAnalysis-1')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const Key('history-document-bloodAnalysis-3')),
-        findsOneWidget,
       );
       expect(
         find.byKey(const Key('history-document-otherStudy-8')),
         findsNothing,
       );
-      expect(api.periodCalls, 3);
+
+      // Back in Historia, nothing is filtered by type.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('history-active-filters')), findsNothing);
+      await _section(tester, 'menstruations');
+      expect(_periodIds(tester), [4, 3, 2]);
+      await _section(tester, 'biomarkers');
+      expect(_hemoglobinCount(tester), 3);
+      await _section(tester, 'documents');
+      expect(
+        find.byKey(const Key('history-document-bloodAnalysis-3')),
+        findsOneWidget,
+      );
     },
   );
 
   testWidgets(
-    'combined filters survive table refresh and return from a study detail',
+    'date filters survive table refresh and return from a study detail',
     (tester) async {
       final api = _Api();
       await _show(tester, api);
       await _pick(tester, 'from', 1);
       await _pick(tester, 'to', 14);
-      await _tap(tester, 'history-filter-type-bloodAnalysis');
-      await _tap(tester, 'history-filter-type-ultrasound');
       await _tap(tester, 'history-apply-filters');
       await _section(tester, 'biomarkers');
       await _tap(tester, 'history-biomarker-HGB');
@@ -385,14 +345,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(_dateValue('from', 1), findsOneWidget);
       expect(_dateValue('to', 14), findsOneWidget);
-      expect(
-        tester
-            .widget<FilterChip>(
-              find.byKey(const Key('history-filter-type-ultrasound')),
-            )
-            .selected,
-        isTrue,
-      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -439,7 +391,6 @@ void main() {
       await _show(tester, api);
       await _pick(tester, 'from', 25);
       await _pick(tester, 'to', 26);
-      await _tap(tester, 'history-filter-type-papSmear');
       await _tap(tester, 'history-apply-filters');
       await _section(tester, 'contraceptive');
       expect(find.text('Pastillas'), findsOneWidget);
@@ -462,14 +413,7 @@ void main() {
       await _tap(tester, 'history-open-filters');
       expect(find.text('Desde'), findsOneWidget);
       expect(find.text('Hasta'), findsOneWidget);
-      expect(
-        tester
-            .widget<FilterChip>(
-              find.byKey(const Key('history-filter-all-types')),
-            )
-            .selected,
-        isTrue,
-      );
+      expect(find.byKey(const Key('history-filter-all-types')), findsNothing);
       await Scrollable.ensureVisible(
         tester.element(find.byTooltip('Cerrar filtros')),
         alignment: 0.5,
@@ -489,19 +433,17 @@ void main() {
         find.byKey(const Key('history-document-bloodAnalysis-1')),
         findsOneWidget,
       );
-      expect(api.periodCalls, 3);
+      // Load, filter and clear in Historia, plus the studies list's own query.
+      expect(api.periodCalls, 4);
     },
   );
 
-  testWidgets('filter controls and multiple selection fit with enlarged text', (
-    tester,
-  ) async {
+  testWidgets('filter controls fit with enlarged text', (tester) async {
     await _show(tester, _Api(), scale: 2);
     expect(find.text('Filtrar historia'), findsNothing);
     await _tap(tester, 'history-open-filters');
     expect(find.text('Filtrar historia'), findsOneWidget);
-    await _tap(tester, 'history-filter-type-bloodAnalysis');
-    await _tap(tester, 'history-filter-type-ultrasound');
+    await _tap(tester, 'history-filter-preset-3m');
     await _tap(tester, 'history-apply-filters');
     await _section(tester, 'contraceptive');
     expect(find.text('Pastillas'), findsOneWidget);
@@ -669,6 +611,10 @@ List<String> _visibleCodes(WidgetTester tester) => tester
     .toList();
 
 class _ManyApi extends _Api {
+  // Only analyses, so the lists count blood studies.
+  @override
+  Future<List<OtherStudy>> getOtherStudies() async => [];
+
   @override
   Future<List<BloodAnalysis>> getBloodAnalyses() async => [
     for (var id = 1; id <= 5; id++) _manyAnalysis(id),

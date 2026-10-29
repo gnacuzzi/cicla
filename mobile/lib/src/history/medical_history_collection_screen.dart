@@ -16,8 +16,9 @@ import 'medical_history_state.dart';
 
 enum MedicalHistoryCollection { biomarkers, documents }
 
-/// Shares the history's filters and source snapshot while consulting all records.
-class MedicalHistoryCollectionScreen extends StatelessWidget {
+/// Shares the history's date filter and source snapshot while consulting all
+/// records. Only the studies list also filters by type, on its own.
+class MedicalHistoryCollectionScreen extends StatefulWidget {
   const MedicalHistoryCollectionScreen({
     super.key,
     required this.collection,
@@ -29,8 +30,68 @@ class MedicalHistoryCollectionScreen extends StatelessWidget {
   final MedicalHistoryCollection collection;
   final MedicalHistoryController controller;
   final CiclaApiClient apiClient;
-  final ValueChanged<StudyListEntry> onOpenStudy;
+  final Future<void> Function(StudyListEntry) onOpenStudy;
   final ValueChanged<MedicalHistoryBiomarker> onOpenBiomarker;
+
+  @override
+  State<MedicalHistoryCollectionScreen> createState() =>
+      _MedicalHistoryCollectionScreenState();
+}
+
+class _MedicalHistoryCollectionScreenState
+    extends State<MedicalHistoryCollectionScreen> {
+  bool get _documents =>
+      widget.collection == MedicalHistoryCollection.documents;
+
+  /// The studies list asks the backend for its own types; the history's
+  /// other sections only depend on dates, so they keep the shared controller.
+  late final MedicalHistoryController? _studies = _documents
+      ? (MedicalHistoryController(apiClient: widget.apiClient)..setFilters(
+          MedicalHistoryFilters(
+            dateRange: widget.controller.state.filters.dateRange,
+          ),
+        ))
+      : null;
+
+  MedicalHistoryController get controller => _studies ?? widget.controller;
+  MedicalHistoryCollection get collection => widget.collection;
+  CiclaApiClient get apiClient => widget.apiClient;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_studies != null) widget.controller.addListener(_followHistory);
+  }
+
+  @override
+  void dispose() {
+    if (_studies != null) widget.controller.removeListener(_followHistory);
+    _studies?.dispose();
+    super.dispose();
+  }
+
+  /// Whenever Historia reloads (after a change, or pulled down), so does
+  /// this list, at the same time.
+  void _followHistory() {
+    final studies = _studies!;
+    if (widget.controller.state.status == MedicalHistoryLoadStatus.loading &&
+        studies.state.status != MedicalHistoryLoadStatus.loading) {
+      studies.load();
+    }
+  }
+
+  void _apply(MedicalHistoryFilters filters) {
+    final dates = MedicalHistoryFilters(dateRange: filters.dateRange);
+    if (_studies == null) {
+      widget.controller.setFilters(dates);
+      return;
+    }
+    _studies.setFilters(filters);
+    // The dates are shared with the history; the types stay here.
+    if (filters.dateRange != widget.controller.state.filters.dateRange) {
+      widget.controller.setFilters(dates);
+    }
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -38,6 +99,8 @@ class MedicalHistoryCollectionScreen extends StatelessWidget {
     builder: (context, _) {
       final state = controller.state;
       final view = state.view;
+      final filters = state.filters;
+      final studies = view?.studies ?? const <MedicalHistoryStudy>[];
       final biomarkers = view?.biomarkerSummaries ?? const [];
       List<MedicalHistoryBiomarker> where(Set<ResultClassification> group) => [
         for (final biomarker in biomarkers)
@@ -64,7 +127,7 @@ class MedicalHistoryCollectionScreen extends StatelessWidget {
               '${biomarkers.length} ${biomarkers.length == 1 ? 'biomarcador' : 'biomarcadores'}',
               if (outOfRange.isNotEmpty) '${outOfRange.length} fuera de rango',
             ].join(' · ')
-          : '${view?.studies.length ?? 0} ${view?.studies.length == 1 ? 'estudio' : 'estudios'}';
+          : '${studies.length} ${studies.length == 1 ? 'estudio' : 'estudios'}';
       return Scaffold(
         appBar: ciclaAppBar(
           context,
@@ -73,8 +136,10 @@ class MedicalHistoryCollectionScreen extends StatelessWidget {
               : 'Estudios',
           actions: [
             MedicalHistoryFilterButton(
-              filters: state.filters,
-              onApply: controller.setFilters,
+              filters: filters,
+              onApply: _apply,
+              title: _documents ? 'Filtrar estudios' : 'Filtrar biomarcadores',
+              withStudyTypes: _documents,
             ),
             const SizedBox(width: CiclaSpace.md),
           ],
@@ -92,10 +157,10 @@ class MedicalHistoryCollectionScreen extends StatelessWidget {
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
                   children: [
-                    if (state.filters.isActive) ...[
+                    if (filters.isActive) ...[
                       MedicalHistoryActiveFilters(
-                        filters: state.filters,
-                        onApply: controller.setFilters,
+                        filters: filters,
+                        onApply: _apply,
                       ),
                       const SizedBox(height: CiclaSpace.sm),
                     ],
@@ -119,16 +184,16 @@ class MedicalHistoryCollectionScreen extends StatelessWidget {
                       ),
                       if (collection == MedicalHistoryCollection.documents)
                         MedicalHistoryDocuments(
-                          studies: view.studies,
-                          onOpen: onOpenStudy,
-                          filtered: state.filters.isActive,
+                          studies: studies,
+                          onOpen: widget.onOpenStudy,
+                          filtered: filters.isActive,
                           byYear: true,
                         )
                       else if (biomarkers.isEmpty)
                         MedicalHistoryBiomarkers(
                           biomarkers: biomarkers,
                           filtered: state.filters.isActive,
-                          onOpen: onOpenBiomarker,
+                          onOpen: widget.onOpenBiomarker,
                         )
                       else
                         for (final (name, title, items) in groups)
@@ -139,7 +204,7 @@ class MedicalHistoryCollectionScreen extends StatelessWidget {
                               child: MedicalHistoryBiomarkers(
                                 biomarkers: items,
                                 filtered: state.filters.isActive,
-                                onOpen: onOpenBiomarker,
+                                onOpen: widget.onOpenBiomarker,
                               ),
                             ),
                     ],

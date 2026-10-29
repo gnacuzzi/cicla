@@ -3,7 +3,9 @@ package ar.edu.itba.cicla.webapp.period;
 import ar.edu.itba.cicla.interfaces.period.PeriodService;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
 import java.util.List;
+import org.springframework.format.annotation.DateTimeFormat;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -29,8 +32,10 @@ public class PeriodController {
     }
 
     @GetMapping
-    public List<PeriodResponse> listPeriods() {
-        return periodService.list(CurrentPatient.id()).stream().map(PeriodResponse::from).toList();
+    public List<PeriodResponse> listPeriods(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return periodService.list(CurrentPatient.id(), from, to).stream().map(PeriodResponse::from).toList();
     }
 
     @PostMapping

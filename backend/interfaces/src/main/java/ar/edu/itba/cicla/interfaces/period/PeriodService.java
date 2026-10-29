@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Optional;
 public interface PeriodService {
     List<MenstrualPeriod> list(long patientId);
+    /** Periods overlapping the inclusive interval; both dates or neither, from not after to. */
+    List<MenstrualPeriod> list(long patientId, LocalDate from, LocalDate to);
     List<MenstrualPeriod> replaceAll(long patientId, List<PeriodRange> periods);
     MenstrualPeriod create(long patientId, LocalDate startDate);
     Optional<MenstrualPeriod> updateEnd(long patientId, long id, LocalDate endDate);

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
+import '../history/medical_history_filters.dart';
+import '../history/medical_history_state.dart';
 import '../theme/cicla_feedback_panel.dart';
 import '../theme/cicla_theme.dart';
 import 'blood_analysis_upload_screen.dart';
@@ -30,6 +32,7 @@ class _BloodAnalysisHistoryScreenState
     extends State<BloodAnalysisHistoryScreen> {
   List<StudyListEntry> _studies = [];
   int _pendingCount = 0;
+  MedicalHistoryFilters _filters = const MedicalHistoryFilters.none();
   bool _loading = true;
   bool _failed = false;
 
@@ -53,20 +56,15 @@ class _BloodAnalysisHistoryScreenState
     });
     try {
       final loaded = await Future.wait<Object>([
-        widget.apiClient.getBloodAnalyses(),
+        _loadStudies(_filters),
         widget.apiClient.getPendingBloodAnalyses(),
-        widget.apiClient.getOtherStudies(),
       ]);
-      final studies = [
-        for (final analysis in loaded[0] as List<BloodAnalysis>)
-          StudyListEntry.analysis(analysis),
-        for (final study in loaded[2] as List<OtherStudy>)
-          StudyListEntry.other(study),
-      ]..sort(StudyListEntry.newestFirst);
+      final studies = loaded[0] as List<StudyListEntry>;
+      final pendingCount = (loaded[1] as List<BloodAnalysis>).length;
       if (mounted) {
         setState(() {
           _studies = studies;
-          _pendingCount = (loaded[1] as List<BloodAnalysis>).length;
+          _pendingCount = pendingCount;
         });
       }
     } catch (_) {
@@ -74,6 +72,44 @@ class _BloodAnalysisHistoryScreenState
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// With filters, the backend filters by date and type, as in Historia.
+  Future<List<StudyListEntry>> _loadStudies(
+    MedicalHistoryFilters filters,
+  ) async {
+    final List<StudyListEntry> studies;
+    if (filters.isActive) {
+      final history = await widget.apiClient.getMedicalHistory(
+        from: filters.dateRange?.from,
+        to: filters.dateRange?.to,
+        categories: filters.studyCategories.map((type) => type.code),
+      );
+      studies = [
+        for (final study in history.studies)
+          if (study.analysis case final analysis?)
+            StudyListEntry.analysis(analysis)
+          else if (study.otherStudy case final other?)
+            StudyListEntry.other(other),
+      ];
+    } else {
+      final loaded = await Future.wait<Object>([
+        widget.apiClient.getBloodAnalyses(),
+        widget.apiClient.getOtherStudies(),
+      ]);
+      studies = [
+        for (final analysis in loaded[0] as List<BloodAnalysis>)
+          StudyListEntry.analysis(analysis),
+        for (final study in loaded[1] as List<OtherStudy>)
+          StudyListEntry.other(study),
+      ];
+    }
+    return studies..sort(StudyListEntry.newestFirst);
+  }
+
+  void _filter(MedicalHistoryFilters filters) {
+    setState(() => _filters = filters);
+    _load();
   }
 
   void _showDeleted() => ScaffoldMessenger.of(context)
@@ -138,6 +174,13 @@ class _BloodAnalysisHistoryScreenState
                           ),
                         ),
                       ),
+                      MedicalHistoryFilterButton(
+                        filters: _filters,
+                        onApply: _filter,
+                        title: 'Filtrar estudios',
+                        withStudyTypes: true,
+                      ),
+                      const SizedBox(width: CiclaSpace.xs),
                       DecoratedBox(
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
@@ -164,6 +207,13 @@ class _BloodAnalysisHistoryScreenState
                     ],
                   ),
                   const SizedBox(height: CiclaSpace.md),
+                  if (_filters.isActive) ...[
+                    MedicalHistoryActiveFilters(
+                      filters: _filters,
+                      onApply: _filter,
+                    ),
+                    const SizedBox(height: CiclaSpace.md),
+                  ],
                   if (_loading)
                     const Padding(
                       padding: EdgeInsets.all(32),
@@ -182,7 +232,13 @@ class _BloodAnalysisHistoryScreenState
                       _PendingBanner(count: _pendingCount, onTap: _openPending),
                       const SizedBox(height: CiclaSpace.md),
                     ],
-                    if (_studies.isEmpty)
+                    if (_studies.isEmpty && _filters.isActive)
+                      const CiclaFeedbackPanel(
+                        icon: Icons.filter_alt_off_outlined,
+                        title: 'No hay estudios para los filtros elegidos.',
+                        description: 'Probá con otras fechas o tipos, o quitá los filtros.',
+                      )
+                    else if (_studies.isEmpty)
                       const CiclaFeedbackPanel(
                         icon: Icons.biotech_outlined,
                         title: 'Todavía no tenés estudios guardados.',

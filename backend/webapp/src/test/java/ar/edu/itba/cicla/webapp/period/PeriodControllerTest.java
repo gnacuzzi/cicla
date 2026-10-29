@@ -57,6 +57,33 @@ class PeriodControllerTest {
     }
 
     @Test
+    void listsOnlyPeriodsOverlappingTheRequestedDates() throws Exception {
+        when(dao.findByPatientId(1L)).thenReturn(List.of(
+                new MenstrualPeriod(1L, 1L, LocalDate.of(2026, 8, 30), 5),
+                new MenstrualPeriod(2L, 1L, LocalDate.of(2026, 9, 28), 5),
+                new MenstrualPeriod(3L, 1L, LocalDate.of(2026, 10, 26), 5)));
+
+        mvc.perform(get("/api/periods").param("from", "2026-10-01").param("to", "2026-10-26"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(2))
+                .andExpect(jsonPath("$[1].id").value(3));
+    }
+
+    @Test
+    void rejectsIncompleteOrReversedDates() throws Exception {
+        mvc.perform(get("/api/periods").param("from", "2026-10-01"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/periods").param("to", "2026-10-01"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/periods").param("from", "2026-10-02").param("to", "2026-10-01"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/periods").param("from", "octubre").param("to", "2026-10-01"))
+                .andExpect(status().isBadRequest());
+        verify(dao, never()).findByPatientId(anyLong());
+    }
+
+    @Test
     void listsEmptyHistory() throws Exception {
         when(dao.findByPatientId(1L)).thenReturn(List.of());
         mvc.perform(get("/api/periods")).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());

@@ -11,10 +11,14 @@ class MedicalHistoryFilterControls extends StatefulWidget {
     super.key,
     required this.filters,
     required this.onApply,
+    this.withStudyTypes = false,
   });
 
   final MedicalHistoryFilters filters;
   final ValueChanged<MedicalHistoryFilters> onApply;
+
+  /// Only lists of studies filter by type; elsewhere only dates apply.
+  final bool withStudyTypes;
 
   @override
   State<MedicalHistoryFilterControls> createState() =>
@@ -88,7 +92,7 @@ class _MedicalHistoryFilterControlsState
         dateRange: _from == null
             ? null
             : MedicalHistoryDateRange(from: _from!, to: _to!),
-        studyCategories: _categories,
+        studyCategories: widget.withStudyTypes ? _categories : const {},
       ),
     );
   }
@@ -189,36 +193,38 @@ class _MedicalHistoryFilterControlsState
             ),
           ),
         ],
-        const SizedBox(height: CiclaSpace.lg),
-        const _FilterLabel('Tipo de estudio'),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: CiclaSpace.xs,
-          runSpacing: CiclaSpace.xs,
-          children: [
-            _typeChip(
-              key: const Key('history-filter-all-types'),
-              label: 'Todos',
-              dot: CiclaColors.primary,
-              selected: _categories.isEmpty,
-              onSelected: (_) => setState(() => _categories.clear()),
-            ),
-            for (final category in MedicalHistoryStudyCategory.values)
+        if (widget.withStudyTypes) ...[
+          const SizedBox(height: CiclaSpace.lg),
+          const _FilterLabel('Tipo de estudio'),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: CiclaSpace.xs,
+            runSpacing: CiclaSpace.xs,
+            children: [
               _typeChip(
-                key: ValueKey('history-filter-type-${category.name}'),
-                label: category.style.label,
-                dot: category.style.ink,
-                selected: _categories.contains(category),
-                onSelected: (selected) => setState(() {
-                  if (selected) {
-                    _categories.add(category);
-                  } else {
-                    _categories.remove(category);
-                  }
-                }),
+                key: const Key('history-filter-all-types'),
+                label: 'Todos',
+                dot: CiclaColors.primary,
+                selected: _categories.isEmpty,
+                onSelected: (_) => setState(() => _categories.clear()),
               ),
-          ],
-        ),
+              for (final category in MedicalHistoryStudyCategory.values)
+                _typeChip(
+                  key: ValueKey('history-filter-type-${category.name}'),
+                  label: category.style.label,
+                  dot: category.style.ink,
+                  selected: _categories.contains(category),
+                  onSelected: (selected) => setState(() {
+                    if (selected) {
+                      _categories.add(category);
+                    } else {
+                      _categories.remove(category);
+                    }
+                  }),
+                ),
+            ],
+          ),
+        ],
         const SizedBox(height: CiclaSpace.lg),
         Row(
           children: [
@@ -404,6 +410,8 @@ Future<void> showMedicalHistoryFilters(
   BuildContext context, {
   required MedicalHistoryFilters filters,
   required ValueChanged<MedicalHistoryFilters> onApply,
+  String title = 'Filtrar historia',
+  bool withStudyTypes = false,
 }) async {
   final selected = await showModalBottomSheet<MedicalHistoryFilters>(
     context: context,
@@ -427,7 +435,7 @@ Future<void> showMedicalHistoryFilters(
                   child: Semantics(
                     header: true,
                     child: Text(
-                      'Filtrar historia',
+                      title,
                       style: Theme.of(context).textTheme.titleLarge
                           ?.copyWith(fontWeight: FontWeight.w700),
                     ),
@@ -448,6 +456,7 @@ Future<void> showMedicalHistoryFilters(
             const SizedBox(height: CiclaSpace.md),
             MedicalHistoryFilterControls(
               filters: filters,
+              withStudyTypes: withStudyTypes,
               onApply: (value) => Navigator.of(context).pop(value),
             ),
           ],
@@ -464,10 +473,14 @@ class MedicalHistoryFilterButton extends StatelessWidget {
     super.key,
     required this.filters,
     required this.onApply,
+    this.title = 'Filtrar historia',
+    this.withStudyTypes = false,
   });
 
   final MedicalHistoryFilters filters;
   final ValueChanged<MedicalHistoryFilters> onApply;
+  final String title;
+  final bool withStudyTypes;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -482,6 +495,8 @@ class MedicalHistoryFilterButton extends StatelessWidget {
         context,
         filters: filters,
         onApply: onApply,
+        title: title,
+        withStudyTypes: withStudyTypes,
       ),
       style: IconButton.styleFrom(
         backgroundColor: CiclaColors.surface,

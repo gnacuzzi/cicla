@@ -6,6 +6,8 @@ import '../theme/cicla_app_bar.dart';
 import '../theme/cicla_theme.dart';
 import '../theme/cicla_feedback_panel.dart';
 import '../home/cycle_sync.dart';
+import 'medical_history_filters.dart';
+import 'medical_history_state.dart';
 import 'period_detail_screen.dart';
 import 'period_row.dart';
 
@@ -23,6 +25,9 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
   bool _loading = true;
   bool _failed = false;
   CycleSync? _sync;
+
+  /// Only the date range applies to periods.
+  MedicalHistoryFilters _filters = const MedicalHistoryFilters.none();
 
   @override
   void initState() {
@@ -54,18 +59,30 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
       _failed = false;
     });
     try {
-      final periods =
-          List<PeriodRegistration>.of(await widget.apiClient.getPeriods())
-            ..sort((a, b) {
-              final byDate = b.start.compareTo(a.start);
-              return byDate == 0 ? b.id.compareTo(a.id) : byDate;
-            });
+      final range = _filters.dateRange;
+      final loaded = range == null
+          ? await widget.apiClient.getPeriods()
+          : await widget.apiClient.getPeriodsBetween(range.from, range.to);
+      final periods = List<PeriodRegistration>.of(loaded)
+        ..sort((a, b) {
+          final byDate = b.start.compareTo(a.start);
+          return byDate == 0 ? b.id.compareTo(a.id) : byDate;
+        });
       if (mounted) setState(() => _periods = periods);
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  void _filter(MedicalHistoryFilters filters) {
+    setState(() {
+      _filters = filters;
+      // A different interval is a different list, not a refresh of this one.
+      _loading = true;
+    });
+    _load();
   }
 
   Future<void> _open(PeriodRegistration period) async {
@@ -86,7 +103,18 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
       (years[period.start.year] ??= []).add(period);
     }
     return Scaffold(
-      appBar: ciclaAppBar(context, 'Historial de períodos'),
+      appBar: ciclaAppBar(
+        context,
+        'Historial de períodos',
+        actions: [
+          MedicalHistoryFilterButton(
+            filters: _filters,
+            onApply: _filter,
+            title: 'Filtrar períodos',
+          ),
+          const SizedBox(width: CiclaSpace.md),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -97,6 +125,13 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
                 children: [
+                  if (_filters.isActive) ...[
+                    MedicalHistoryActiveFilters(
+                      filters: _filters,
+                      onApply: _filter,
+                    ),
+                    const SizedBox(height: CiclaSpace.md),
+                  ],
                   if (_loading)
                     const Padding(
                       padding: EdgeInsets.all(32),
@@ -109,6 +144,12 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
                       description: 'Revisá tu conexión e intentá de nuevo.',
                       actionLabel: 'Reintentar',
                       onAction: _load,
+                    )
+                  else if (_periods.isEmpty && _filters.isActive)
+                    const CiclaFeedbackPanel(
+                      icon: Icons.event_busy_outlined,
+                      title: 'No hay períodos en el intervalo elegido.',
+                      description: 'Probá con otras fechas o quitá el filtro.',
                     )
                   else if (_periods.isEmpty)
                     const CiclaFeedbackPanel(

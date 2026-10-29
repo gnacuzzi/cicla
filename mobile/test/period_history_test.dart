@@ -1,4 +1,5 @@
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
+import 'package:cicla_mobile/src/calendar/calendar_dates.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/history/period_history_screen.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
@@ -107,6 +108,73 @@ void main() {
     expect(find.text('28 de septiembre – 2 de octubre'), findsOneWidget);
     expect(api.calls, 3);
   });
+
+  testWidgets('filters the history by date through the backend', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    String date(DateTime day) => dateKey(day);
+    final api = _HistoryApi()
+      ..periods = [
+        PeriodRegistration(
+          id: 1,
+          patientId: 1,
+          startDate: date(DateTime(now.year - 1, 3, 1)),
+        ),
+        PeriodRegistration(
+          id: 2,
+          patientId: 1,
+          startDate: date(DateTime(now.year, 1, 1)),
+        ),
+      ];
+    await showHistory(tester, api);
+    expect(find.byKey(const Key('history-period-1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('history-open-filters')));
+    await tester.pumpAndSettle();
+    expect(find.text('Filtrar períodos'), findsOneWidget);
+    // Periods only have dates; there is no study type to choose.
+    expect(find.byKey(const Key('history-filter-all-types')), findsNothing);
+    await tester.tap(find.byKey(const Key('history-filter-preset-year')));
+    await tester.pumpAndSettle();
+    final apply = find.byKey(const Key('history-apply-filters'));
+    await tester.ensureVisible(apply);
+    await tester.pumpAndSettle();
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+
+    expect(api.ranges.single.$1, DateTime(now.year));
+    expect(find.byKey(const Key('history-period-2')), findsOneWidget);
+    expect(find.byKey(const Key('history-period-1')), findsNothing);
+    expect(find.text('1 período registrado'), findsOneWidget);
+    expect(find.byKey(const Key('history-active-filters')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('history-remove-filters')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('history-period-1')), findsOneWidget);
+    expect(find.byKey(const Key('history-active-filters')), findsNothing);
+  });
+
+  testWidgets('an interval without periods says so', (tester) async {
+    final api = _HistoryApi()
+      ..periods = [
+        const PeriodRegistration(id: 1, patientId: 1, startDate: '2020-03-01'),
+      ];
+    await showHistory(tester, api);
+    await tester.tap(find.byKey(const Key('history-open-filters')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('history-filter-preset-3m')));
+    final apply = find.byKey(const Key('history-apply-filters'));
+    await tester.ensureVisible(apply);
+    await tester.pumpAndSettle();
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No hay períodos en el intervalo elegido.'),
+      findsOneWidget,
+    );
+    expect(find.text('Todavía no registraste períodos.'), findsNothing);
+  });
 }
 
 class _HistoryApi extends CiclaApiClient {
@@ -121,5 +189,20 @@ class _HistoryApi extends CiclaApiClient {
     calls++;
     if (fail) throw const CiclaApiException('Offline');
     return periods;
+  }
+
+  final ranges = <(DateTime, DateTime)>[];
+
+  /// Stands in for the backend, which keeps the periods touching the range.
+  @override
+  Future<List<PeriodRegistration>> getPeriodsBetween(
+    DateTime from,
+    DateTime to,
+  ) async {
+    ranges.add((from, to));
+    return [
+      for (final period in periods)
+        if (!period.end.isBefore(from) && !period.start.isAfter(to)) period,
+    ];
   }
 }

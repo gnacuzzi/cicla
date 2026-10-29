@@ -28,8 +28,8 @@ void main() {
               from: DateTime(2026, 9, 1),
               to: DateTime(2026, 9, 30),
             ),
-            studyCategories: {MedicalHistoryStudyCategory.ultrasound},
           );
+          final documents = collection == MedicalHistoryCollection.documents;
           controller.setFilters(filters);
           await controller.load();
           await tester.pumpWidget(
@@ -44,7 +44,7 @@ void main() {
                 collection: collection,
                 controller: controller,
                 apiClient: api,
-                onOpenStudy: (_) {},
+                onOpenStudy: (_) async {},
                 onOpenBiomarker: (_) {},
               ),
             ),
@@ -75,7 +75,8 @@ void main() {
             findsNothing,
           );
           expect(content, findsNothing);
-          expect(controller.state.snapshot, isNull);
+          // Studies refresh their own query; biomarkers share the history's.
+          if (!documents) expect(controller.state.snapshot, isNull);
 
           pending.completeError(
             const CiclaApiException('No se pudo consultar síntomas.'),
@@ -112,12 +113,67 @@ void main() {
             find.byKey(const Key('history-active-filters')),
             findsOneWidget,
           );
-          expect(api.studyCalls, 3);
+          // The studies list makes its own request when it opens.
+          expect(api.studyCalls, documents ? 4 : 3);
           expect(tester.takeException(), isNull);
         },
       );
     }
   }
+
+  testWidgets(
+    'study types filter only the studies list, and its dates are shared',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final api = _Api();
+      final controller = MedicalHistoryController(apiClient: api);
+      addTearDown(controller.dispose);
+      await controller.load();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildCiclaTheme(),
+          home: MedicalHistoryCollectionScreen(
+            collection: MedicalHistoryCollection.documents,
+            controller: controller,
+            apiClient: api,
+            onOpenStudy: (_) async {},
+            onOpenBiomarker: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('history-open-filters')));
+      await tester.pumpAndSettle();
+      expect(find.text('Filtrar estudios'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('history-filter-type-papSmear')));
+      await tester.tap(find.byKey(const Key('history-filter-preset-year')));
+      await tester.pumpAndSettle();
+      final apply = find.byKey(const Key('history-apply-filters'));
+      await tester.ensureVisible(apply);
+      await tester.pumpAndSettle();
+      await tester.tap(apply);
+      await tester.pumpAndSettle();
+      // The backend filters the list by type; the ultrasound is left out.
+      // Two requests: the list with its type, Historia with only the dates.
+      expect(api.requestedCategories.reversed.take(2), [
+        isEmpty,
+        ['PAP_SMEAR'],
+      ]);
+      expect(
+        find.byKey(const Key('history-document-otherStudy-7')),
+        findsNothing,
+      );
+      expect(
+        find.text('No hay estudios para los filtros elegidos.'),
+        findsOneWidget,
+      );
+      // Historia keeps its other sections unfiltered by type, with the dates.
+      expect(controller.state.filters.studyCategories, isEmpty);
+      expect(controller.state.filters.dateRange, isNotNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _Api extends CiclaApiClient {
@@ -125,14 +181,22 @@ class _Api extends CiclaApiClient {
 
   Future<List<SymptomRegistration>>? symptoms;
   int studyCalls = 0;
+  final requestedCategories = <List<String>>[];
 
   @override
   Future<MedicalHistoryData> getMedicalHistory({
     DateTime? from,
     DateTime? to,
     Iterable<String> categories = const [],
-  }) =>
-      assembleMedicalHistory(this, from: from, to: to, categories: categories);
+  }) {
+    requestedCategories.add(categories.toList());
+    return assembleMedicalHistory(
+      this,
+      from: from,
+      to: to,
+      categories: categories,
+    );
+  }
 
   @override
   Future<ContraceptiveSelection?> getCurrentContraceptive() async => null;

@@ -31,6 +31,19 @@ public class PeriodServiceImpl implements PeriodService {
     }
 
     @Override
+    public List<MenstrualPeriod> list(long patientId, LocalDate from, LocalDate to) {
+        if ((from == null) != (to == null)) {
+            throw new IllegalArgumentException("from and to must be provided together");
+        }
+        if (from == null) return list(patientId);
+        if (from.isAfter(to)) throw new IllegalArgumentException("from must not be after to");
+        var interval = new PeriodRange(from, to);
+        return dao.findByPatientId(patientId).stream()
+                .filter(period -> period.range().overlaps(interval))
+                .toList();
+    }
+
+    @Override
     @Transactional
     public MenstrualPeriod create(long patientId, LocalDate startDate) {
         if (startDate == null) throw new IllegalArgumentException("startDate is required");

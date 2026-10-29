@@ -85,6 +85,69 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('filters the list by date and type through the backend', (
+    tester,
+  ) async {
+    final api = _AnalysisHistoryApi()
+      ..analyses = [analysis(3, '2026-10-10', 'octubre.pdf', 3148, 5)]
+      ..otherStudies = [
+        // "Este año" runs from 1 January to today, whenever the test runs.
+        otherStudy(12, 'Ecografía transvaginal', DateTime(DateTime.now().year)),
+        otherStudy(
+          13,
+          'Ecografía vieja',
+          DateTime(DateTime.now().year - 1, 3, 2),
+        ),
+      ];
+    await showAnalysisHistory(tester, api);
+    expect(find.byKey(const Key('other-study-13')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('history-open-filters')));
+    await tester.pumpAndSettle();
+    expect(find.text('Filtrar estudios'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('history-filter-type-ultrasound')));
+    await tester.tap(find.byKey(const Key('history-filter-preset-year')));
+    await tester.pumpAndSettle();
+    final apply = find.byKey(const Key('history-apply-filters'));
+    await tester.ensureVisible(apply);
+    await tester.pumpAndSettle();
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+
+    expect(api.historyQueries.single.categories, ['ULTRASOUND']);
+    expect(api.historyQueries.single.from, isNotNull);
+    expect(find.byKey(const Key('other-study-12')), findsOneWidget);
+    expect(find.byKey(const Key('other-study-13')), findsNothing);
+    expect(find.byKey(const Key('blood-analysis-3')), findsNothing);
+    expect(find.byKey(const Key('history-active-filters')), findsOneWidget);
+
+    // Removing the filters shows every study again.
+    await tester.tap(find.byKey(const Key('history-remove-filters')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('other-study-13')), findsOneWidget);
+    expect(find.byKey(const Key('blood-analysis-3')), findsOneWidget);
+    expect(find.byKey(const Key('history-active-filters')), findsNothing);
+  });
+
+  testWidgets('a filter without matches says so', (tester) async {
+    final api = _AnalysisHistoryApi()
+      ..otherStudies = [otherStudy(12, 'Ecografía', DateTime(2026, 10, 12))];
+    await showAnalysisHistory(tester, api);
+    await tester.tap(find.byKey(const Key('history-open-filters')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('history-filter-type-papSmear')));
+    final apply = find.byKey(const Key('history-apply-filters'));
+    await tester.ensureVisible(apply);
+    await tester.pumpAndSettle();
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No hay estudios para los filtros elegidos.'),
+      findsOneWidget,
+    );
+    expect(find.text('Todavía no tenés estudios guardados.'), findsNothing);
+  });
+
   testWidgets('deleting an other study from its detail refreshes the list', (
     tester,
   ) async {
@@ -543,6 +606,45 @@ class _AnalysisHistoryApi extends CiclaApiClient {
 
   @override
   Future<List<OtherStudy>> getOtherStudies() async => otherStudies;
+
+  final historyQueries =
+      <({DateTime? from, DateTime? to, List<String> categories})>[];
+
+  /// Stands in for the backend's filtering of the history's studies.
+  @override
+  Future<MedicalHistoryData> getMedicalHistory({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String> categories = const [],
+  }) async {
+    historyQueries.add((from: from, to: to, categories: categories.toList()));
+    bool included(DateTime? date, String category) =>
+        date != null &&
+        (from == null || !date.isBefore(from)) &&
+        (to == null || !date.isAfter(to)) &&
+        (categories.isEmpty || categories.contains(category));
+    return MedicalHistoryData(
+      currentContraceptive: null,
+      menstruations: const [],
+      biomarkers: const [],
+      studies: [
+        for (final analysis in analyses)
+          if (included(analysis.date, 'BLOOD_ANALYSIS'))
+            MedicalHistoryStudyData(
+              type: 'BLOOD_ANALYSIS',
+              date: analysis.date!,
+              analysis: analysis,
+            ),
+        for (final study in otherStudies)
+          if (included(study.studyDate, study.category?.code ?? ''))
+            MedicalHistoryStudyData(
+              type: 'OTHER_STUDY',
+              date: study.studyDate!,
+              otherStudy: study,
+            ),
+      ],
+    );
+  }
 
   @override
   Future<List<BloodAnalysis>> getBloodAnalyses() async {
