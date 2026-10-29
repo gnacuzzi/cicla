@@ -3,6 +3,7 @@ package ar.edu.itba.cicla.services.analysis;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.exception.DocumentRejectionReason;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
+import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -13,7 +14,6 @@ import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 
 /** Validación compartida de PDFs para análisis de sangre y otros estudios. */
 public final class PdfDocumentValidator {
-    static final int MAX_SIZE_BYTES = 10 * 1024 * 1024;
     private static final String PDF_CONTENT_TYPE = "application/pdf";
     private static final byte[] PDF_SIGNATURE = "%PDF-".getBytes(StandardCharsets.US_ASCII);
 
@@ -27,7 +27,7 @@ public final class PdfDocumentValidator {
         if (document.sizeBytes() == 0) {
             throw rejection(DocumentRejectionReason.INVALID_PDF, "El PDF está vacío.");
         }
-        if (document.sizeBytes() > MAX_SIZE_BYTES) {
+        if (document.sizeBytes() > ValidationLimits.ANALYSIS_DOCUMENT_MAX_BYTES) {
             throw rejection(DocumentRejectionReason.DOCUMENT_TOO_LARGE, "El PDF no puede superar los 10 MB.");
         }
         byte[] content = document.content();

@@ -2,10 +2,11 @@ package ar.edu.itba.cicla.services.auth;
 
 import ar.edu.itba.cicla.interfaces.auth.VerificationDao;
 import ar.edu.itba.cicla.interfaces.auth.VerificationService;
+import ar.edu.itba.cicla.interfaces.mail.VerificationMailer;
 import ar.edu.itba.cicla.model.auth.RegistrationException;
 import ar.edu.itba.cicla.model.auth.VerificationResult;
 import ar.edu.itba.cicla.model.auth.VerificationToken;
-import ar.edu.itba.cicla.interfaces.mail.VerificationMailer;
+import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -55,7 +56,7 @@ public class VerificationServiceImpl implements VerificationService {
     public void resend(String email) {
         if (mailer.isEmpty()) throw new RegistrationException("MAIL_NOT_CONFIGURED",
                 "El envío de correos todavía no está disponible. Intentá más tarde.", Map.of());
-        if (email == null || email.length() > 254) return;
+        if (email == null || email.length() > ValidationLimits.EMAIL_MAX_LENGTH) return;
         email = email.strip().toLowerCase(Locale.ROOT);
         var account = repository.lockPendingAccount(email);
         if (account == null || account.verified()) return;

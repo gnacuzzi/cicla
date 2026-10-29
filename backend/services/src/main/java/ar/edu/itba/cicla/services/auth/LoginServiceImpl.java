@@ -8,6 +8,7 @@ import ar.edu.itba.cicla.model.auth.LoginCredentials;
 import ar.edu.itba.cicla.model.auth.LoginResult;
 import ar.edu.itba.cicla.model.auth.PatientIdentity;
 import ar.edu.itba.cicla.model.auth.RegistrationException;
+import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -54,10 +55,11 @@ public class LoginServiceImpl implements LoginService {
         String password = request.password();
         Map<String, String> errors = new LinkedHashMap<>();
         if (email.isEmpty()) errors.put("email", "Debés completar el email.");
-        else if (email.length() > 254) errors.put("email", "El email es demasiado largo.");
+        else if (email.length() > ValidationLimits.EMAIL_MAX_LENGTH) errors.put("email", "El email es demasiado largo.");
         else if (!EMAIL.matcher(email).matches()) errors.put("email", "Ingresá un email válido.");
         if (password == null || password.isBlank()) errors.put("password", "Debés completar la contraseña.");
-        else if (password.length() > 128) errors.put("password", "La contraseña no puede superar los 128 caracteres.");
+        else if (password.length() > ValidationLimits.PASSWORD_MAX_LENGTH)
+            errors.put("password", "La contraseña no puede superar los 128 caracteres.");
         if (!errors.isEmpty()) throw new RegistrationException("VALIDATION_ERROR", "Revisá los datos del formulario.", errors);
         var account = repository.findAccount(email);
         boolean matches = encoder.matches(password, account.map(AccountCredentials::hash).orElse(dummyHash));

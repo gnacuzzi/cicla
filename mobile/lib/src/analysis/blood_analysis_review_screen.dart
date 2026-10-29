@@ -7,6 +7,7 @@ import '../theme/cicla_action_dialog.dart';
 import '../theme/cicla_app_bar.dart';
 import '../theme/cicla_banner.dart';
 import '../theme/cicla_theme.dart';
+import '../validation/form_limits.dart';
 import 'analysis_form_validator.dart';
 import 'blood_analysis_detail_screen.dart';
 import 'blood_analysis_document_screen.dart';
@@ -806,7 +807,7 @@ class _EditableResultCard extends StatelessWidget {
               serverError('originalName') ??
               AnalysisFormValidator.requiredText(
                 value,
-                maximum: 255,
+                maximum: FormLimits.analysisResultName,
                 emptyMessage: 'Ingresá la denominación.',
               ),
         ),
@@ -828,7 +829,7 @@ class _EditableResultCard extends StatelessWidget {
                     serverError('value') ??
                     AnalysisFormValidator.requiredText(
                       value,
-                      maximum: 255,
+                      maximum: FormLimits.analysisResultValue,
                       emptyMessage: 'Ingresá el valor.',
                     ),
               ),
@@ -845,7 +846,10 @@ class _EditableResultCard extends StatelessWidget {
                 },
                 validator: (value) =>
                     serverError('unit') ??
-                    AnalysisFormValidator.maximumLength(value, 100),
+                    AnalysisFormValidator.maximumLength(
+                      value,
+                      FormLimits.analysisUnit,
+                    ),
               ),
             ),
           ],
@@ -862,7 +866,10 @@ class _EditableResultCard extends StatelessWidget {
           },
           validator: (value) =>
               serverError('referenceRange.originalText') ??
-              AnalysisFormValidator.maximumLength(value, 500),
+              AnalysisFormValidator.maximumLength(
+                value,
+                FormLimits.analysisRangeText,
+              ),
         ),
         for (final issue in issues) ...[
           const SizedBox(height: 10),

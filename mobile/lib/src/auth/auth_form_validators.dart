@@ -1,3 +1,5 @@
+import '../validation/form_limits.dart';
+
 class AuthFormValidators {
   const AuthFormValidators._();
 
@@ -9,8 +11,8 @@ class AuthFormValidators {
   static String? name(String? value, {required String fieldName}) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return 'Debés completar el $fieldName.';
-    if (text.length > 100) {
-      return 'El $fieldName no puede superar los 100 caracteres.';
+    if (text.length > FormLimits.personName) {
+      return 'El $fieldName no puede superar los ${FormLimits.personName} caracteres.';
     }
     return null;
   }
@@ -18,18 +20,18 @@ class AuthFormValidators {
   static String? email(String? value) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return 'Debés completar el email.';
-    if (text.length > 254) return 'El email es demasiado largo.';
+    if (text.length > FormLimits.email) return 'El email es demasiado largo.';
     return _email.hasMatch(text) ? null : 'Ingresá un email válido.';
   }
 
   static String? registrationPassword(String? value) {
     final raw = value ?? '';
     if (raw.trim().isEmpty) return 'Debés completar la contraseña.';
-    if (raw.length < 8) {
-      return 'La contraseña debe tener al menos 8 caracteres.';
+    if (raw.length < FormLimits.passwordMinimum) {
+      return 'La contraseña debe tener al menos ${FormLimits.passwordMinimum} caracteres.';
     }
-    if (raw.length > 128) {
-      return 'La contraseña no puede superar los 128 caracteres.';
+    if (raw.length > FormLimits.passwordMaximum) {
+      return 'La contraseña no puede superar los ${FormLimits.passwordMaximum} caracteres.';
     }
     return null;
   }
@@ -37,8 +39,8 @@ class AuthFormValidators {
   static String? loginPassword(String? value) {
     final raw = value ?? '';
     if (raw.trim().isEmpty) return 'Debés completar la contraseña.';
-    if (raw.length > 128) {
-      return 'La contraseña no puede superar los 128 caracteres.';
+    if (raw.length > FormLimits.passwordMaximum) {
+      return 'La contraseña no puede superar los ${FormLimits.passwordMaximum} caracteres.';
     }
     return null;
   }

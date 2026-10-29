@@ -1,6 +1,7 @@
 package ar.edu.itba.cicla.webapp.auth;
 
 import ar.edu.itba.cicla.model.auth.RegistrationData;
+import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import ar.edu.itba.cicla.webapp.config.validation.NormalizedEmail;
 import java.time.LocalDate;
 import com.fasterxml.jackson.annotation.JsonFormat;
@@ -11,21 +12,25 @@ import jakarta.validation.constraints.Size;
 
 public record RegisterRequest(
                               @NotBlank(message = "Debés completar el nombre.")
-                              @Size(max = 100, message = "El nombre no puede superar los 100 caracteres.")
+                              @Size(max = ValidationLimits.PERSON_NAME_MAX_LENGTH,
+                                      message = "El nombre no puede superar los 100 caracteres.")
                               String firstName,
                               @NotBlank(message = "Debés completar el apellido.")
-                              @Size(max = 100, message = "El apellido no puede superar los 100 caracteres.")
+                              @Size(max = ValidationLimits.PERSON_NAME_MAX_LENGTH,
+                                      message = "El apellido no puede superar los 100 caracteres.")
                               String lastName,
                               @NotBlank(message = "Debés completar el email.")
-                              @Size(max = 254, message = "El email es demasiado largo.")
+                              @Size(max = ValidationLimits.EMAIL_MAX_LENGTH, message = "El email es demasiado largo.")
                               @NormalizedEmail
                               String email,
                               @NotNull(message = "Debés completar la fecha de nacimiento.")
                               @JsonFormat(pattern = "uuuu-MM-dd", lenient = OptBoolean.FALSE)
                               LocalDate birthDate,
                               @NotBlank(message = "Debés completar la contraseña.")
-                              @Size(min = 8, message = "La contraseña debe tener al menos 8 caracteres.")
-                              @Size(max = 128, message = "La contraseña no puede superar los 128 caracteres.")
+                              @Size(min = ValidationLimits.PASSWORD_MIN_LENGTH,
+                                      message = "La contraseña debe tener al menos 8 caracteres.")
+                              @Size(max = ValidationLimits.PASSWORD_MAX_LENGTH,
+                                      message = "La contraseña no puede superar los 128 caracteres.")
                               String password) {
     public RegistrationData toData() {
         return new RegistrationData(firstName, lastName, email, birthDate, password);

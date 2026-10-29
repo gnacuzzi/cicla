@@ -8,6 +8,7 @@ import ar.edu.itba.cicla.model.auth.DuplicateEmailException;
 import ar.edu.itba.cicla.model.auth.RegisteredPatient;
 import ar.edu.itba.cicla.model.auth.RegistrationData;
 import ar.edu.itba.cicla.model.auth.RegistrationException;
+import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
@@ -42,17 +43,17 @@ public class RegistrationServiceImpl implements RegistrationService {
         Map<String, String> errors = new LinkedHashMap<>();
         if (firstName.isEmpty()) {
             errors.put("firstName", "Debés completar el nombre.");
-        } else if (firstName.length() > 100) {
+        } else if (firstName.length() > ValidationLimits.PERSON_NAME_MAX_LENGTH) {
             errors.put("firstName", "El nombre no puede superar los 100 caracteres.");
         }
         if (lastName.isEmpty()) {
             errors.put("lastName", "Debés completar el apellido.");
-        } else if (lastName.length() > 100) {
+        } else if (lastName.length() > ValidationLimits.PERSON_NAME_MAX_LENGTH) {
             errors.put("lastName", "El apellido no puede superar los 100 caracteres.");
         }
         if (email.isEmpty()) {
             errors.put("email", "Debés completar el email.");
-        } else if (email.length() > 254) {
+        } else if (email.length() > ValidationLimits.EMAIL_MAX_LENGTH) {
             errors.put("email", "El email es demasiado largo.");
         } else if (!EMAIL.matcher(email).matches()) {
             errors.put("email", "Ingresá un email válido.");
@@ -67,9 +68,9 @@ public class RegistrationServiceImpl implements RegistrationService {
         String password = request.password();
         if (password == null || password.isBlank()) {
             errors.put("password", "Debés completar la contraseña.");
-        } else if (password.length() < 8) {
+        } else if (password.length() < ValidationLimits.PASSWORD_MIN_LENGTH) {
             errors.put("password", "La contraseña debe tener al menos 8 caracteres.");
-        } else if (password.length() > 128) {
+        } else if (password.length() > ValidationLimits.PASSWORD_MAX_LENGTH) {
             errors.put("password", "La contraseña no puede superar los 128 caracteres.");
         } else if (CommonPasswords.contains(password)) {
             errors.put("password", "Esa contraseña es muy común. Elegí otra más difícil de adivinar.");

@@ -6,6 +6,7 @@ import ar.edu.itba.cicla.interfaces.auth.PasswordResetService;
 import ar.edu.itba.cicla.interfaces.mail.PasswordResetMailer;
 import ar.edu.itba.cicla.model.auth.PasswordResetResult;
 import ar.edu.itba.cicla.model.auth.PasswordResetToken;
+import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import ar.edu.itba.cicla.model.auth.RegistrationException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -60,7 +61,7 @@ public class PasswordResetServiceImpl implements PasswordResetService {
     public void request(String email) {
         String normalized = email == null ? "" : email.strip().toLowerCase(Locale.ROOT);
         String error = normalized.isEmpty() ? "Debés completar el email."
-                : normalized.length() > 254 ? "El email es demasiado largo."
+                : normalized.length() > ValidationLimits.EMAIL_MAX_LENGTH ? "El email es demasiado largo."
                 : !EMAIL.matcher(normalized).matches() ? "Ingresá un email válido." : null;
         if (error != null) throw validation("email", error);
         if (mailer.isEmpty()) throw new RegistrationException("MAIL_NOT_CONFIGURED",
@@ -111,8 +112,10 @@ public class PasswordResetServiceImpl implements PasswordResetService {
 
     private void validatePassword(String password) {
         String error = password == null || password.isBlank() ? "Debés completar la contraseña."
-                : password.length() < 8 ? "La contraseña debe tener al menos 8 caracteres."
-                : password.length() > 128 ? "La contraseña no puede superar los 128 caracteres."
+                : password.length() < ValidationLimits.PASSWORD_MIN_LENGTH
+                        ? "La contraseña debe tener al menos 8 caracteres."
+                : password.length() > ValidationLimits.PASSWORD_MAX_LENGTH
+                        ? "La contraseña no puede superar los 128 caracteres."
                 : CommonPasswords.contains(password) ? "Esa contraseña es muy común. Elegí otra más difícil de adivinar." : null;
         if (error != null) throw validation("password", error);
     }

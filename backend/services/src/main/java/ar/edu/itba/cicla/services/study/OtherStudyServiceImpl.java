@@ -9,7 +9,9 @@ import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.study.NewOtherStudy;
 import ar.edu.itba.cicla.model.study.OtherStudy;
 import ar.edu.itba.cicla.model.study.StudyCategory;
+import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import ar.edu.itba.cicla.services.analysis.PdfDocumentValidator;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -19,9 +21,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class OtherStudyServiceImpl implements OtherStudyService {
     private final OtherStudyDao dao;
+    private final Clock clock;
 
-    public OtherStudyServiceImpl(OtherStudyDao dao) {
+    public OtherStudyServiceImpl(OtherStudyDao dao, Clock clock) {
         this.dao = dao;
+        this.clock = clock;
     }
 
     @Override
@@ -30,7 +34,8 @@ public class OtherStudyServiceImpl implements OtherStudyService {
         if (patientId <= 0) throw new IllegalArgumentException("patientId must be positive");
         if (idempotencyKey == null) throw new IllegalArgumentException("idempotencyKey is required");
         if (document == null) throw new IllegalArgumentException("document is required");
-        if (document.fileName().isBlank() || document.fileName().length() > 255) {
+        if (document.fileName().isBlank()
+                || document.fileName().length() > ValidationLimits.DOCUMENT_FILE_NAME_MAX_LENGTH) {
             throw new IllegalArgumentException("document fileName must have between 1 and 255 characters");
         }
         validateMetadata(studyDate, category);
@@ -68,15 +73,16 @@ public class OtherStudyServiceImpl implements OtherStudyService {
     public Optional<OtherStudy> update(long patientId, long studyId, String name,
                                        LocalDate studyDate, StudyCategory category) {
         if (patientId <= 0 || studyId <= 0) throw new IllegalArgumentException("Ids must be positive");
-        if (name == null || name.strip().isEmpty() || name.strip().length() > 255) {
+        if (name == null || name.strip().isEmpty()
+                || name.strip().length() > ValidationLimits.STUDY_NAME_MAX_LENGTH) {
             throw new IllegalArgumentException("name must have between 1 and 255 characters");
         }
         validateMetadata(studyDate, category);
         return dao.update(patientId, studyId, name.strip(), studyDate, category);
     }
 
-    private static void validateMetadata(LocalDate studyDate, StudyCategory category) {
-        if (studyDate == null || studyDate.isAfter(LocalDate.now())) {
+    private void validateMetadata(LocalDate studyDate, StudyCategory category) {
+        if (studyDate == null || studyDate.isAfter(LocalDate.now(clock))) {
             throw new IllegalArgumentException("studyDate is required and must not be in the future");
         }
         if (category == null) throw new IllegalArgumentException("category is required");

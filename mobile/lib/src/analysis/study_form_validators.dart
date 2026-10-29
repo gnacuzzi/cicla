@@ -1,11 +1,13 @@
+import '../validation/form_limits.dart';
+
 class StudyFormValidators {
   const StudyFormValidators._();
 
   static String? name(String? value) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return 'Ingresá un nombre para el estudio.';
-    if (text.length > 255) {
-      return 'El nombre no puede superar los 255 caracteres.';
+    if (text.length > FormLimits.studyName) {
+      return 'El nombre no puede superar los ${FormLimits.studyName} caracteres.';
     }
     return null;
   }

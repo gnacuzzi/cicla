@@ -1,3 +1,5 @@
+import '../validation/form_limits.dart';
+
 class ContraceptiveFormValidators {
   const ContraceptiveFormValidators._();
 
@@ -12,8 +14,8 @@ class ContraceptiveFormValidators {
     if (methodCode == 'OTHER' && name.isEmpty) {
       return 'Completá el nombre del método.';
     }
-    if (name.runes.length > 100) {
-      return 'El nombre no puede superar los 100 caracteres.';
+    if (name.runes.length > FormLimits.contraceptiveMethodName) {
+      return 'El nombre no puede superar los ${FormLimits.contraceptiveMethodName} caracteres.';
     }
     return null;
   }

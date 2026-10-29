@@ -5,6 +5,7 @@ import ar.edu.itba.cicla.interfaces.symptom.SymptomService;
 import ar.edu.itba.cicla.model.symptom.SymptomRecord;
 import ar.edu.itba.cicla.model.symptom.SymptomText;
 import ar.edu.itba.cicla.model.symptom.DuplicateSymptomException;
+import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -51,7 +52,8 @@ public class SymptomServiceImpl implements SymptomService {
     }
 
     private static String normalizeSymptom(String symptom) {
-        if (symptom == null || symptom.isBlank() || symptom.strip().length() > 100) {
+        if (symptom == null || symptom.isBlank()
+                || symptom.strip().length() > ValidationLimits.SYMPTOM_MAX_LENGTH) {
             throw new IllegalArgumentException("A symptom of 1 to 100 characters is required");
         }
         return SymptomText.normalize(symptom);

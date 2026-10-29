@@ -22,6 +22,8 @@ import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.analysis.exception.BloodAnalysisValidationException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
+import ar.edu.itba.cicla.model.validation.ValidationLimits;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.HashMap;
@@ -40,12 +42,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     private static final Logger LOGGER = LoggerFactory.getLogger(BloodAnalysisServiceImpl.class);
-    private static final int MAX_FILE_NAME_LENGTH = 255;
-    private static final int MAX_RESULT_NAME_LENGTH = 255;
-    private static final int MAX_RESULT_VALUE_LENGTH = 255;
-    private static final int MAX_UNIT_LENGTH = 100;
-    private static final int MAX_RANGE_BOUND_LENGTH = 100;
-    private static final int MAX_RANGE_TEXT_LENGTH = 500;
     private static final Pattern QUALITATIVE_RANGE = Pattern.compile(
             "negativ|positiv|reactiv|ausente|presente|detectable|indetectable|normal|deseable|indeterminad",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
@@ -54,13 +50,16 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     private final LabReportExtractor extractor;
     private final BiomarkerMatcher biomarkerMatcher;
     private final BiomarkerCatalogDao biomarkerCatalog;
+    private final Clock clock;
 
     public BloodAnalysisServiceImpl(BloodAnalysisDao dao, LabReportExtractor extractor,
-                                    BiomarkerMatcher biomarkerMatcher, BiomarkerCatalogDao biomarkerCatalog) {
+                                    BiomarkerMatcher biomarkerMatcher, BiomarkerCatalogDao biomarkerCatalog,
+                                    Clock clock) {
         this.dao = dao;
         this.extractor = extractor;
         this.biomarkerMatcher = biomarkerMatcher;
         this.biomarkerCatalog = biomarkerCatalog;
+        this.clock = clock;
     }
 
     // La clave se consulta antes de extraer para que un reintento no vuelva a procesar el PDF.
@@ -91,7 +90,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
 
     private static void validateDocument(NewAnalysisDocument document) {
         String fileName = document.fileName();
-        if (fileName.isBlank() || fileName.length() > MAX_FILE_NAME_LENGTH) {
+        if (fileName.isBlank() || fileName.length() > ValidationLimits.DOCUMENT_FILE_NAME_MAX_LENGTH) {
             throw new IllegalArgumentException("document fileName must have between 1 and 255 characters");
         }
         PdfDocumentValidator.validate(document);
@@ -154,7 +153,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         requirePositive(patientId, "patientId");
         requirePositive(analysisId, "analysisId");
         if (results == null) throw new IllegalArgumentException("results are required");
-        if (analysisDate != null && analysisDate.isAfter(LocalDate.now())) {
+        if (analysisDate != null && analysisDate.isAfter(LocalDate.now(clock))) {
             throw validation("analysisDate", "La fecha del análisis no puede ser posterior a hoy.");
         }
         validateUpdates(results);
@@ -336,15 +335,16 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     private static void validateResultShapes(List<NewAnalysisResult> results) {
         for (int index = 0; index < results.size(); index++) {
             NewAnalysisResult result = results.get(index);
-            requireMaximumLength(result.originalName(), MAX_RESULT_NAME_LENGTH, "result originalName");
-            requireMaximumLength(result.value(), MAX_RESULT_VALUE_LENGTH, "result value");
-            requireMaximumLength(result.unit(), MAX_UNIT_LENGTH, "result unit");
+            requireMaximumLength(result.originalName(), ValidationLimits.ANALYSIS_RESULT_NAME_MAX_LENGTH,
+                    "result originalName");
+            requireMaximumLength(result.value(), ValidationLimits.ANALYSIS_RESULT_VALUE_MAX_LENGTH, "result value");
+            requireMaximumLength(result.unit(), ValidationLimits.ANALYSIS_UNIT_MAX_LENGTH, "result unit");
             if (result.referenceRange() != null) {
-                requireMaximumLength(result.referenceRange().minimum(), MAX_RANGE_BOUND_LENGTH,
+                requireMaximumLength(result.referenceRange().minimum(), ValidationLimits.ANALYSIS_RANGE_BOUND_MAX_LENGTH,
                         "reference minimum");
-                requireMaximumLength(result.referenceRange().maximum(), MAX_RANGE_BOUND_LENGTH,
+                requireMaximumLength(result.referenceRange().maximum(), ValidationLimits.ANALYSIS_RANGE_BOUND_MAX_LENGTH,
                         "reference maximum");
-                requireMaximumLength(result.referenceRange().originalText(), MAX_RANGE_TEXT_LENGTH,
+                requireMaximumLength(result.referenceRange().originalText(), ValidationLimits.ANALYSIS_RANGE_TEXT_MAX_LENGTH,
                         "reference originalText");
                 validateRangeShape(result, index);
             }
@@ -490,10 +490,10 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         }
     }
 
-    private static void validateConfirmedUpdate(LocalDate analysisDate,
-                                                List<PendingAnalysisResultUpdate> results) {
+    private void validateConfirmedUpdate(LocalDate analysisDate,
+                                         List<PendingAnalysisResultUpdate> results) {
         if (analysisDate == null) throw validation("analysisDate", "Ingresá la fecha del análisis.");
-        if (analysisDate.isAfter(LocalDate.now())) {
+        if (analysisDate.isAfter(LocalDate.now(clock))) {
             throw validation("analysisDate", "La fecha del análisis no puede ser posterior a hoy.");
         }
         if (results == null || results.isEmpty()) {

@@ -5,6 +5,7 @@ import ar.edu.itba.cicla.interfaces.contraception.ContraceptiveService;
 import ar.edu.itba.cicla.model.contraception.ContraceptiveMethod;
 import ar.edu.itba.cicla.model.contraception.ContraceptiveSelection;
 import ar.edu.itba.cicla.model.contraception.ContraceptiveValidationException;
+import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -56,7 +57,7 @@ public class ContraceptiveServiceImpl implements ContraceptiveService {
         } else if ("NONE".equals(code) && name != null) {
             errors.put("methodName", "No corresponde un nombre si no usás anticonceptivos.");
         } else if (name != null) {
-            if (name.codePointCount(0, name.length()) > 100) {
+            if (name.codePointCount(0, name.length()) > ValidationLimits.CONTRACEPTIVE_METHOD_NAME_MAX_LENGTH) {
                 errors.put("methodName", "El nombre no puede superar los 100 caracteres.");
             } else if (name.codePoints().anyMatch(Character::isISOControl)) {
                 errors.put("methodName", "El nombre contiene caracteres no válidos.");

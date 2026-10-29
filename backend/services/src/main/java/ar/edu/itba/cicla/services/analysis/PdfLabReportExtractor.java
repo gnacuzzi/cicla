@@ -21,12 +21,8 @@ import org.springframework.stereotype.Component;
 public class PdfLabReportExtractor implements LabReportExtractor {
     private final Clock clock;
 
-    public PdfLabReportExtractor() {
-        this(Clock.systemDefaultZone());
-    }
-
     /** @param clock define "hoy", para descartar fechas futuras. */
-    PdfLabReportExtractor(Clock clock) {
+    public PdfLabReportExtractor(Clock clock) {
         this.clock = clock;
     }
 

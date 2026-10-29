@@ -5,6 +5,7 @@ import ar.edu.itba.cicla.interfaces.auth.PatientAccountService;
 import ar.edu.itba.cicla.model.auth.PatientAccount;
 import ar.edu.itba.cicla.model.auth.UpdatePatientData;
 import ar.edu.itba.cicla.model.auth.RegistrationException;
+import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.Period;
@@ -32,9 +33,11 @@ public class PatientAccountServiceImpl implements PatientAccountService {
         String lastName = request.lastName() == null ? "" : request.lastName().strip();
         Map<String, String> errors = new LinkedHashMap<>();
         if (firstName.isEmpty()) errors.put("firstName", "Debés completar el nombre.");
-        else if (firstName.length() > 100) errors.put("firstName", "El nombre no puede superar los 100 caracteres.");
+        else if (firstName.length() > ValidationLimits.PERSON_NAME_MAX_LENGTH)
+            errors.put("firstName", "El nombre no puede superar los 100 caracteres.");
         if (lastName.isEmpty()) errors.put("lastName", "Debés completar el apellido.");
-        else if (lastName.length() > 100) errors.put("lastName", "El apellido no puede superar los 100 caracteres.");
+        else if (lastName.length() > ValidationLimits.PERSON_NAME_MAX_LENGTH)
+            errors.put("lastName", "El apellido no puede superar los 100 caracteres.");
         if (request.birthDate() == null) errors.put("birthDate", "Debés completar la fecha de nacimiento.");
         else if (request.birthDate().getYear() < 1) errors.put("birthDate", "Ingresá una fecha válida.");
         else if (request.birthDate().isAfter(LocalDate.now(clock)))

@@ -30,8 +30,10 @@ import ar.edu.itba.cicla.model.analysis.exception.BloodAnalysisValidationExcepti
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -53,6 +55,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class BloodAnalysisServiceTest {
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-10-29T12:00:00Z"), ZoneOffset.UTC);
     private static final LabReportExtractor NO_EXTRACTION = pdf -> ExtractedAnalysis.failed();
 
     @Test
@@ -551,7 +554,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
 
         assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L,
-                LocalDate.now().plusDays(1), List.of()));
+                LocalDate.of(2026, 10, 30), List.of()));
 
         verifyNoInteractions(dao);
     }
@@ -648,7 +651,7 @@ class BloodAnalysisServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> service.updateConfirmed(7L, 11L, null, List.of()));
         assertThrows(IllegalArgumentException.class,
-                () -> service.updateConfirmed(7L, 11L, LocalDate.now().plusDays(1), List.of()));
+                () -> service.updateConfirmed(7L, 11L, LocalDate.of(2026, 10, 30), List.of()));
         assertThrows(IllegalArgumentException.class,
                 () -> service.updateConfirmed(7L, 11L, date, List.of()));
         assertThrows(IllegalArgumentException.class,
@@ -880,7 +883,7 @@ class BloodAnalysisServiceTest {
     private static BloodAnalysisServiceImpl service(BloodAnalysisDao dao, LabReportExtractor extractor,
                                                      BiomarkerCatalogDao catalog) {
         when(catalog.updateResultAssociation(anyLong(), anyLong(), any())).thenReturn(true);
-        return new BloodAnalysisServiceImpl(dao, extractor, new BiomarkerMatcher(catalog), catalog);
+        return new BloodAnalysisServiceImpl(dao, extractor, new BiomarkerMatcher(catalog), catalog, CLOCK);
     }
 
     private static NewBloodAnalysis requestWith(UUID idempotencyKey, byte[] pdf) {

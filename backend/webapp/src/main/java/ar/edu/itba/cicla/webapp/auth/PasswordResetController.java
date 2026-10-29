@@ -1,5 +1,6 @@
 package ar.edu.itba.cicla.webapp.auth;
 
+import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import ar.edu.itba.cicla.interfaces.auth.PasswordResetService;
 import ar.edu.itba.cicla.model.auth.PasswordResetResult;
 import ar.edu.itba.cicla.model.auth.RegistrationException;
@@ -73,7 +74,8 @@ public class PasswordResetController {
 
     public record RecoveryRequest(
             @NotBlank(message = "Debés completar el email.")
-            @Size(max = 254, message = "El email no puede superar los 254 caracteres.")
+            @Size(max = ValidationLimits.EMAIL_MAX_LENGTH,
+                    message = "El email no puede superar los 254 caracteres.")
             @NormalizedEmail
             String email) {
         @Override public String toString() { return "RecoveryRequest[redacted]"; }
@@ -82,8 +84,10 @@ public class PasswordResetController {
     public record ResetRequest(
             @NotBlank(message = "El enlace de recuperación no es válido.") String token,
             @NotBlank(message = "Ingresá una contraseña.")
-            @Size(min = 8, message = "La contraseña debe tener al menos 8 caracteres.")
-            @Size(max = 128, message = "La contraseña no puede superar los 128 caracteres.")
+            @Size(min = ValidationLimits.PASSWORD_MIN_LENGTH,
+                    message = "La contraseña debe tener al menos 8 caracteres.")
+            @Size(max = ValidationLimits.PASSWORD_MAX_LENGTH,
+                    message = "La contraseña no puede superar los 128 caracteres.")
             String password) {
         @Override public String toString() { return "ResetRequest[redacted]"; }
     }

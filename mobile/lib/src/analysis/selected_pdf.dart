@@ -2,8 +2,10 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 
+import '../validation/form_limits.dart';
+
 /// Límite del contrato para el PDF de un análisis.
-const maxAnalysisDocumentBytes = 10 * 1024 * 1024;
+const maxAnalysisDocumentBytes = FormLimits.analysisDocumentBytes;
 
 /// PDF elegido por la paciente. El contenido se lee recién al subirlo.
 class SelectedPdf {

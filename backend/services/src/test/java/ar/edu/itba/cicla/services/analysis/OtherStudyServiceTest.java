@@ -10,8 +10,10 @@ import ar.edu.itba.cicla.model.study.NewOtherStudy;
 import ar.edu.itba.cicla.model.study.OtherStudy;
 import ar.edu.itba.cicla.model.study.StudyCategory;
 import ar.edu.itba.cicla.services.study.OtherStudyServiceImpl;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -24,11 +26,12 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class OtherStudyServiceTest {
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-10-29T12:00:00Z"), ZoneOffset.UTC);
     private static final LocalDate STUDY_DATE = LocalDate.of(2026, 10, 10);
     private static final StudyCategory CATEGORY = StudyCategory.ULTRASOUND;
 
     private final OtherStudyDao dao = mock(OtherStudyDao.class);
-    private final OtherStudyServiceImpl service = new OtherStudyServiceImpl(dao);
+    private final OtherStudyServiceImpl service = new OtherStudyServiceImpl(dao, CLOCK);
     private final UUID key = UUID.randomUUID();
     private final NewAnalysisDocument document = new NewAnalysisDocument("ecografia.pdf", "application/pdf", TestPdfs.onePage());
 
@@ -126,7 +129,7 @@ class OtherStudyServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.upload(1L, key, document, null, CATEGORY));
         assertThrows(IllegalArgumentException.class, () -> service.upload(1L, key, document, STUDY_DATE, null));
         assertThrows(IllegalArgumentException.class, () -> service.upload(1L, key, document,
-                LocalDate.now().plusDays(1), CATEGORY));
+                LocalDate.of(2026, 10, 30), CATEGORY));
         verifyNoInteractions(dao);
     }
 
@@ -157,7 +160,8 @@ class OtherStudyServiceTest {
         }
         assertThrows(IllegalArgumentException.class, () -> service.update(1L, 5L, "Control", null, CATEGORY));
         assertThrows(IllegalArgumentException.class, () -> service.update(1L, 5L, "Control", STUDY_DATE, null));
-        assertThrows(IllegalArgumentException.class, () -> service.update(1L, 5L, "Control", LocalDate.now().plusDays(1), CATEGORY));
+        assertThrows(IllegalArgumentException.class, () -> service.update(1L, 5L, "Control",
+                LocalDate.of(2026, 10, 30), CATEGORY));
         assertThrows(IllegalArgumentException.class, () -> service.update(0L, 5L, "Control", STUDY_DATE, CATEGORY));
         verifyNoInteractions(dao);
     }

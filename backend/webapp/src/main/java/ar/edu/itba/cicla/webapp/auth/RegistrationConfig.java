@@ -29,7 +29,7 @@ public class RegistrationConfig {
     }
 
     @Bean
-    public Clock registrationClock() {
+    public Clock applicationClock() {
         return Clock.system(ZoneId.of("America/Argentina/Buenos_Aires"));
     }
 }

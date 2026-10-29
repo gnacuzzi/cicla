@@ -3,6 +3,7 @@ package ar.edu.itba.cicla.services.analysis;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.exception.DocumentRejectionReason;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
+import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;
@@ -47,7 +48,7 @@ class PdfDocumentValidatorTest {
 
     @Test
     void rejectsPdfLargerThanTenMebibytes() {
-        byte[] large = Arrays.copyOf(TestPdfs.onePage(), PdfDocumentValidator.MAX_SIZE_BYTES + 1);
+        byte[] large = Arrays.copyOf(TestPdfs.onePage(), ValidationLimits.ANALYSIS_DOCUMENT_MAX_BYTES + 1);
         assertRejected(DocumentRejectionReason.DOCUMENT_TOO_LARGE, pdf("grande.pdf", large));
     }
 
