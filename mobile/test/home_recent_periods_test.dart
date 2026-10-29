@@ -1,5 +1,6 @@
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
+import 'package:cicla_mobile/src/history/period_detail_screen.dart';
 import 'package:cicla_mobile/src/home/cicla_shell.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
@@ -157,8 +158,18 @@ void main() {
     expect(_row(4), findsNothing);
     expect(find.text('Ver detalle'), findsNothing);
     expect(find.text('En curso'), findsNothing);
-    // Rows are informative: tapping one stays in Inicio.
-    await _tap(tester, _row(1));
+    // Each row opens that period's detail.
+    await _tap(tester, _row(2));
+    expect(
+      tester
+          .widget<PeriodDetailScreen>(find.byType(PeriodDetailScreen))
+          .period
+          .id,
+      2,
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(PeriodDetailScreen), findsNothing);
     expect(find.text('Tus últimos períodos'), findsOneWidget);
   });
 

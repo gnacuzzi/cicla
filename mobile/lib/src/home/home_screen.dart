@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
 import '../calendar/period_calendar_editor.dart';
+import '../history/period_detail_screen.dart';
 import '../history/period_history_screen.dart';
 import '../history/period_row.dart';
 import '../symptoms/symptom_screen.dart';
@@ -115,6 +116,17 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     // History can edit or delete periods; the calendar reloads too.
+    if (mounted) widget.sync.periodsChanged();
+  }
+
+  Future<void> _openPeriod(PeriodRegistration period) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            PeriodDetailScreen(period: period, apiClient: widget.apiClient),
+      ),
+    );
+    // The detail can edit or delete the period; the calendar reloads too.
     if (mounted) widget.sync.periodsChanged();
   }
 
@@ -249,6 +261,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   today: _today,
                   loading: _loading,
                   onSeeAll: _openHistory,
+                  onOpen: _openPeriod,
                 ),
               ],
             ),
@@ -471,19 +484,21 @@ class _Stat extends StatelessWidget {
   );
 }
 
-/// The last three periods with their real dates; "Ver todos" opens the full
-/// history, where each one can be opened.
+/// The last three periods with their real dates; each opens its detail and
+/// "Ver todos" opens the full history.
 class _RecentPeriods extends StatelessWidget {
   const _RecentPeriods({
     required this.periods,
     required this.today,
     required this.loading,
     required this.onSeeAll,
+    required this.onOpen,
   });
   final List<PeriodRegistration> periods;
   final DateTime today;
   final bool loading;
   final VoidCallback onSeeAll;
+  final ValueChanged<PeriodRegistration> onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -530,16 +545,21 @@ class _RecentPeriods extends StatelessWidget {
               borderRadius: BorderRadius.circular(CiclaRadius.lg),
               boxShadow: CiclaShadows.card,
             ),
-            child: Column(
-              children: [
-                for (var i = 0; i < shown.length; i++)
-                  PeriodRow(
-                    key: Key('home-period-${shown[i].id}'),
-                    period: shown[i],
-                    current: !today.isAfter(shown[i].end),
-                    last: i == shown.length - 1,
-                  ),
-              ],
+            // The rows' ripple is drawn on the card rather than under it.
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                children: [
+                  for (var i = 0; i < shown.length; i++)
+                    PeriodRow(
+                      key: Key('home-period-${shown[i].id}'),
+                      period: shown[i],
+                      current: !today.isAfter(shown[i].end),
+                      last: i == shown.length - 1,
+                      onTap: () => onOpen(shown[i]),
+                    ),
+                ],
+              ),
             ),
           ),
       ],

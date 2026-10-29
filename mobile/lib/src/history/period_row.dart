@@ -83,9 +83,11 @@ class PeriodRow extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: CiclaSpace.xxs),
-                    Text(
-                      durationLabel(period.durationDays),
-                      style: CiclaText.secondary,
+                    Flexible(
+                      child: Text(
+                        durationLabel(period.durationDays),
+                        style: CiclaText.secondary,
+                      ),
                     ),
                   ],
                 ),
