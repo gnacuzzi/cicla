@@ -433,22 +433,27 @@ class _CycleStats extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: _Stat(
-            label: 'Ciclo promedio',
-            value: _days(summary.averageCycleDays!),
+    // Both cards share a height, so the values line up when a label wraps.
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: _Stat(
+              // The backend averages the last three completed cycles.
+              label: 'Promedio de tus últimos 3 ciclos',
+              value: _days(summary.averageCycleDays!),
+            ),
           ),
-        ),
-        const SizedBox(width: CiclaSpace.sm),
-        Expanded(
-          child: _Stat(
-            label: 'Último ciclo',
-            value: _days(summary.lastCycleDays!),
+          const SizedBox(width: CiclaSpace.sm),
+          Expanded(
+            child: _Stat(
+              label: 'Último ciclo',
+              value: _days(summary.lastCycleDays!),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -467,6 +472,7 @@ class _Stat extends StatelessWidget {
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(label, style: CiclaText.secondary),
         const SizedBox(height: CiclaSpace.xxs),

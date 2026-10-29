@@ -105,7 +105,7 @@ void main() {
     await _show(tester, _Api());
     expect(find.text('Todavía no hay registros'), findsOneWidget);
     expect(find.textContaining('día '), findsNothing);
-    expect(find.text('Ciclo promedio'), findsNothing);
+    expect(find.text('Promedio de tus últimos 3 ciclos'), findsNothing);
   });
 
   testWidgets('cycle stats come from completed cycles, newest first', (
@@ -128,7 +128,7 @@ void main() {
     expect(
       find.descendant(
         of: find.ancestor(
-          of: find.text('Ciclo promedio'),
+          of: find.text('Promedio de tus últimos 3 ciclos'),
           matching: find.byType(Column),
         ),
         matching: find.text('29 días'),
@@ -145,6 +145,12 @@ void main() {
       ),
       findsOneWidget,
     );
+    // The longer label wraps, but both values stay on one line.
+    expect(
+      tester.getTopLeft(find.text('29 días')).dy,
+      tester.getTopLeft(find.text('28 días')).dy,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   for (final (phase, label) in [

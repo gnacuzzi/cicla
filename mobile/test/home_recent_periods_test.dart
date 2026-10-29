@@ -206,7 +206,7 @@ void main() {
   ) async {
     final api = _Api([_period(1, '2026-10-01')])..failCycles = true;
     await _showApp(tester, api);
-    expect(find.text('Ciclo promedio'), findsNothing);
+    expect(find.text('Promedio de tus últimos 3 ciclos'), findsNothing);
     await tester.ensureVisible(find.byKey(const Key('recent-periods')));
     expect(_row(1), findsOneWidget);
     expect(
