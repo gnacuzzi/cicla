@@ -2,17 +2,27 @@ import 'package:cicla_mobile/src/api/cicla_api_client.dart';
 import 'package:cicla_mobile/src/calendar/calendar_dates.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/history/period_history_screen.dart';
+import 'package:cicla_mobile/src/history/medical_history_state.dart';
 import 'package:cicla_mobile/src/theme/cicla_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Future<void> showHistory(WidgetTester tester, CiclaApiClient api) async {
+Future<void> showHistory(
+  WidgetTester tester,
+  CiclaApiClient api, {
+  MedicalHistoryDateRange? initialDateRange,
+  bool allowAdding = false,
+}) async {
   await tester.binding.setSurfaceSize(const Size(390, 844));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     MaterialApp(
       theme: buildCiclaTheme(),
-      home: PeriodHistoryScreen(apiClient: api),
+      home: PeriodHistoryScreen(
+        apiClient: api,
+        initialDateRange: initialDateRange,
+        allowAdding: allowAdding,
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -88,7 +98,35 @@ void main() {
     await showHistory(tester, _HistoryApi());
     expect(find.text('Todavía no registraste períodos.'), findsOneWidget);
     expect(find.text('Duración'), findsNothing);
+    expect(find.byKey(const Key('history-add-period')), findsNothing);
   });
+
+  testWidgets(
+    'adds a period from an empty filtered history and keeps its dates',
+    (tester) async {
+      final api = _HistoryApi();
+      final today = DateUtils.dateOnly(DateTime.now());
+      final range = MedicalHistoryDateRange(from: today, to: today);
+      await showHistory(
+        tester,
+        api,
+        initialDateRange: range,
+        allowAdding: true,
+      );
+      await tester.tap(find.byKey(const Key('history-add-period')));
+      await tester.pumpAndSettle();
+      expect(find.text('Editar períodos'), findsOneWidget);
+      await tester.tap(find.byKey(Key('edit-day-${dateKey(today)}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save-periods')));
+      await tester.pumpAndSettle();
+      expect(find.text('Historial de períodos'), findsOneWidget);
+      expect(find.byKey(const Key('history-period-1')), findsOneWidget);
+      expect(find.byKey(const Key('history-active-filters')), findsOneWidget);
+      expect(api.ranges, [(today, today), (today, today)]);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('failed load can retry and refresh retrieves updated records', (
     tester,
@@ -188,6 +226,22 @@ class _HistoryApi extends CiclaApiClient {
   Future<List<PeriodRegistration>> getPeriods() async {
     calls++;
     if (fail) throw const CiclaApiException('Offline');
+    return periods;
+  }
+
+  @override
+  Future<List<PeriodRegistration>> replacePeriods(
+    List<PeriodDateRange> ranges,
+  ) async {
+    periods = [
+      for (final (index, range) in ranges.indexed)
+        PeriodRegistration(
+          id: index + 1,
+          patientId: 1,
+          startDate: dateKey(range.start),
+          durationDays: range.end.difference(range.start).inDays + 1,
+        ),
+    ];
     return periods;
   }
 

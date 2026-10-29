@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/cicla_api_client.dart';
 import '../calendar/calendar_dates.dart';
+import '../calendar/period_calendar_editor.dart';
 import '../theme/cicla_app_bar.dart';
 import '../theme/cicla_theme.dart';
 import '../theme/cicla_feedback_panel.dart';
@@ -17,9 +18,11 @@ class PeriodHistoryScreen extends StatefulWidget {
     required this.apiClient,
     this.initialDateRange,
     this.onDateRangeChanged,
+    this.allowAdding = false,
   });
 
   final CiclaApiClient apiClient;
+  final bool allowAdding;
   final MedicalHistoryDateRange? initialDateRange;
   final ValueChanged<MedicalHistoryDateRange?>? onDateRangeChanged;
 
@@ -94,6 +97,22 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
     _load();
   }
 
+  Future<void> _addPeriod() async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final saved = await openPeriodEditor(
+      context,
+      apiClient: widget.apiClient,
+      focus: today,
+      today: today,
+    );
+    if (!mounted || !saved) return;
+    if (_sync != null) {
+      _sync!.periodsChanged();
+    } else {
+      await _load();
+    }
+  }
+
   Future<void> _open(PeriodRegistration period) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -134,6 +153,15 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
                 children: [
+                  if (widget.allowAdding) ...[
+                    FilledButton.icon(
+                      key: const Key('history-add-period'),
+                      onPressed: _loading ? null : _addPeriod,
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Agregar período'),
+                    ),
+                    const SizedBox(height: CiclaSpace.md),
+                  ],
                   if (_filters.isActive) ...[
                     MedicalHistoryActiveFilters(
                       filters: _filters,
@@ -164,7 +192,8 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
                     const CiclaFeedbackPanel(
                       icon: Icons.water_drop_outlined,
                       title: 'Todavía no registraste períodos.',
-                      description: 'Cuando registres un inicio en el calendario, lo vas a encontrar acá.',
+                      description:
+                          'Agregá un período para empezar tu historial.',
                     )
                   else ...[
                     Text(

@@ -294,7 +294,7 @@ void main() {
       );
       expect(find.text('Sin método anticonceptivo'), findsNothing);
       await tester.scrollUntilVisible(
-        find.text('Todavía no registraste menstruaciones.'),
+        find.text('Todavía no registraste períodos.'),
         150,
       );
       expect(find.byType(MedicalHistoryMenstruationSummary), findsNothing);

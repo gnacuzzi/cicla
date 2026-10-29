@@ -114,7 +114,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openHistory() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => PeriodHistoryScreen(apiClient: widget.apiClient),
+        builder: (_) =>
+            PeriodHistoryScreen(apiClient: widget.apiClient, allowAdding: true),
       ),
     );
     // History can edit or delete periods; the calendar reloads too.

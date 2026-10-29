@@ -308,7 +308,9 @@ void main() {
     await _tap(tester, 'history-filter-type-ultrasound');
     await _tap(tester, 'history-apply-filters');
     await _section(tester, 'menstruations');
+    expect(find.text('ÚLTIMOS PERÍODOS'), findsOneWidget);
     await _tap(tester, 'history-all-periods');
+    expect(find.byKey(const Key('history-add-period')), findsNothing);
     expect(api.periodRanges.single, (_day(1), _day(14)));
     expect(find.byKey(const Key('history-active-filters')), findsOneWidget);
     expect(find.byKey(const Key('history-period-4')), findsNothing);
@@ -431,7 +433,7 @@ void main() {
       expect(find.text('Pastillas'), findsOneWidget);
       await _section(tester, 'menstruations');
       expect(
-        find.text('No hay menstruaciones para el intervalo elegido.'),
+        find.text('No hay períodos para el intervalo elegido.'),
         findsOneWidget,
       );
       await _section(tester, 'documents');

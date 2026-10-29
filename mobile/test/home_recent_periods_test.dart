@@ -225,10 +225,14 @@ void main() {
     final api = _Api([_period(1, '2026-10-01'), _period(2, '2026-09-01')]);
     await _showApp(tester, api);
 
-    // Register today from Inicio.
-    await _tap(tester, find.byKey(const Key('home-period-action')));
+    // Register from the full history opened through Ver todos.
+    await _tap(tester, find.text('Ver todos'));
+    await _tap(tester, find.byKey(const Key('history-add-period')));
     await _tap(tester, find.byKey(const Key('edit-day-2026-10-21')));
     await _tap(tester, find.byKey(const Key('save-periods')));
+    expect(find.byKey(const Key('history-period-50')), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await _openTab(tester, 'inicio');
     await tester.ensureVisible(find.byKey(const Key('recent-periods')));
     expect(

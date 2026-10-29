@@ -271,17 +271,17 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                       ),
                       MedicalHistorySection(
                         key: const Key('medical-history-menstruations'),
-                        title: 'Últimas menstruaciones',
+                        title: 'Últimos períodos',
                         action: TextButton(
                           key: const Key('history-all-periods'),
                           onPressed: _openPeriods,
-                          child: const Text('Ver todas'),
+                          child: const Text('Ver todos'),
                         ),
                         child: view.menstruations.isEmpty
                             ? MedicalHistoryEmptyCard(
                                 state.filters.dateRange != null
-                                    ? 'No hay menstruaciones para el intervalo elegido.'
-                                    : 'Todavía no registraste menstruaciones.',
+                                    ? 'No hay períodos para el intervalo elegido.'
+                                    : 'Todavía no registraste períodos.',
                               )
                             : MedicalHistoryCard(
                                 children: [
