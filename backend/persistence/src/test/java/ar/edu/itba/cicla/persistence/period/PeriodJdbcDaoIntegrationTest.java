@@ -40,38 +40,30 @@ class PeriodJdbcDaoIntegrationTest {
     }
 
     @Test
-    void shrinkingPreservesNewRangeSharedDatesAndOtherPatients() {
+    void shrinkingAPeriodKeepsTheSymptomsOfTheDaysRemoved() {
         var period = dao.create(900, start, 5);
-        dao.create(900, start, 1);
-        transaction.executeWithoutResult(status -> {
-            dao.updateDates(900, period.id(), start.plusDays(2), 2);
-            dao.deleteUncoveredSymptoms(900, start, start.plusDays(4));
-        });
-        assertEquals(5, count(900)); // two outside, two retained, one shared
+        dao.updateDates(900, period.id(), start.plusDays(2), 2);
+        assertEquals(7, count(900));
         assertEquals(7, count(901));
         assertEquals(start.plusDays(3), dao.findById(900, period.id()).orElseThrow().endDate());
     }
 
     @Test
-    void deletionPreservesSharedDatesAndCannotDeleteAnotherPatientsPeriod() {
+    void deletingAPeriodKeepsItsSymptomsAndCannotDeleteAnotherPatientsPeriod() {
         var period = dao.create(900, start, 5);
-        dao.create(900, start.plusDays(4), 1);
         assertFalse(dao.delete(901, period.id()));
         assertTrue(dao.findById(901, period.id()).isEmpty());
-        transaction.executeWithoutResult(status -> {
-            assertTrue(dao.delete(900, period.id()));
-            dao.deleteUncoveredSymptoms(900, start, start.plusDays(4));
-        });
-        assertEquals(3, count(900));
+        assertTrue(dao.delete(900, period.id()));
+        assertTrue(dao.findById(900, period.id()).isEmpty());
+        assertEquals(7, count(900));
         assertEquals(7, count(901));
     }
 
     @Test
-    void rollbackRestoresBothPeriodAndSymptomsAfterFailure() {
+    void rollbackRestoresTheDeletedPeriod() {
         var period = dao.create(900, start, 5);
         assertThrows(IllegalStateException.class, () -> transaction.executeWithoutResult(status -> {
             dao.delete(900, period.id());
-            dao.deleteUncoveredSymptoms(900, start, start.plusDays(4));
             throw new IllegalStateException("Simulated failure");
         }));
         assertTrue(dao.findById(900, period.id()).isPresent());

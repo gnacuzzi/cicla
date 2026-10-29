@@ -214,26 +214,18 @@ void main() {
     expect(_marked(tester, '2026-10-18'), isTrue);
     expect(_marked(tester, '2026-10-20'), isTrue);
     await _save(tester);
-    // Only adds days: no symptoms warning.
-    expect(find.text('¿Guardar la corrección?'), findsNothing);
     expect(api.writes, ['replace 2026-10-13..2026-10-20']);
     semantics.dispose();
   });
 
-  testWidgets('removing days warns about symptoms before saving', (
-    tester,
-  ) async {
+  testWidgets('removing days saves without a symptoms warning', (tester) async {
     final api = _Api([_period(1, '2026-10-13')]);
     await _openEditor(tester, api);
     await _tapDay(tester, '2026-10-17');
     await _save(tester);
-    expect(find.text('¿Guardar la corrección?'), findsOneWidget);
-    await tester.tap(find.text('Cancelar').last);
-    await tester.pumpAndSettle();
-    expect(api.writes, isEmpty);
-    await _save(tester);
-    await tester.tap(find.text('Confirmar'));
-    await tester.pumpAndSettle();
+    // Symptoms are kept, so there is nothing to confirm.
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.textContaining('síntomas'), findsNothing);
     expect(api.writes, ['replace 2026-10-13..2026-10-16']);
   });
 
@@ -366,8 +358,6 @@ void main() {
     await _tapDay(tester, '2026-10-14');
     await _tapDay(tester, '2026-10-13');
     await _save(tester);
-    await tester.tap(find.text('Confirmar'));
-    await tester.pumpAndSettle();
     expect(api.writes, ['replace ']);
     expect(find.byType(PeriodDetailScreen), findsNothing);
     expect(find.text('Abrir detalle'), findsOneWidget);

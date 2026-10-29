@@ -76,10 +76,7 @@ public class PeriodServiceImpl implements PeriodService {
         updates.forEach(update -> dao.updateDates(patientId, update.id(),
                 update.range().startDate(), update.range().durationDays()));
         creates.forEach(range -> dao.create(patientId, range.startDate(), range.durationDays()));
-
-        // Cleanup only after the final state exists, so symptoms that remain covered survive merges.
-        existing.forEach(period -> dao.deleteUncoveredSymptoms(
-                patientId, period.startDate(), period.endDate()));
+        // Symptoms are registered by date, independently of periods, so they are kept.
         return dao.findByPatientId(patientId);
     }
 
@@ -101,13 +98,9 @@ public class PeriodServiceImpl implements PeriodService {
                     endDate == null ? period.endDate() : endDate);
             validateNotFuture(range);
             rejectOverlap(range, dao.findByPatientId(patientId), id);
-            var updated = startDate == null
+            return startDate == null
                     ? dao.updateDuration(patientId, id, range.durationDays())
                     : dao.updateDates(patientId, id, range.startDate(), range.durationDays());
-            if (updated.isPresent()) {
-                dao.deleteUncoveredSymptoms(patientId, period.startDate(), period.endDate());
-            }
-            return updated;
         });
     }
 
@@ -115,11 +108,8 @@ public class PeriodServiceImpl implements PeriodService {
     @Transactional
     public boolean delete(long patientId, long id) {
         dao.lockPatient(patientId);
-        return dao.findById(patientId, id).map(period -> {
-            if (!dao.delete(patientId, id)) return false;
-            dao.deleteUncoveredSymptoms(patientId, period.startDate(), period.endDate());
-            return true;
-        }).orElse(false);
+        // The period's symptoms stay: they belong to their dates, not to the period.
+        return dao.findById(patientId, id).map(period -> dao.delete(patientId, id)).orElse(false);
     }
 
     private List<PeriodRange> validateDesired(List<PeriodRange> periods) {

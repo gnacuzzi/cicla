@@ -150,7 +150,6 @@ class PeriodControllerTest {
 
         verify(dao).lockPatient(1L);
         verify(dao).updateDates(1L, 7L, LocalDate.of(2026, 10, 1), 8);
-        verify(dao).deleteUncoveredSymptoms(1L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 5));
     }
     @Test
     void correctsStartAndBothDatesWithoutChangingIdentity() throws Exception {
@@ -174,15 +173,16 @@ class PeriodControllerTest {
             mvc.perform(patch("/api/periods/7").contentType("application/json").content(body))
                     .andExpect(status().isBadRequest());
         }
-        verify(dao, never()).deleteUncoveredSymptoms(anyLong(), any(), any());
+        verify(dao, never()).updateDates(anyLong(), anyLong(), any(), anyInt());
+        verify(dao, never()).updateDuration(anyLong(), anyLong(), anyInt());
     }
 
     @Test
-    void deletesOnlyOwnedPeriodAndCleansItsOldRange() throws Exception {
+    void deletesOnlyOwnedPeriod() throws Exception {
         editablePeriod();
         when(dao.delete(1L, 7L)).thenReturn(true);
         mvc.perform(delete("/api/periods/7")).andExpect(status().isNoContent());
-        verify(dao).deleteUncoveredSymptoms(1L, LocalDate.of(2026, 12, 30), LocalDate.of(2027, 1, 3));
+        verify(dao).delete(1L, 7L);
         mvc.perform(delete("/api/periods/99")).andExpect(status().isNotFound());
         verify(dao, never()).delete(1L, 99L);
     }

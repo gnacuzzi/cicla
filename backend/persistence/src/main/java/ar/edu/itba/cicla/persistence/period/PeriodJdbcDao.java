@@ -68,19 +68,6 @@ public class PeriodJdbcDao implements PeriodDao {
         return jdbc.update("DELETE FROM menstrual_periods WHERE patient_id = ? AND id = ?", patientId, id) > 0;
     }
 
-    @Override
-    public void deleteUncoveredSymptoms(long patientId, LocalDate startDate, LocalDate endDate) {
-        jdbc.update("""
-                DELETE FROM symptoms s
-                WHERE s.patient_id = ? AND s.symptom_date BETWEEN ? AND ?
-                  AND NOT EXISTS (
-                    SELECT 1 FROM menstrual_periods p
-                    WHERE p.patient_id = s.patient_id
-                      AND s.symptom_date BETWEEN p.start_date AND p.start_date + p.duration_days - 1
-                  )
-                """, patientId, Date.valueOf(startDate), Date.valueOf(endDate));
-    }
-
     private MenstrualPeriod map(ResultSet rs, int row) throws SQLException {
         return new MenstrualPeriod(rs.getLong("id"), rs.getLong("patient_id"),
                 rs.getDate("start_date").toLocalDate(), rs.getInt("duration_days"));

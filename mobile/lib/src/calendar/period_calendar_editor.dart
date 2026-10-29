@@ -5,7 +5,6 @@ import '../theme/cicla_action_dialog.dart';
 import '../theme/cicla_banner.dart';
 import '../theme/cicla_theme.dart';
 import 'calendar_dates.dart';
-import 'period_delete_dialog.dart';
 import 'period_selection.dart';
 
 /// Label of the button that opens the period editor. The backend's cycle
@@ -143,10 +142,6 @@ class _PeriodCalendarEditorState extends State<PeriodCalendarEditor> {
 
   Future<void> _save() async {
     if (_saving || !_hasChanges) return;
-    if (PeriodSelection.removesSavedDays(_saved, _selected) &&
-        !await confirmPeriodSymptomRemoval(context)) {
-      return;
-    }
     setState(() {
       _saving = true;
       _error = null;

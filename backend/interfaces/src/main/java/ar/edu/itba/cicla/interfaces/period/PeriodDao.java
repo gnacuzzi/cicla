@@ -12,5 +12,4 @@ public interface PeriodDao {
     Optional<MenstrualPeriod> updateDuration(long patientId, long id, int durationDays);
     Optional<MenstrualPeriod> updateDates(long patientId, long id, LocalDate startDate, int durationDays);
     boolean delete(long patientId, long id);
-    void deleteUncoveredSymptoms(long patientId, LocalDate startDate, LocalDate endDate);
 }

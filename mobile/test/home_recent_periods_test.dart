@@ -242,7 +242,6 @@ void main() {
     await _tap(tester, find.byKey(const Key('day-period-action')));
     await _tap(tester, find.byKey(const Key('edit-day-2026-10-01')));
     await _tap(tester, find.byKey(const Key('save-periods')));
-    await _tap(tester, find.text('Confirmar'));
     await _openTab(tester, 'inicio');
     await tester.ensureVisible(find.byKey(const Key('recent-periods')));
     expect(

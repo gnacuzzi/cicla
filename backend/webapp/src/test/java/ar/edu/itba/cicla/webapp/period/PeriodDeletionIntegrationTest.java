@@ -67,7 +67,8 @@ class PeriodDeletionIntegrationTest {
 
         assertEquals(204, request("DELETE", "/api/periods/" + period.id(), token).statusCode());
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM menstrual_periods WHERE id = ?", Integer.class, period.id()));
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM symptoms WHERE patient_id = ?", Integer.class, patientId));
+        // The symptom registered on one of its days stays.
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM symptoms WHERE patient_id = ?", Integer.class, patientId));
         var history = request("GET", "/api/periods", token);
         assertEquals(200, history.statusCode());
         assertEquals("[]", history.body());

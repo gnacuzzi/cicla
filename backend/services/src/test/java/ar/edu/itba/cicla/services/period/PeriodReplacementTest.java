@@ -37,7 +37,7 @@ class PeriodReplacementTest {
     }
 
     @Test
-    void locksThenReconcilesMergesCreatesDeletesAndCleansAfterTheFinalState() {
+    void locksThenReconcilesMergesCreatesAndDeletes() {
         var dao = mock(PeriodDao.class);
         var service = new PeriodServiceImpl(dao, clock);
         var september = period(3, "2026-09-01", 5);
@@ -60,8 +60,9 @@ class PeriodReplacementTest {
         order.verify(dao).delete(1L, 2L);
         order.verify(dao).updateDates(1L, 1L, LocalDate.of(2026, 10, 1), 8);
         order.verify(dao).create(1L, LocalDate.of(2026, 10, 20), 5);
-        order.verify(dao, times(3)).deleteUncoveredSymptoms(eq(1L), any(), any());
         order.verify(dao).findByPatientId(1L);
+        // Replacing periods never touches symptoms; they belong to their dates.
+        verifyNoMoreInteractions(dao);
     }
 
     @Test

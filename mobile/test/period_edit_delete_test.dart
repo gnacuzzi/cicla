@@ -181,7 +181,7 @@ void main() {
   );
 
   testWidgets(
-    'start correction in the period calendar warns, retries and refreshes history',
+    'start correction in the period calendar retries and refreshes history',
     (tester) async {
       final api = _Api();
       await _show(tester, PeriodHistoryScreen(apiClient: api));
@@ -189,20 +189,15 @@ void main() {
       await _tap(tester, find.byTooltip('Editar período'));
       await _tap(tester, find.byKey(const Key('edit-day-2026-10-08')));
       await _tap(tester, find.byKey(const Key('edit-day-2026-10-09')));
-      await _tap(tester, find.byKey(const Key('save-periods')));
-      expect(find.textContaining('Se eliminarán los síntomas'), findsOneWidget);
-      await _tap(tester, find.text('Cancelar').last);
-      expect(api.writes, 0);
       api.fail = true;
       await _tap(tester, find.byKey(const Key('save-periods')));
-      await _tap(tester, find.text('Confirmar'));
+      expect(find.textContaining('Se eliminarán los síntomas'), findsNothing);
       expect(
         find.text('No pudimos guardar los cambios. Intentá de nuevo.'),
         findsOneWidget,
       );
       api.fail = false;
       await _tap(tester, find.byKey(const Key('save-periods')));
-      await _tap(tester, find.text('Confirmar'));
       expect(api.period.startDate, '2026-10-10');
       expect(api.period.durationDays, 3);
       expect(
@@ -232,6 +227,14 @@ void main() {
       await _show(tester, PeriodHistoryScreen(apiClient: api));
       await _tap(tester, find.byKey(const Key('history-period-7')));
       await _tap(tester, find.byTooltip('Eliminar período'));
+      // Deleting a period keeps the symptoms registered on its days.
+      expect(
+        find.textContaining(
+          'Los síntomas que registraste esos días se conservan.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Se eliminarán los síntomas'), findsNothing);
       await _tap(tester, find.text('Cancelar'));
       expect(api.writes, 0);
       await _tap(tester, find.byTooltip('Eliminar período'));

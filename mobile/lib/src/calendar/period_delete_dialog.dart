@@ -4,22 +4,6 @@ import '../api/cicla_api_client.dart';
 import '../theme/cicla_action_dialog.dart';
 import '../theme/cicla_theme.dart';
 
-const _symptomWarning =
-    'Se eliminarán los síntomas de los días que retires del período.';
-
-Future<bool> confirmPeriodSymptomRemoval(BuildContext context) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (context) => CiclaActionDialog(
-        title: '¿Guardar la corrección?',
-        content: const Text(_symptomWarning),
-        onCancel: () => Navigator.pop(context, false),
-        onConfirm: () => Navigator.pop(context, true),
-        confirmLabel: 'Confirmar',
-      ),
-    ) ??
-    false;
-
 Future<bool> deletePeriodWithConfirmation(
   BuildContext context,
   PeriodRegistration period,
@@ -75,7 +59,7 @@ class _DeletePeriodDialogState extends State<_DeletePeriodDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           const Text(
-            'Se eliminará este período. $_symptomWarning Esta acción no se puede deshacer.',
+            'Se eliminará este período. Esta acción no se puede deshacer.',
           ),
           if (_failed)
             const Padding(

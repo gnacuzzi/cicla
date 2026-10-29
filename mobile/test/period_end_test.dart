@@ -138,7 +138,6 @@ void main() {
       // A middle day ends the period the day before.
       await tap(tester, find.byKey(const Key('edit-day-2026-10-09')));
       await tap(tester, find.byKey(const Key('save-periods')));
-      await tap(tester, find.text('Confirmar'));
       expect(
         find.text('No pudimos guardar los cambios. Intentá de nuevo.'),
         findsOneWidget,
@@ -146,7 +145,6 @@ void main() {
       expect(api.period.durationDays, 5);
       api.fail = false;
       await tap(tester, find.byKey(const Key('save-periods')));
-      await tap(tester, find.text('Confirmar'));
       expect(
         find.byKey(const Key('period-detail-day-2026-10-08')),
         findsOneWidget,

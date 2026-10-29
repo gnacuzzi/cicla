@@ -64,20 +64,12 @@ void main() {
       final saved = [period(1, '2026-10-13')];
       final selected = PeriodSelection.daysOf(saved);
       expect(PeriodSelection.hasChanges(saved, selected), isFalse);
-      expect(PeriodSelection.removesSavedDays(saved, selected), isFalse);
     });
 
     test('detects added and removed days without reconciling period ids', () {
       final saved = [period(1, '2026-10-13')];
       expect(PeriodSelection.hasChanges(saved, range(d(10, 13), 7)), isTrue);
-      expect(
-        PeriodSelection.removesSavedDays(saved, range(d(10, 13), 7)),
-        isFalse,
-      );
-      expect(
-        PeriodSelection.removesSavedDays(saved, range(d(10, 13), 3)),
-        isTrue,
-      );
+      expect(PeriodSelection.hasChanges(saved, range(d(10, 13), 3)), isTrue);
     });
 
     test('turns marked days into inclusive ranges for the API', () {

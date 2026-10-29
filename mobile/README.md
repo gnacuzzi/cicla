@@ -427,7 +427,7 @@ History reuses each record's existing actions:
 | Record | Available actions |
 | --- | --- |
 | Current contraceptive | Choose or change through the existing editor. Previous selections are read-only in Anticonceptivos. |
-| Period | Edit dates or delete from its detail, with confirmation when symptoms may be removed. |
+| Period | Edit dates or delete from its detail, with confirmation before deleting. Symptoms of its days are kept. |
 | Symptom | Edit from the daily summary; edit or delete in that day's registration screen. |
 | Measurement | Consult its value and source analysis/PDF; changes belong to the source analysis. |
 | Confirmed blood analysis | Edit or delete from Detalle del estudio. Its PDF viewer only consults the original document. |
@@ -440,8 +440,8 @@ and calculated duration in days. Duration cannot be edited; changing either date
 recalculates it inclusively. Both date pickers show the draft period in pale pink,
 with the selected start or end date highlighted in dark pink. The highlighted
 range updates as the selected date changes.
-Changes are submitted together only when saving. Corrections that remove days
-require confirmation before their uncovered symptoms are deleted.
+Changes are submitted together only when saving. Removing days from a period
+keeps the symptoms registered on them.
 The centered trash action deletes the period after confirmation.
 
 ## Editing and deleting symptoms

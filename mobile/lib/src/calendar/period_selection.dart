@@ -100,10 +100,4 @@ abstract final class PeriodSelection {
     return savedDays.length != selected.length ||
         savedDays.any((day) => !selected.contains(day));
   }
-
-  /// Some saved period loses days, which removes their symptoms.
-  static bool removesSavedDays(
-    List<PeriodRegistration> saved,
-    Set<DateTime> selected,
-  ) => daysOf(saved).any((day) => !selected.contains(day));
 }

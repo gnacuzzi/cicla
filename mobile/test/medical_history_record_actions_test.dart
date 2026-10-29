@@ -106,24 +106,20 @@ void registerMedicalHistoryRecordActionsTests() {
         find.byKey(const Key('medical-history-menstruation-7')),
       );
 
-      // Shortening a period preserves the shared warning about removed symptoms.
+      // Shortening a period keeps its symptoms, so it saves without a warning.
       await _tap(tester, find.byTooltip('Editar período'));
       // Unmarking the first day moves the start one day later.
       await _tap(tester, find.byKey(Key('edit-day-${_date(10)}')));
       final writesBeforeCorrection = backend.writes.length;
-      await _tap(tester, find.byKey(const Key('save-periods')));
-      expect(find.textContaining('Se eliminarán los síntomas'), findsOneWidget);
-      await _tap(tester, find.text('Cancelar').last);
-      expect(backend.writes, hasLength(writesBeforeCorrection));
       backend.failOnce.add('PUT /api/periods');
       await _tap(tester, find.byKey(const Key('save-periods')));
-      await _tap(tester, find.text('Confirmar'));
+      expect(find.textContaining('Se eliminarán los síntomas'), findsNothing);
+      expect(backend.writes, hasLength(writesBeforeCorrection + 1));
       expect(
         find.text('No pudimos guardar los cambios. Intentá de nuevo.'),
         findsOneWidget,
       );
       await _tap(tester, find.byKey(const Key('save-periods')));
-      await _tap(tester, find.text('Confirmar'));
       expect(backend.periods.first['startDate'], _date(11));
       expect(backend.periods.first['durationDays'], 4);
       expect(find.byKey(Key('period-detail-day-${_date(10)}')), findsNothing);
