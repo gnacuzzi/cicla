@@ -58,7 +58,12 @@ class _PeriodCalendarEditorState extends State<PeriodCalendarEditor> {
   late final DateTime _today = DateUtils.dateOnly(
     widget.today ?? DateTime.now(),
   );
-  final _focusMonth = GlobalKey();
+  final _scroll = ScrollController();
+  final _viewport = GlobalKey();
+  final _lastMonth = GlobalKey();
+
+  /// The focus month starts the forward list; earlier months grow upwards.
+  final _center = UniqueKey();
   List<PeriodRegistration> _saved = [];
   Set<DateTime> _selected = {};
   bool _loading = true, _failed = false, _saving = false;
@@ -69,6 +74,43 @@ class _PeriodCalendarEditorState extends State<PeriodCalendarEditor> {
     super.initState();
     _load(scrollToFocus: true);
   }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Like the date pickers, periods can be marked back to 1900.
+  static final _firstMonth = DateTime(1900);
+
+  DateTime get _focus {
+    final focus = DateTime(widget.focus.year, widget.focus.month);
+    final last = DateTime(_today.year, _today.month);
+    if (focus.isAfter(last)) return last;
+    return focus.isBefore(_firstMonth) ? _firstMonth : focus;
+  }
+
+  /// When the months from the focus to today are shorter than the screen,
+  /// earlier months fill it instead of leaving it blank below.
+  void _fillBelow() {
+    final viewport = _viewport.currentContext?.findRenderObject();
+    final last = _lastMonth.currentContext?.findRenderObject();
+    if (viewport is! RenderBox || last is! RenderBox || !_scroll.hasClients) {
+      return;
+    }
+    final bottom = last
+        .localToGlobal(Offset(0, last.size.height), ancestor: viewport)
+        .dy;
+    final blank = viewport.size.height - bottom - _bottomPadding;
+    if (blank <= 0) return;
+    final position = _scroll.position;
+    _scroll.jumpTo(
+      (position.pixels - blank).clamp(position.minScrollExtent, 0.0),
+    );
+  }
+
+  static const _bottomPadding = 24.0;
 
   Future<void> _load({bool scrollToFocus = false}) async {
     setState(() {
@@ -83,10 +125,7 @@ class _PeriodCalendarEditorState extends State<PeriodCalendarEditor> {
         _selected = PeriodSelection.daysOf(periods);
       });
       if (scrollToFocus) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final target = _focusMonth.currentContext;
-          if (target != null) Scrollable.ensureVisible(target);
-        });
+        WidgetsBinding.instance.addPostFrameCallback((_) => _fillBelow());
       }
     } catch (_) {
       if (mounted) setState(() => _failed = true);
@@ -159,31 +198,27 @@ class _PeriodCalendarEditorState extends State<PeriodCalendarEditor> {
     Navigator.of(context).pop(false);
   }
 
-  List<DateTime> get _months {
-    var first = DateTime(_today.year - 1, _today.month);
-    for (final day in [widget.focus, ..._saved.map((period) => period.start)]) {
-      final month = DateTime(day.year, day.month);
-      if (month.isBefore(first)) first = month;
-    }
-    final last = DateTime(_today.year, _today.month);
-    return [
-      for (
-        var month = first;
-        !month.isAfter(last);
-        month = DateTime(month.year, month.month + 1)
-      )
-        month,
-    ];
-  }
-
   @override
   Widget build(BuildContext context) {
-    final focusMonth = DateTime(widget.focus.year, widget.focus.month);
     final dayIndex = <DateTime, int>{
       for (final run in PeriodSelection.runsOf(_selected))
         for (var i = 0; i < run.days; i++)
           DateTime(run.start.year, run.start.month, run.start.day + i): i + 1,
     };
+    final focus = _focus;
+    // Every month from January 1900 is reachable; only those on screen are
+    // built, so scrolling stays smooth however far back it goes.
+    final earlier =
+        (focus.year - _firstMonth.year) * 12 + focus.month - _firstMonth.month;
+    final later =
+        (_today.year - focus.year) * 12 + _today.month - focus.month + 1;
+    Widget month(int fromFocus, {Key? key}) => _Month(
+      key: key,
+      month: DateTime(focus.year, focus.month + fromFocus),
+      today: _today,
+      dayIndex: dayIndex,
+      onTap: _saving ? null : _tap,
+    );
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -285,21 +320,35 @@ class _PeriodCalendarEditorState extends State<PeriodCalendarEditor> {
                         ],
                       ),
                     )
-                  : SingleChildScrollView(
-                      key: const Key('period-editor-months'),
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
-                      child: Column(
-                        children: [
-                          for (final month in _months)
-                            _Month(
-                              key: month == focusMonth ? _focusMonth : null,
-                              month: month,
-                              today: _today,
-                              dayIndex: dayIndex,
-                              onTap: _saving ? null : _tap,
+                  : CustomScrollView(
+                      key: _viewport,
+                      controller: _scroll,
+                      center: _center,
+                      slivers: [
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                          sliver: SliverList.builder(
+                            itemCount: earlier,
+                            itemBuilder: (context, index) => month(-index - 1),
+                          ),
+                        ),
+                        SliverPadding(
+                          key: _center,
+                          padding: const EdgeInsets.fromLTRB(
+                            12,
+                            0,
+                            12,
+                            _bottomPadding,
+                          ),
+                          sliver: SliverList.builder(
+                            itemCount: later,
+                            itemBuilder: (context, index) => month(
+                              index,
+                              key: index == later - 1 ? _lastMonth : null,
                             ),
-                        ],
-                      ),
+                          ),
+                        ),
+                      ],
                     ),
             ),
           ],

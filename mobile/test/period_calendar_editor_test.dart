@@ -96,6 +96,14 @@ Future<List<bool>> _openEditor(
 
 Finder _day(String date) => find.byKey(Key('edit-day-$date'));
 
+/// The editor's list of months (each month's grid scrolls too, but never).
+final _months = find
+    .descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byType(Scrollable),
+    )
+    .first;
+
 Future<void> _tapDay(WidgetTester tester, String date) async {
   await tester.ensureVisible(_day(date));
   await tester.pumpAndSettle();
@@ -137,6 +145,63 @@ void main() {
     expect(results, [true]);
     expect(find.text('Períodos actualizados'), findsOneWidget);
     semantics.dispose();
+  });
+
+  testWidgets('opens on today with earlier months filling the screen', (
+    tester,
+  ) async {
+    await _openEditor(tester, _Api([]));
+    expect(_day('2026-10-27').hitTestable(), findsOneWidget);
+    // September shows above October instead of a blank space below it.
+    expect(_day('2026-09-30').hitTestable(), findsOneWidget);
+    // Months far from the screen are not built until they are reached.
+    expect(
+      find.byKey(const Key('edit-day-2024-01-15'), skipOffstage: false),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opens on an earlier focus month', (tester) async {
+    await _openEditor(tester, _Api([]), focus: DateTime(2025, 3, 12));
+    expect(_day('2025-03-12').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('scrolling up reaches periods more than a year back', (
+    tester,
+  ) async {
+    final api = _Api([]);
+    await _openEditor(tester, api);
+    await tester.scrollUntilVisible(
+      _day('2023-03-10'),
+      -600,
+      scrollable: _months,
+    );
+    await tester.pumpAndSettle();
+    await _tapDay(tester, '2023-03-10');
+    expect(_marked(tester, '2023-03-10'), isTrue);
+    await _save(tester);
+    expect(api.writes, ['replace 2023-03-10..2023-03-14']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the earliest month is January 1900', (tester) async {
+    await _openEditor(tester, _Api([]), focus: DateTime(1900, 3, 1));
+    await tester.scrollUntilVisible(
+      _day('1900-01-01'),
+      -600,
+      scrollable: _months,
+    );
+    expect(_day('1900-01-01'), findsOneWidget);
+    // Nothing is built before it.
+    await tester.drag(_months, const Offset(0, 2000));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('edit-day-1899-12-31'), skipOffstage: false),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a nearby day extends the period and fills the gap', (
