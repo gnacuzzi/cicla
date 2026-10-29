@@ -13,6 +13,7 @@ import 'file_size_label.dart';
 import 'idempotency_key.dart';
 import 'selected_pdf.dart';
 import 'study_form_fields.dart';
+import 'study_form_validators.dart';
 import 'study_style.dart';
 
 /// Type code of a blood analysis in the study type grid; other studies use
@@ -83,14 +84,7 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
     // Un intento enviado se conserva hasta conocer su resultado.
   }
 
-  String? get _nameError {
-    final name = _name.text.trim();
-    if (name.isEmpty) return 'Ingresá un nombre para el estudio.';
-    if (name.length > 255) {
-      return 'El nombre no puede superar los 255 caracteres.';
-    }
-    return null;
-  }
+  String? get _nameError => StudyFormValidators.name(_name.text);
 
   void _chooseType(String type) {
     if (type == _type) return;
@@ -336,9 +330,7 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
         ],
         selected: _type,
         keyOf: (type) => type,
-        errorText: showErrors && _type == null
-            ? 'Elegí el tipo de estudio.'
-            : null,
+        errorText: showErrors ? StudyFormValidators.category(_type) : null,
         onSelect: fieldsLocked ? null : _chooseType,
       ),
       if (_type != null) ...[
@@ -384,8 +376,8 @@ class _BloodAnalysisUploadScreenState extends State<BloodAnalysisUploadScreen> {
           child: StudyDateField(
             key: const Key('other-study-date'),
             date: _studyDate,
-            errorText: showErrors && _studyDate == null
-                ? 'Elegí la fecha del estudio.'
+            errorText: showErrors
+                ? StudyFormValidators.date(_studyDate, DateTime.now())
                 : null,
             onTap: fieldsLocked ? null : _chooseStudyDate,
           ),

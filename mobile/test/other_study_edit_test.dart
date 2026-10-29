@@ -171,6 +171,28 @@ void main() {
     expect(find.text('Abrir editor'), findsOneWidget);
   });
 
+  testWidgets('shows backend validation next to the matching field', (
+    tester,
+  ) async {
+    final api = _EditApi()..validationFailures = 1;
+    await _showEditor(tester, api, original: namedStudy());
+    await save(tester);
+
+    expect(find.text('Revisá los datos del estudio.'), findsOneWidget);
+    expect(
+      find.text('El nombre fue rechazado por el backend.'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('edit-study-name')),
+      'Nombre corregido',
+    );
+    await save(tester);
+    expect(api.calls, 2);
+    expect(find.text('Abrir editor'), findsOneWidget);
+  });
+
   testWidgets('cancel leaves the study untouched', (tester) async {
     final api = _EditApi();
     await _showEditor(tester, api, original: namedStudy());
@@ -298,6 +320,7 @@ class _EditApi extends CiclaApiClient {
   int calls = 0;
   int failures = 0;
   int duplicateNames = 0;
+  int validationFailures = 0;
   bool notFound = false;
   String? lastName;
   Completer<OtherStudy>? pending;
@@ -316,6 +339,14 @@ class _EditApi extends CiclaApiClient {
     if (duplicateNames > 0) {
       duplicateNames--;
       throw const DuplicateStudyNameException();
+    }
+    if (validationFailures > 0) {
+      validationFailures--;
+      throw const OtherStudyValidationException(
+        'Revisá los datos del estudio.',
+        code: 'VALIDATION_ERROR',
+        fieldErrors: {'name': 'El nombre fue rechazado por el backend.'},
+      );
     }
     if (failures > 0) {
       failures--;

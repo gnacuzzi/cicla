@@ -7,6 +7,7 @@ import '../theme/cicla_banner.dart';
 import '../theme/cicla_field_label.dart';
 import '../theme/cicla_theme.dart';
 import '../theme/cicla_page_body.dart';
+import 'auth_form_validators.dart';
 
 typedef SaveProfile = Future<PatientAccount> Function(
   String firstName,
@@ -126,12 +127,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     },
     validator: (value) {
       if (_serverErrors.containsKey(field)) return _serverErrors[field];
-      final name = value?.trim() ?? '';
-      if (name.isEmpty) return 'Debés completar el ${label.toLowerCase()}.';
-      if (name.length > 100) {
-        return 'El ${label.toLowerCase()} no puede superar los 100 caracteres.';
-      }
-      return null;
+      return AuthFormValidators.name(value, fieldName: label.toLowerCase());
     },
   );
 
@@ -207,15 +203,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         if (_serverErrors.containsKey('birthDate')) {
                           return _serverErrors['birthDate'];
                         }
-                        if (_birthDate == null) {
-                          return 'Debés completar la fecha de nacimiento.';
-                        }
-                        if (_birthDate!.isAfter(
-                          DateUtils.dateOnly(DateTime.now()),
-                        )) {
-                          return 'La fecha de nacimiento no puede ser posterior a hoy.';
-                        }
-                        return null;
+                        return AuthFormValidators.birthDate(
+                          _birthDate,
+                          DateTime.now(),
+                        );
                       },
                       builder: (field) => InkWell(
                         onTap: _saving ? null : _pickBirthDate,

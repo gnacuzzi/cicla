@@ -732,6 +732,9 @@ class CiclaApiClient {
         _errorBody(response)?['code'] == 'STUDY_NAME_ALREADY_EXISTS') {
       throw const DuplicateStudyNameException();
     }
+    if (response.statusCode == 400) {
+      throw OtherStudyValidationException.fromResponse(response.body);
+    }
     if (response.statusCode != 200) {
       throw CiclaApiException(
         'Other study update failed with status ${response.statusCode}',
@@ -1650,6 +1653,42 @@ class BloodAnalysisReferenceRange {
 class DuplicateStudyNameException extends CiclaApiException {
   const DuplicateStudyNameException()
     : super('Ya tenés un estudio con ese nombre. Elegí otro nombre.');
+}
+
+class OtherStudyValidationException extends CiclaApiException {
+  const OtherStudyValidationException(
+    super.message, {
+    required this.code,
+    required this.fieldErrors,
+  });
+
+  factory OtherStudyValidationException.fromResponse(String body) {
+    try {
+      final error = jsonDecode(body) as Map<String, dynamic>;
+      return OtherStudyValidationException(
+        error['message'] as String? ?? 'Revisá los datos del estudio.',
+        code: error['code'] as String? ?? 'VALIDATION_ERROR',
+        fieldErrors: error['fieldErrors'] is Map
+            ? Map<String, String>.from(error['fieldErrors'] as Map)
+            : const {},
+      );
+    } on FormatException {
+      return const OtherStudyValidationException(
+        'Revisá los datos del estudio.',
+        code: 'VALIDATION_ERROR',
+        fieldErrors: {},
+      );
+    } on TypeError {
+      return const OtherStudyValidationException(
+        'Revisá los datos del estudio.',
+        code: 'VALIDATION_ERROR',
+        fieldErrors: {},
+      );
+    }
+  }
+
+  final String code;
+  final Map<String, String> fieldErrors;
 }
 
 class OtherStudyNotFoundException extends CiclaApiException {

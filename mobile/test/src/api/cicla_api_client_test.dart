@@ -8,6 +8,38 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('preserves other study validation errors by field', () async {
+    final client = CiclaApiClient(
+      config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+      httpClient: MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'code': 'VALIDATION_ERROR',
+            'message': 'Revisá los datos del formulario.',
+            'fieldErrors': {'name': 'El nombre es obligatorio.'},
+          }),
+          400,
+        ),
+      ),
+    )..setAccessToken('test-token');
+
+    await expectLater(
+      client.updateOtherStudy(
+        studyId: 7,
+        name: '',
+        studyDate: DateTime(2026, 10, 29),
+        category: OtherStudyCategory.other,
+      ),
+      throwsA(
+        isA<OtherStudyValidationException>().having(
+          (error) => error.fieldErrors['name'],
+          'name error',
+          'El nombre es obligatorio.',
+        ),
+      ),
+    );
+  });
+
   test('updates authenticated profile and reads recalculated age', () async {
     final client = CiclaApiClient(
       config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),

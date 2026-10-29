@@ -7,6 +7,7 @@ import '../theme/cicla_banner.dart';
 import '../theme/cicla_field_label.dart';
 import '../theme/cicla_glass_card.dart';
 import '../theme/cicla_theme.dart';
+import 'auth_form_validators.dart';
 import 'registration_success_mark.dart';
 
 class RegistrationScreen extends StatefulWidget {
@@ -45,10 +46,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   late final DateTime _today = DateUtils.dateOnly(
     widget.today ?? DateTime.now(),
   );
-  static final _email = RegExp(
-    r'^[A-Za-z0-9_%+\-]+(?:\.[A-Za-z0-9_%+\-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$',
-  );
-
   @override
   void dispose() {
     for (final controller in _fields.values) {
@@ -57,60 +54,23 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     super.dispose();
   }
 
-  DateTime? _birthDate() {
-    final text = _fields['birthDate']!.text.trim();
-    if (!RegExp(r'^\d{2}/\d{2}/\d{4}$').hasMatch(text)) return null;
-    final parts = text.split('/').map(int.parse).toList();
-    final date = DateTime(parts[2], parts[1], parts[0]);
-    if (parts[2] < 1 ||
-        date.year != parts[2] ||
-        date.month != parts[1] ||
-        date.day != parts[0]) {
-      return null;
-    }
-    return date;
-  }
+  DateTime? _birthDate() =>
+      AuthFormValidators.parseDisplayDate(_fields['birthDate']!.text);
 
   String? _validate(String field, String? value) {
     if (_serverErrors.containsKey(field)) return _serverErrors[field];
-    final raw = value ?? '';
-    final text = raw.trim();
-    switch (field) {
-      case 'firstName':
-      case 'lastName':
-        final name = field == 'firstName' ? 'nombre' : 'apellido';
-        if (text.isEmpty) return 'Debés completar el $name.';
-        if (text.length > 100) {
-          return 'El $name no puede superar los 100 caracteres.';
-        }
-        return null;
-      case 'email':
-        if (text.isEmpty) return 'Debés completar el email.';
-        if (text.length > 254) return 'El email es demasiado largo.';
-        return !_email.hasMatch(text) ? 'Ingresá un email válido.' : null;
-      case 'birthDate':
-        final date = _birthDate();
-        if (text.isEmpty) return 'Debés completar la fecha de nacimiento.';
-        if (date == null) return 'Ingresá una fecha válida (DD/MM/AAAA).';
-        return date.isAfter(_today)
-            ? 'La fecha de nacimiento no puede ser posterior a hoy.'
-            : null;
-      case 'password':
-        if (text.isEmpty) return 'Debés completar la contraseña.';
-        if (raw.length < 8) {
-          return 'La contraseña debe tener al menos 8 caracteres.';
-        }
-        return raw.length > 128
-            ? 'La contraseña no puede superar los 128 caracteres.'
-            : null;
-      case 'confirmation':
-        if (raw.isEmpty) return 'Debés confirmar la contraseña.';
-        return raw != _fields['password']!.text
-            ? 'Las contraseñas no coinciden.'
-            : null;
-      default:
-        return null;
-    }
+    return switch (field) {
+      'firstName' => AuthFormValidators.name(value, fieldName: 'nombre'),
+      'lastName' => AuthFormValidators.name(value, fieldName: 'apellido'),
+      'email' => AuthFormValidators.email(value),
+      'birthDate' => AuthFormValidators.birthDateText(value, _today),
+      'password' => AuthFormValidators.registrationPassword(value),
+      'confirmation' => AuthFormValidators.passwordConfirmation(
+        value,
+        _fields['password']!.text,
+      ),
+      _ => null,
+    };
   }
 
   Future<void> _pickBirthDate() async {

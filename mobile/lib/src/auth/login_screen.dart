@@ -7,6 +7,7 @@ import '../theme/cicla_field_label.dart';
 import '../theme/cicla_glass_card.dart';
 import '../theme/cicla_logo.dart';
 import '../theme/cicla_theme.dart';
+import 'auth_form_validators.dart';
 import 'registration_screen.dart';
 import 'forgot_password_screen.dart';
 
@@ -42,26 +43,11 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   String? _validateEmail(String? value) {
-    final email = (value ?? '').trim();
-    if (email.isEmpty) return 'Debés completar el email.';
-    if (email.length > 254) return 'El email es demasiado largo.';
-    if (!RegExp(
-      r'^[A-Za-z0-9_%+\-]+(?:\.[A-Za-z0-9_%+\-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$',
-    ).hasMatch(email)) {
-      return 'Ingresá un email válido.';
-    }
-    return _fields['email'];
+    return _fields['email'] ?? AuthFormValidators.email(value);
   }
 
-  String? _validatePassword(String? value) {
-    if (value == null || value.trim().isEmpty) {
-      return 'Debés completar la contraseña.';
-    }
-    if (value.length > 128) {
-      return 'La contraseña no puede superar los 128 caracteres.';
-    }
-    return _fields['password'];
-  }
+  String? _validatePassword(String? value) =>
+      _fields['password'] ?? AuthFormValidators.loginPassword(value);
 
   Future<void> _submit() async {
     if (_sending) return;

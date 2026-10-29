@@ -6,6 +6,7 @@ import '../theme/cicla_banner.dart';
 import '../theme/cicla_field_label.dart';
 import '../theme/cicla_theme.dart';
 import '../theme/cicla_page_body.dart';
+import 'contraceptive_form_validators.dart';
 import 'contraceptive_style.dart';
 
 class ContraceptiveEditor extends StatefulWidget {
@@ -78,9 +79,7 @@ class _ContraceptiveEditorState extends State<ContraceptiveEditor> {
       _unavailable = false;
     });
     try {
-      final name = _name.text
-          .replaceAll(RegExp(r'\s+', unicode: true), ' ')
-          .trim();
+      final name = ContraceptiveFormValidators.normalizeName(_name.text);
       final selection = await widget.apiClient.selectContraceptive(
         _code!,
         _code == 'NONE' || name.isEmpty ? null : name,
@@ -113,16 +112,7 @@ class _ContraceptiveEditorState extends State<ContraceptiveEditor> {
     if (_fieldErrors.containsKey('methodName')) {
       return _fieldErrors['methodName'];
     }
-    final name = (value ?? '')
-        .replaceAll(RegExp(r'\s+', unicode: true), ' ')
-        .trim();
-    if (_code == 'OTHER' && name.isEmpty) {
-      return 'Completá el nombre del método.';
-    }
-    if (name.runes.length > 100) {
-      return 'El nombre no puede superar los 100 caracteres.';
-    }
-    return null;
+    return ContraceptiveFormValidators.methodName(value, methodCode: _code);
   }
 
   @override
@@ -192,9 +182,7 @@ class _ContraceptiveEditorState extends State<ContraceptiveEditor> {
                           initialValue: _code,
                           validator: (_) =>
                               _fieldErrors['methodCode'] ??
-                              (_code == null
-                                  ? 'Elegí un método anticonceptivo.'
-                                  : null),
+                              ContraceptiveFormValidators.methodCode(_code),
                           builder: (field) => Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [

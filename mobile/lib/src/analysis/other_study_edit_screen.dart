@@ -7,6 +7,7 @@ import '../theme/cicla_banner.dart';
 import '../theme/cicla_field_label.dart';
 import '../theme/cicla_theme.dart';
 import 'study_form_fields.dart';
+import 'study_form_validators.dart';
 import 'study_style.dart';
 
 class OtherStudyEditScreen extends StatefulWidget {
@@ -35,7 +36,7 @@ class _OtherStudyEditScreenState extends State<OtherStudyEditScreen> {
   bool _saving = false;
   bool _notFound = false;
   String? _error;
-  String? _nameError;
+  final Map<String, String> _fieldErrors = {};
 
   static bool _named(OtherStudyCategory? category) =>
       category == null || category == OtherStudyCategory.other;
@@ -56,7 +57,10 @@ class _OtherStudyEditScreenState extends State<OtherStudyEditScreen> {
       title: 'Fecha del estudio',
     );
     if (!mounted || selected == null) return;
-    setState(() => _date = selected);
+    setState(() {
+      _date = selected;
+      _fieldErrors.remove('studyDate');
+    });
     _dateField.currentState?.didChange(selected);
   }
 
@@ -80,11 +84,18 @@ class _OtherStudyEditScreenState extends State<OtherStudyEditScreen> {
     } on DuplicateStudyNameException catch (error) {
       if (!mounted) return;
       if (_named(_category)) {
-        setState(() => _nameError = error.message);
+        setState(() => _fieldErrors['name'] = error.message);
         _form.currentState!.validate();
       } else {
         setState(() => _error = error.message);
       }
+    } on OtherStudyValidationException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _fieldErrors.addAll(error.fieldErrors);
+      });
+      _form.currentState!.validate();
     } on OtherStudyNotFoundException catch (error) {
       if (mounted) {
         setState(() {
@@ -158,9 +169,9 @@ class _OtherStudyEditScreenState extends State<OtherStudyEditScreen> {
                       const SizedBox(height: CiclaSpace.sm),
                       FormField<OtherStudyCategory>(
                         initialValue: _category,
-                        validator: (_) => _category == null
-                            ? 'Elegí el tipo de estudio.'
-                            : null,
+                        validator: (_) =>
+                            _fieldErrors['category'] ??
+                            StudyFormValidators.category(_category),
                         builder: (field) => StudyTypeGrid<OtherStudyCategory>(
                           options: [
                             for (final category in OtherStudyCategory.values)
@@ -171,7 +182,10 @@ class _OtherStudyEditScreenState extends State<OtherStudyEditScreen> {
                           errorText: field.errorText,
                           onSelect: editable
                               ? (category) {
-                                  setState(() => _category = category);
+                                  setState(() {
+                                    _category = category;
+                                    _fieldErrors.remove('category');
+                                  });
                                   field.didChange(category);
                                 }
                               : null,
@@ -200,20 +214,13 @@ class _OtherStudyEditScreenState extends State<OtherStudyEditScreen> {
                             autovalidateMode:
                                 AutovalidateMode.onUserInteraction,
                             onChanged: (_) {
-                              if (_nameError != null) {
-                                setState(() => _nameError = null);
+                              if (_fieldErrors.containsKey('name')) {
+                                setState(() => _fieldErrors.remove('name'));
                               }
                             },
                             validator: (value) {
-                              if (_nameError != null) return _nameError;
-                              final name = value?.trim() ?? '';
-                              if (name.isEmpty) {
-                                return 'Ingresá un nombre para el estudio.';
-                              }
-                              if (name.length > 255) {
-                                return 'El nombre no puede superar los 255 caracteres.';
-                              }
-                              return null;
+                              return _fieldErrors['name'] ??
+                                  StudyFormValidators.name(value);
                             },
                           ),
                         ),
@@ -225,15 +232,8 @@ class _OtherStudyEditScreenState extends State<OtherStudyEditScreen> {
                           key: _dateField,
                           initialValue: _date,
                           validator: (_) {
-                            if (_date == null) {
-                              return 'Elegí la fecha del estudio.';
-                            }
-                            if (_date!.isAfter(
-                              DateUtils.dateOnly(DateTime.now()),
-                            )) {
-                              return 'La fecha no puede ser posterior a hoy.';
-                            }
-                            return null;
+                            return _fieldErrors['studyDate'] ??
+                                StudyFormValidators.date(_date, DateTime.now());
                           },
                           builder: (field) => StudyDateField(
                             key: const Key('edit-study-date'),

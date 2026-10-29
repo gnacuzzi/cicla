@@ -8,6 +8,7 @@ import '../theme/cicla_banner.dart';
 import '../theme/cicla_field_label.dart';
 import '../theme/cicla_glass_card.dart';
 import '../theme/cicla_theme.dart';
+import 'auth_form_validators.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({
@@ -53,17 +54,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     super.dispose();
   }
 
-  String? _validateEmail(String? value) {
-    final email = (value ?? '').trim();
-    if (email.isEmpty) return 'Debés completar el email.';
-    if (email.length > 254) return 'El email es demasiado largo.';
-    if (!RegExp(
-      r'^[A-Za-z0-9_%+\-]+(?:\.[A-Za-z0-9_%+\-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$',
-    ).hasMatch(email)) {
-      return 'Ingresá un email válido.';
-    }
-    return _emailError;
-  }
+  String? _validateEmail(String? value) =>
+      _emailError ?? AuthFormValidators.email(value);
 
   void _startCooldown() {
     _timer?.cancel();
