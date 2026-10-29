@@ -345,28 +345,38 @@ class MedicalHistorySection extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
-          child: Row(
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      title.toUpperCase(),
-                      style: CiclaText.secondary.copyWith(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1,
+        LayoutBuilder(
+          builder: (context, constraints) => ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        title.toUpperCase(),
+                        style: CiclaText.secondary.copyWith(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              if (action != null) Flexible(child: action!),
-            ],
+                // At the end of the row; with large text it wraps instead
+                // of pushing the title out.
+                if (action != null)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * 0.6,
+                    ),
+                    child: action!,
+                  ),
+              ],
+            ),
           ),
         ),
         child,

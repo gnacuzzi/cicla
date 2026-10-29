@@ -403,6 +403,23 @@ void main() {
   });
 
   for (final textScale in [1.0, 2.0]) {
+    testWidgets(
+      'section links sit at the right edge at text scale $textScale',
+      (tester) async {
+        await _showHistory(tester, textScale: textScale);
+        final section = find.byKey(const Key('medical-history-menstruations'));
+        final link = find.byKey(const Key('history-all-periods'));
+        await tester.scrollUntilVisible(link, 150);
+        await tester.ensureVisible(link);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getTopRight(link).dx,
+          closeTo(tester.getTopRight(section).dx, 0.5),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets('four sections share one scroll at text scale $textScale', (
       tester,
     ) async {
