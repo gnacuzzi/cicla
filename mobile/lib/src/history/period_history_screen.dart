@@ -12,9 +12,16 @@ import 'period_detail_screen.dart';
 import 'period_row.dart';
 
 class PeriodHistoryScreen extends StatefulWidget {
-  const PeriodHistoryScreen({super.key, required this.apiClient});
+  const PeriodHistoryScreen({
+    super.key,
+    required this.apiClient,
+    this.initialDateRange,
+    this.onDateRangeChanged,
+  });
 
   final CiclaApiClient apiClient;
+  final MedicalHistoryDateRange? initialDateRange;
+  final ValueChanged<MedicalHistoryDateRange?>? onDateRangeChanged;
 
   @override
   State<PeriodHistoryScreen> createState() => _PeriodHistoryScreenState();
@@ -32,6 +39,7 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
   @override
   void initState() {
     super.initState();
+    _filters = MedicalHistoryFilters(dateRange: widget.initialDateRange);
     _load();
   }
 
@@ -82,6 +90,7 @@ class _PeriodHistoryScreenState extends State<PeriodHistoryScreen> {
       // A different interval is a different list, not a refresh of this one.
       _loading = true;
     });
+    widget.onDateRangeChanged?.call(filters.dateRange);
     _load();
   }
 

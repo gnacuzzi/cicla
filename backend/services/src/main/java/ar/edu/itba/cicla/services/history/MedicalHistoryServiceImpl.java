@@ -66,10 +66,11 @@ public class MedicalHistoryServiceImpl implements MedicalHistoryService {
 
         var confirmed = analyses.listConfirmed(patientId).stream()
                 .filter(analysis -> query.includes(analysis.analysisDate()))
-                .filter(ignored -> query.includes(MedicalHistoryCategory.BLOOD_ANALYSIS))
                 .toList();
         var studies = new ArrayList<MedicalHistory.Study>();
-        confirmed.stream().map(MedicalHistory.Study::bloodAnalysis).forEach(studies::add);
+        confirmed.stream()
+                .filter(ignored -> query.includes(MedicalHistoryCategory.BLOOD_ANALYSIS))
+                .map(MedicalHistory.Study::bloodAnalysis).forEach(studies::add);
         otherStudies.findByPatientId(patientId).stream()
                 .filter(study -> query.includes(study.studyDate()))
                 .filter(study -> query.categories().isEmpty()

@@ -91,6 +91,29 @@ class MedicalHistoryServiceTest {
     }
 
     @Test
+    void studyTypesDoNotFilterBiomarkersOrPeriods() {
+        when(contraceptives.current(42L)).thenReturn(Optional.empty());
+        when(periods.list(42L)).thenReturn(List.of(period(1, "2026-09-10")));
+        when(symptoms.list(42L, null)).thenReturn(List.of());
+        when(analyses.listConfirmed(42L)).thenReturn(List.of(
+                analysis(1, "2026-08-31", "11", "g/dL"),
+                analysis(2, "2026-09-05", "12", "g/dL")));
+        when(otherStudies.findByPatientId(42L)).thenReturn(List.of(
+                study(10, "2026-09-26", StudyCategory.ULTRASOUND),
+                study(11, "2026-09-27", StudyCategory.MAMMOGRAPHY)));
+
+        var result = service.get(42L, new MedicalHistoryQuery(
+                LocalDate.parse("2026-09-01"), LocalDate.parse("2026-09-30"),
+                Set.of(MedicalHistoryCategory.ULTRASOUND)));
+
+        assertEquals(List.of(10L), result.studies().stream()
+                .map(item -> item.otherStudy().id()).toList());
+        assertEquals(1, result.menstruations().size());
+        assertEquals(1, result.biomarkers().getFirst().count());
+        assertEquals(List.of(12.0), result.biomarkers().getFirst().trend());
+    }
+
+    @Test
     void includesPeriodsThatOverlapTheRequestedDate() {
         when(contraceptives.current(42L)).thenReturn(Optional.empty());
         when(periods.list(42L)).thenReturn(List.of(period(1, "2026-08-30")));

@@ -32,17 +32,17 @@ Future<MedicalHistoryData> assembleMedicalHistory(
         (analysis) =>
             analysis.status == 'CONFIRMED' &&
             analysis.date != null &&
-            dateIncluded(analysis.date!) &&
-            categoryIncluded('BLOOD_ANALYSIS'),
+            dateIncluded(analysis.date!),
       )
       .toList();
   final studies = <MedicalHistoryStudyData>[
     for (final analysis in filteredAnalyses)
-      MedicalHistoryStudyData(
-        type: 'BLOOD_ANALYSIS',
-        date: analysis.date!,
-        analysis: analysis,
-      ),
+      if (categoryIncluded('BLOOD_ANALYSIS'))
+        MedicalHistoryStudyData(
+          type: 'BLOOD_ANALYSIS',
+          date: analysis.date!,
+          analysis: analysis,
+        ),
     for (final study in otherStudies)
       if (study.studyDate != null &&
           dateIncluded(study.studyDate!) &&
@@ -118,17 +118,17 @@ Map<String, dynamic> medicalHistoryJson({
     final value = analysis['analysisDate'] as String?;
     return analysis['status'] == 'CONFIRMED' &&
         value != null &&
-        dateIncluded(DateTime.parse(value)) &&
-        categoryIncluded('BLOOD_ANALYSIS');
+        dateIncluded(DateTime.parse(value));
   }).toList();
   final studies = <Map<String, dynamic>>[
     for (final analysis in confirmedAnalyses)
-      {
-        'type': 'BLOOD_ANALYSIS',
-        'date': analysis['analysisDate'],
-        'analysis': analysis,
-        'otherStudy': null,
-      },
+      if (categoryIncluded('BLOOD_ANALYSIS'))
+        {
+          'type': 'BLOOD_ANALYSIS',
+          'date': analysis['analysisDate'],
+          'analysis': analysis,
+          'otherStudy': null,
+        },
     for (final study in otherStudies)
       if (study['studyDate'] != null &&
           dateIncluded(DateTime.parse(study['studyDate'] as String)) &&

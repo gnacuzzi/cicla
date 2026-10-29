@@ -16,8 +16,7 @@ import 'medical_history_state.dart';
 
 enum MedicalHistoryCollection { biomarkers, documents }
 
-/// Shares the history's date filter and source snapshot while consulting all
-/// records. Only the studies list also filters by type, on its own.
+/// Shares the history filters and snapshot; biomarkers only expose dates.
 class MedicalHistoryCollectionScreen extends StatefulWidget {
   const MedicalHistoryCollectionScreen({
     super.key,
@@ -43,54 +42,19 @@ class _MedicalHistoryCollectionScreenState
   bool get _documents =>
       widget.collection == MedicalHistoryCollection.documents;
 
-  /// The studies list asks the backend for its own types; the history's
-  /// other sections only depend on dates, so they keep the shared controller.
-  late final MedicalHistoryController? _studies = _documents
-      ? (MedicalHistoryController(apiClient: widget.apiClient)..setFilters(
-          MedicalHistoryFilters(
-            dateRange: widget.controller.state.filters.dateRange,
-          ),
-        ))
-      : null;
-
-  MedicalHistoryController get controller => _studies ?? widget.controller;
+  MedicalHistoryController get controller => widget.controller;
   MedicalHistoryCollection get collection => widget.collection;
   CiclaApiClient get apiClient => widget.apiClient;
 
-  @override
-  void initState() {
-    super.initState();
-    if (_studies != null) widget.controller.addListener(_followHistory);
-  }
-
-  @override
-  void dispose() {
-    if (_studies != null) widget.controller.removeListener(_followHistory);
-    _studies?.dispose();
-    super.dispose();
-  }
-
-  /// Whenever Historia reloads (after a change, or pulled down), so does
-  /// this list, at the same time.
-  void _followHistory() {
-    final studies = _studies!;
-    if (widget.controller.state.status == MedicalHistoryLoadStatus.loading &&
-        studies.state.status != MedicalHistoryLoadStatus.loading) {
-      studies.load();
-    }
-  }
-
   void _apply(MedicalHistoryFilters filters) {
-    final dates = MedicalHistoryFilters(dateRange: filters.dateRange);
-    if (_studies == null) {
-      widget.controller.setFilters(dates);
-      return;
-    }
-    _studies.setFilters(filters);
-    // The dates are shared with the history; the types stay here.
-    if (filters.dateRange != widget.controller.state.filters.dateRange) {
-      widget.controller.setFilters(dates);
-    }
+    controller.setFilters(
+      _documents
+          ? filters
+          : MedicalHistoryFilters(
+              dateRange: filters.dateRange,
+              studyCategories: controller.state.filters.studyCategories,
+            ),
+    );
   }
 
   @override
@@ -99,7 +63,9 @@ class _MedicalHistoryCollectionScreenState
     builder: (context, _) {
       final state = controller.state;
       final view = state.view;
-      final filters = state.filters;
+      final filters = _documents
+          ? state.filters
+          : MedicalHistoryFilters(dateRange: state.filters.dateRange);
       final studies = view?.studies ?? const <MedicalHistoryStudy>[];
       final biomarkers = view?.biomarkerSummaries ?? const [];
       List<MedicalHistoryBiomarker> where(Set<ResultClassification> group) => [
@@ -192,7 +158,7 @@ class _MedicalHistoryCollectionScreenState
                       else if (biomarkers.isEmpty)
                         MedicalHistoryBiomarkers(
                           biomarkers: biomarkers,
-                          filtered: state.filters.isActive,
+                          filtered: filters.isActive,
                           onOpen: widget.onOpenBiomarker,
                         )
                       else
@@ -203,7 +169,7 @@ class _MedicalHistoryCollectionScreenState
                               title: title,
                               child: MedicalHistoryBiomarkers(
                                 biomarkers: items,
-                                filtered: state.filters.isActive,
+                                filtered: filters.isActive,
                                 onOpen: widget.onOpenBiomarker,
                               ),
                             ),

@@ -17,7 +17,7 @@ class MedicalHistoryFilterControls extends StatefulWidget {
   final MedicalHistoryFilters filters;
   final ValueChanged<MedicalHistoryFilters> onApply;
 
-  /// Only lists of studies filter by type; elsewhere only dates apply.
+  /// Shows study types in Historia and Estudios; other sections only use dates.
   final bool withStudyTypes;
 
   @override

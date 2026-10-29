@@ -166,7 +166,7 @@ void main() {
       expect(_visibleCodes(tester), ['B', 'A']);
       expect(find.byKey(const Key('history-all-biomarkers')), findsNothing);
       await _section(tester, 'documents');
-      expect(find.byKey(const Key('history-all-documents')), findsNothing);
+      expect(find.byKey(const Key('history-all-documents')), findsOneWidget);
       expect(
         find.byKey(const Key('history-document-bloodAnalysis-1')),
         findsOneWidget,
@@ -247,24 +247,23 @@ void main() {
   );
 
   testWidgets(
-    'study types are chosen in the studies list and leave the rest of Historia alone',
+    'study types are shared between Historia and studies without affecting biomarkers',
     (tester) async {
       final api = _Api();
       await _show(tester, api);
-      // Periods, contraception and biomarkers do not depend on study types.
-      await _tap(tester, 'history-open-filters');
-      expect(find.text('Filtrar historia'), findsOneWidget);
-      expect(
-        find.byKey(const Key('history-filter-type-ultrasound')),
-        findsNothing,
-      );
-      await tester.tap(find.byTooltip('Cerrar filtros'));
-      await tester.pumpAndSettle();
-
-      await _section(tester, 'documents');
-      await _tap(tester, 'history-all-documents');
       await _tap(tester, 'history-filter-type-ultrasound');
       await _tap(tester, 'history-apply-filters');
+      await _section(tester, 'biomarkers');
+      expect(_hemoglobinCount(tester), 3);
+      await _tap(tester, 'history-biomarker-HGB');
+      final chart = tester.widget<BiomarkerEvolutionChart>(
+        find.byType(BiomarkerEvolutionChart),
+      );
+      expect(chart.series.points, hasLength(3));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await _section(tester, 'documents');
+      await _tap(tester, 'history-all-documents');
       expect(
         find.byKey(const Key('history-document-otherStudy-7')),
         findsOneWidget,
@@ -278,10 +277,15 @@ void main() {
         findsNothing,
       );
 
-      // Back in Historia, nothing is filtered by type.
+      // Back in Historia, the studies section keeps the selected type.
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('history-active-filters')), findsNothing);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('history-active-filters')),
+        -250,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('history-active-filters')), findsOneWidget);
       await _section(tester, 'menstruations');
       expect(_periodIds(tester), [4, 3, 2]);
       await _section(tester, 'biomarkers');
@@ -289,10 +293,41 @@ void main() {
       await _section(tester, 'documents');
       expect(
         find.byKey(const Key('history-document-bloodAnalysis-3')),
-        findsOneWidget,
+        findsNothing,
       );
     },
   );
+
+  testWidgets('all periods inherit dates and preserve study types on return', (
+    tester,
+  ) async {
+    final api = _Api();
+    await _show(tester, api);
+    await _pick(tester, 'from', 1);
+    await _pick(tester, 'to', 14);
+    await _tap(tester, 'history-filter-type-ultrasound');
+    await _tap(tester, 'history-apply-filters');
+    await _section(tester, 'menstruations');
+    await _tap(tester, 'history-all-periods');
+    expect(api.periodRanges.single, (_day(1), _day(14)));
+    expect(find.byKey(const Key('history-active-filters')), findsOneWidget);
+    expect(find.byKey(const Key('history-period-4')), findsNothing);
+    expect(find.byKey(const Key('history-period-3')), findsOneWidget);
+    await _tap(tester, 'history-remove-filters');
+    expect(find.byKey(const Key('history-period-4')), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _tap(tester, 'history-open-filters');
+    expect(
+      tester
+          .widget<FilterChip>(
+            find.byKey(const Key('history-filter-type-ultrasound')),
+          )
+          .selected,
+      isTrue,
+    );
+    expect(_dateValue('from', 1), findsNothing);
+  });
 
   testWidgets(
     'date filters survive table refresh and return from a study detail',
@@ -413,7 +448,7 @@ void main() {
       await _tap(tester, 'history-open-filters');
       expect(find.text('Desde'), findsOneWidget);
       expect(find.text('Hasta'), findsOneWidget);
-      expect(find.byKey(const Key('history-filter-all-types')), findsNothing);
+      expect(find.byKey(const Key('history-filter-all-types')), findsOneWidget);
       await Scrollable.ensureVisible(
         tester.element(find.byTooltip('Cerrar filtros')),
         alignment: 0.5,
@@ -433,8 +468,8 @@ void main() {
         find.byKey(const Key('history-document-bloodAnalysis-1')),
         findsOneWidget,
       );
-      // Load, filter and clear in Historia, plus the studies list's own query.
-      expect(api.periodCalls, 4);
+      // Load, filter and clear share a single controller.
+      expect(api.periodCalls, 3);
     },
   );
 
@@ -455,6 +490,20 @@ void main() {
 class _Api extends CiclaApiClient {
   _Api() : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
   int periodCalls = 0;
+  final periodRanges = <(DateTime, DateTime)>[];
+
+  @override
+  Future<List<PeriodRegistration>> getPeriodsBetween(
+    DateTime from,
+    DateTime to,
+  ) async {
+    periodRanges.add((from, to));
+    return (await getPeriods())
+        .where(
+          (period) => !period.end.isBefore(from) && !period.start.isAfter(to),
+        )
+        .toList();
+  }
 
   @override
   Future<MedicalHistoryData> getMedicalHistory({

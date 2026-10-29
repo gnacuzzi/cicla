@@ -1334,10 +1334,10 @@ void registerCombinedMedicalHistoryFlowTest() {
       await openFilters();
       await pick('from', 1);
       await pick('to', 14);
-      // Historia filters by date only; types belong to the studies list.
+      // Historia also offers types, which only filter studies.
       expect(
         find.byKey(const Key('history-filter-type-ultrasound')),
-        findsNothing,
+        findsOneWidget,
       );
       await tap(find.byKey(const Key('history-apply-filters')));
       await section('contraceptive', upwards: true);
@@ -1618,7 +1618,7 @@ void registerCombinedMedicalHistoryFlowTest() {
       );
       await tester.pageBack();
       await tester.pumpAndSettle();
-      // Historia kept the dates but not the list's type.
+      // Historia keeps dates and types after deleting the matching study.
       await section('documents');
       expect(
         find.byKey(const Key('history-document-otherStudy-7')),
@@ -1626,7 +1626,7 @@ void registerCombinedMedicalHistoryFlowTest() {
       );
       expect(
         find.byKey(const Key('history-document-bloodAnalysis-7')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(tester.takeException(), isNull);
     },

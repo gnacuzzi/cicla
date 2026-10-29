@@ -75,13 +75,25 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
     return () async {
       if (!first) await _controller.load();
       first = false;
-      final view = _controller.state.view;
+      var view = _controller.state.view;
       if (view == null) {
         throw const CiclaApiException(
           'No pudimos actualizar tu historia médica.',
         );
       }
       final evolution = await widget.apiClient.getBiomarkerEvolution(code);
+      final filters = _controller.state.filters;
+      if (filters.studyCategories.isNotEmpty &&
+          !filters.studyCategories.contains(
+            MedicalHistoryStudyCategory.bloodAnalysis,
+          )) {
+        view = MedicalHistorySnapshot.fromData(
+          await widget.apiClient.getMedicalHistory(
+            from: filters.dateRange?.from,
+            to: filters.dateRange?.to,
+          ),
+        );
+      }
       return view.restrictEvolution(evolution);
     };
   }
@@ -146,7 +158,16 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
   Future<void> _openPeriods() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => PeriodHistoryScreen(apiClient: widget.apiClient),
+        builder: (_) => PeriodHistoryScreen(
+          apiClient: widget.apiClient,
+          initialDateRange: _controller.state.filters.dateRange,
+          onDateRangeChanged: (range) => _controller.setFilters(
+            MedicalHistoryFilters(
+              dateRange: range,
+              studyCategories: _controller.state.filters.studyCategories,
+            ),
+          ),
+        ),
       ),
     );
     if (mounted) await _controller.load();
@@ -200,6 +221,7 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                         ),
                         MedicalHistoryFilterButton(
                           key: const Key('medical-history-filters'),
+                          withStudyTypes: true,
                           filters: state.filters,
                           onApply: _controller.setFilters,
                         ),
@@ -289,24 +311,20 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                             : null,
                         child: MedicalHistoryBiomarkers(
                           biomarkers: biomarkers.take(3).toList(),
-                          filtered: state.filters.isActive,
+                          filtered: state.filters.dateRange != null,
                           onOpen: _openBiomarker,
                         ),
                       ),
                       MedicalHistorySection(
                         key: const Key('medical-history-documents'),
                         title: 'Estudios',
-                        action: view.studies.length > 3
-                            ? TextButton(
-                                key: const Key('history-all-documents'),
-                                onPressed: () => _openCollection(
-                                  MedicalHistoryCollection.documents,
-                                ),
-                                child: Text(
-                                  'Ver todos (${view.studies.length})',
-                                ),
-                              )
-                            : null,
+                        action: TextButton(
+                          key: const Key('history-all-documents'),
+                          onPressed: () => _openCollection(
+                            MedicalHistoryCollection.documents,
+                          ),
+                          child: Text('Ver todos (${view.studies.length})'),
+                        ),
                         child: MedicalHistoryDocuments(
                           studies: view.studies.take(3).toList(),
                           onOpen: _openStudy,
