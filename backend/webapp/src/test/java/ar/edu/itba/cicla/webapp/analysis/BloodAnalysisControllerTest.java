@@ -532,6 +532,23 @@ class BloodAnalysisControllerTest {
     }
 
     @Test
+    void rejectsFutureConfirmationDateAsValidationFailure() throws Exception {
+        when(service.confirm(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 30)), any()))
+                .thenThrow(new BloodAnalysisValidationException("Revisá los datos del análisis.",
+                        java.util.Map.of("analysisDate", "La fecha del análisis no puede ser posterior a hoy.")));
+
+        mvc.perform(put("/api/analyses/37/confirmation")
+                        .contentType("application/json")
+                        .content(reviewedAnalysisJson().replace("2026-10-11", "2026-10-30")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.analysisDate")
+                        .value("La fecha del análisis no puede ser posterior a hoy."));
+
+        verify(service).confirm(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 30)), any());
+    }
+
+    @Test
     void hidesMissingOrOtherPatientsAnalysisDuringConfirmation() throws Exception {
         when(service.confirm(eq(1L), eq(99L), any(), any())).thenReturn(Optional.empty());
 
