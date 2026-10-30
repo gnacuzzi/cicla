@@ -127,12 +127,13 @@ public class MedicalHistoryServiceImpl implements MedicalHistoryService {
                 }
             }
         }
+        var definitions = biomarkerCatalog.findByCodes(grouped.keySet());
         return grouped.entrySet().stream().map(entry -> {
             var measurements = entry.getValue();
             var latest = measurements.getLast();
             String name = latest.result().originalName() == null || latest.result().originalName().isBlank()
                     ? entry.getKey() : latest.result().originalName().trim();
-            Optional<BiomarkerDefinition> definition = biomarkerCatalog.findByCode(entry.getKey())
+            Optional<BiomarkerDefinition> definition = Optional.ofNullable(definitions.get(entry.getKey()))
                     .filter(BiomarkerDefinition::active);
             var evaluated = definition.map(value -> measurements.stream()
                     .map(measurement -> BiomarkerMeasurementEvaluator.evaluate(value, measurement))

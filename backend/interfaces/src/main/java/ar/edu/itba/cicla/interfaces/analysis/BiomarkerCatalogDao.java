@@ -2,7 +2,9 @@ package ar.edu.itba.cicla.interfaces.analysis;
 
 import ar.edu.itba.cicla.model.analysis.BiomarkerDefinition;
 import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 public interface BiomarkerCatalogDao {
@@ -17,6 +19,13 @@ public interface BiomarkerCatalogDao {
      * definición inactiva para poder interpretar asociaciones históricas.
      */
     Optional<BiomarkerDefinition> findByCode(String code);
+
+    /**
+     * Recupera definiciones completas por códigos, incluidas las inactivas, indexadas por código.
+     * Omite códigos inexistentes y tolera repetidos. Una colección vacía no consulta persistencia.
+     * La implementación JDBC acota los lotes sin realizar consultas por cada definición.
+     */
+    Map<String, BiomarkerDefinition> findByCodes(Collection<String> codes);
 
     /**
      * Devuelve los biomarcadores activos que tienen exactamente el alias normalizado recibido.

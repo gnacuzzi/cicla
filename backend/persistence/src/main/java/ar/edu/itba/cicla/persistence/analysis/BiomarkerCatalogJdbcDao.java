@@ -8,9 +8,15 @@ import ar.edu.itba.cicla.model.analysis.BiomarkerDefinition;
 import ar.edu.itba.cicla.model.analysis.BiomarkerUnit;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,32 +29,46 @@ public class BiomarkerCatalogJdbcDao implements BiomarkerCatalogDao {
             """;
 
     private final JdbcTemplate jdbc;
+    private final NamedParameterJdbcTemplate namedJdbc;
 
     public BiomarkerCatalogJdbcDao(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+        this.namedJdbc = new NamedParameterJdbcTemplate(jdbc);
     }
 
     @Override
     public List<BiomarkerDefinition> findAllActive() {
-        return jdbc.query(BIOMARKER_SELECT + " WHERE active ORDER BY display_name, code", this::mapBiomarker);
+        return withDetails(jdbc.query(BIOMARKER_SELECT + " WHERE active ORDER BY display_name, code",
+                this::mapBiomarker));
     }
 
     @Override
     public Optional<BiomarkerDefinition> findByCode(String code) {
-        return jdbc.query(BIOMARKER_SELECT + " WHERE code = ?", this::mapBiomarker, code)
+        return withDetails(jdbc.query(BIOMARKER_SELECT + " WHERE code = ?", this::mapBiomarker, code))
                 .stream().findFirst();
     }
 
     @Override
+    public Map<String, BiomarkerDefinition> findByCodes(Collection<String> codes) {
+        Map<String, BiomarkerDefinition> definitions = new LinkedHashMap<>();
+        for (var batch : JdbcReadBatches.of(codes)) {
+            var selected = namedJdbc.query(BIOMARKER_SELECT + " WHERE code IN (:codes) ORDER BY code",
+                    Map.of("codes", batch), this::mapBiomarker);
+            for (var definition : withDetails(selected)) definitions.put(definition.code(), definition);
+        }
+        return definitions;
+    }
+
+    @Override
     public List<BiomarkerDefinition> findActiveByNormalizedAlias(String normalizedAlias) {
-        return jdbc.query(BIOMARKER_SELECT + """
+        return withDetails(jdbc.query(BIOMARKER_SELECT + """
                 WHERE active AND code IN (
                     SELECT biomarker_code
                     FROM biomarker_aliases
                     WHERE normalized_alias = ?
                 )
                 ORDER BY display_name, code
-                """, this::mapBiomarker, normalizedAlias);
+                """, this::mapBiomarker, normalizedAlias));
     }
 
     @Override
@@ -146,25 +166,40 @@ public class BiomarkerCatalogJdbcDao implements BiomarkerCatalogDao {
                 """, (rs, row) -> rs.getString("biomarker_code"), normalizedAlias);
     }
 
+    private List<BiomarkerDefinition> withDetails(List<BiomarkerDefinition> definitions) {
+        Map<String, List<String>> aliases = new HashMap<>();
+        Map<String, List<BiomarkerUnit>> units = new HashMap<>();
+        for (var batch : JdbcReadBatches.of(definitions.stream().map(BiomarkerDefinition::code).toList())) {
+            var parameters = Map.of("codes", batch);
+            namedJdbc.query("""
+                    SELECT biomarker_code, alias
+                    FROM biomarker_aliases
+                    WHERE biomarker_code IN (:codes)
+                    ORDER BY biomarker_code, normalized_alias
+                    """, parameters, (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                    aliases.computeIfAbsent(rs.getString("biomarker_code"), ignored -> new ArrayList<>())
+                            .add(rs.getString("alias")));
+            namedJdbc.query("""
+                    SELECT biomarker_code, unit_alias, normalized_unit, unit_key
+                    FROM biomarker_units
+                    WHERE biomarker_code IN (:codes)
+                    ORDER BY biomarker_code, unit_alias
+                    """, parameters, (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                    units.computeIfAbsent(rs.getString("biomarker_code"), ignored -> new ArrayList<>())
+                            .add(new BiomarkerUnit(rs.getString("unit_alias"),
+                                    rs.getString("normalized_unit"), rs.getString("unit_key"))));
+        }
+        return definitions.stream().map(d -> new BiomarkerDefinition(d.code(), d.displayName(),
+                d.terminologySystem(), d.loincCode(), d.loincVersion(), d.loincName(), d.property(),
+                d.system(), d.scale(), d.method(), d.active(),
+                aliases.getOrDefault(d.code(), List.of()), units.getOrDefault(d.code(), List.of()))).toList();
+    }
+
     private BiomarkerDefinition mapBiomarker(ResultSet rs, int row) throws SQLException {
-        String code = rs.getString("code");
-        List<String> aliases = jdbc.query("""
-                SELECT alias
-                FROM biomarker_aliases
-                WHERE biomarker_code = ?
-                ORDER BY normalized_alias
-                """, (aliasResult, aliasRow) -> aliasResult.getString("alias"), code);
-        List<BiomarkerUnit> units = jdbc.query("""
-                SELECT unit_alias, normalized_unit, unit_key
-                FROM biomarker_units
-                WHERE biomarker_code = ?
-                ORDER BY unit_alias
-                """, (unitResult, unitRow) -> new BiomarkerUnit(unitResult.getString("unit_alias"),
-                unitResult.getString("normalized_unit"), unitResult.getString("unit_key")), code);
-        return new BiomarkerDefinition(code, rs.getString("display_name"),
+        return new BiomarkerDefinition(rs.getString("code"), rs.getString("display_name"),
                 rs.getString("terminology_system"), rs.getString("loinc_code"),
                 rs.getString("loinc_version"), rs.getString("loinc_name"),
                 rs.getString("property"), rs.getString("system"), rs.getString("scale"),
-                rs.getString("method"), rs.getBoolean("active"), aliases, units);
+                rs.getString("method"), rs.getBoolean("active"), List.of(), List.of());
     }
 }

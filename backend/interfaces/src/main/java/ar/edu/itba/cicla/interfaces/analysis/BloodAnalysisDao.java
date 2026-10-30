@@ -45,7 +45,9 @@ public interface BloodAnalysisDao {
      */
     boolean deleteById(long patientId, long analysisId);
 
+    /** Carga relaciones por lote, conserva su orden y no incluye el contenido binario del PDF. */
     List<BloodAnalysis> findPendingByPatientId(long patientId);
+    /** Carga relaciones por lote, conserva su orden y no incluye el contenido binario del PDF. */
     List<BloodAnalysis> findConfirmedByPatientId(long patientId);
 
     /**

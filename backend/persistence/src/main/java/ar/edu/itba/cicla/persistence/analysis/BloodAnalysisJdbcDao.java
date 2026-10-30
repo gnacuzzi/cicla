@@ -30,7 +30,10 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -38,6 +41,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
@@ -60,9 +64,11 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
             """;
 
     private final JdbcTemplate jdbc;
+    private final NamedParameterJdbcTemplate namedJdbc;
 
     public BloodAnalysisJdbcDao(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+        this.namedJdbc = new NamedParameterJdbcTemplate(jdbc);
     }
 
     @Override
@@ -187,9 +193,7 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                 AND a.status = 'PENDING_REVIEW'
                 ORDER BY a.updated_at DESC, a.id DESC
                 """;
-        return jdbc.query(sql, this::mapAnalysis, patientId).stream()
-                .map(this::withResults)
-                .toList();
+        return withResults(patientId, jdbc.query(sql, this::mapAnalysis, patientId));
     }
 
     @Override
@@ -198,13 +202,24 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                 AND a.status = 'CONFIRMED'
                 ORDER BY a.analysis_date DESC NULLS LAST, a.id DESC
                 """;
-        return jdbc.query(sql, this::mapAnalysis, patientId).stream()
-                .map(this::withResults)
-                .toList();
+        return withResults(patientId, jdbc.query(sql, this::mapAnalysis, patientId));
     }
 
     @Override
     public List<BiomarkerMeasurement> findMeasurementsByBiomarkerCode(long patientId, String biomarkerCode) {
+        // Keep the mapper free of per-result reads, including for evolution.
+        Map<Long, List<String>> candidates = new HashMap<>();
+        jdbc.query("""
+                SELECT c.result_id, c.biomarker_code
+                FROM blood_analysis_result_biomarker_candidates c
+                JOIN blood_analysis_results r ON r.id = c.result_id
+                JOIN blood_analyses a ON a.id = r.analysis_id
+                WHERE a.patient_id = ? AND a.status = 'CONFIRMED'
+                  AND r.association_status = 'MATCHED' AND r.biomarker_code = ?
+                ORDER BY c.result_id, c.biomarker_code
+                """, (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                candidates.computeIfAbsent(rs.getLong("result_id"), ignored -> new ArrayList<>())
+                        .add(rs.getString("biomarker_code")), patientId, biomarkerCode);
         return jdbc.query("""
                 SELECT r.id, r.analysis_id, r.position, r.original_name, r.value_text, r.value_type, r.unit,
                        r.reference_minimum, r.reference_minimum_inclusive,
@@ -229,7 +244,8 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                 """, (rs, row) -> {
             Date analysisDate = rs.getDate("analysis_date");
             return new BiomarkerMeasurement(analysisDate == null ? null : analysisDate.toLocalDate(),
-                    mapResult(rs, row), mapDocument(rs, "document_"));
+                    mapResult(rs, candidates.getOrDefault(rs.getLong("id"), List.of())),
+                    mapDocument(rs, "document_"));
         }, patientId, biomarkerCode);
     }
 
@@ -246,7 +262,7 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     private Optional<BloodAnalysis> findOne(String sql, Object... args) {
         return jdbc.query(sql, this::mapAnalysis, args).stream()
                 .findFirst()
-                .map(this::withResults);
+                .map(analysis -> withResults(analysis.patientId(), List.of(analysis)).getFirst());
     }
 
     @Override
@@ -399,35 +415,51 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
         jdbc.update("DELETE FROM blood_analysis_extraction_issues WHERE analysis_id = ?", analysisId);
     }
 
-    private List<ExtractionIssue> findIssues(long analysisId) {
-        return jdbc.query("""
-                SELECT result_position, code
-                FROM blood_analysis_extraction_issues
-                WHERE analysis_id = ?
-                ORDER BY id
-                """, (rs, row) -> new ExtractionIssue(rs.getObject("result_position", Integer.class),
-                ExtractionIssueCode.valueOf(rs.getString("code"))), analysisId);
-    }
-
-    private List<AnalysisResult> findResults(long analysisId) {
-        return jdbc.query("""
-                SELECT id, analysis_id, position, original_name, value_text, value_type, unit,
-                       reference_minimum, reference_minimum_inclusive,
-                       reference_maximum, reference_maximum_inclusive,
-                       reference_original_text, classification,
-                       classification_reason,
-                       biomarker_code, association_status, association_reason
-                FROM blood_analysis_results
-                WHERE analysis_id = ?
-                ORDER BY position, id
-                """, this::mapResult, analysisId);
-    }
-
-    private BloodAnalysis withResults(BloodAnalysis analysis) {
-        return new BloodAnalysis(analysis.id(), analysis.patientId(), analysis.document(),
-                analysis.status(), analysis.extractionStatus(), analysis.analysisDate(),
-                findResults(analysis.id()), findIssues(analysis.id()), analysis.version(),
-                analysis.createdAt(), analysis.updatedAt(), analysis.confirmedAt());
+    private List<BloodAnalysis> withResults(long patientId, List<BloodAnalysis> analyses) {
+        Map<Long, List<AnalysisResult>> results = new HashMap<>();
+        Map<Long, List<ExtractionIssue>> issues = new HashMap<>();
+        for (var batch : JdbcReadBatches.of(analyses.stream().map(BloodAnalysis::id).toList())) {
+            var parameters = Map.of("patientId", patientId, "analysisIds", batch);
+            // Separate queries avoid multiplying results x candidates x warnings in a single JOIN.
+            Map<Long, List<String>> candidates = new HashMap<>();
+            namedJdbc.query("""
+                    SELECT c.result_id, c.biomarker_code
+                    FROM blood_analysis_result_biomarker_candidates c
+                    JOIN blood_analysis_results r ON r.id = c.result_id
+                    JOIN blood_analyses a ON a.id = r.analysis_id
+                    WHERE a.patient_id = :patientId AND a.id IN (:analysisIds)
+                    ORDER BY c.result_id, c.biomarker_code
+                    """, parameters, (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                    candidates.computeIfAbsent(rs.getLong("result_id"), ignored -> new ArrayList<>())
+                            .add(rs.getString("biomarker_code")));
+            namedJdbc.query("""
+                    SELECT r.id, r.analysis_id, r.position, r.original_name, r.value_text, r.value_type, r.unit,
+                           r.reference_minimum, r.reference_minimum_inclusive,
+                           r.reference_maximum, r.reference_maximum_inclusive,
+                           r.reference_original_text, r.classification, r.classification_reason,
+                           r.biomarker_code, r.association_status, r.association_reason
+                    FROM blood_analysis_results r
+                    JOIN blood_analyses a ON a.id = r.analysis_id
+                    WHERE a.patient_id = :patientId AND a.id IN (:analysisIds)
+                    ORDER BY r.analysis_id, r.position, r.id
+                    """, parameters, (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                    results.computeIfAbsent(rs.getLong("analysis_id"), ignored -> new ArrayList<>())
+                            .add(mapResult(rs, candidates.getOrDefault(rs.getLong("id"), List.of()))));
+            namedJdbc.query("""
+                    SELECT i.analysis_id, i.result_position, i.code
+                    FROM blood_analysis_extraction_issues i
+                    JOIN blood_analyses a ON a.id = i.analysis_id
+                    WHERE a.patient_id = :patientId AND a.id IN (:analysisIds)
+                    ORDER BY i.analysis_id, i.id
+                    """, parameters, (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                    issues.computeIfAbsent(rs.getLong("analysis_id"), ignored -> new ArrayList<>())
+                            .add(new ExtractionIssue(rs.getObject("result_position", Integer.class),
+                                    ExtractionIssueCode.valueOf(rs.getString("code")))));
+        }
+        return analyses.stream().map(analysis -> new BloodAnalysis(analysis.id(), analysis.patientId(),
+                analysis.document(), analysis.status(), analysis.extractionStatus(), analysis.analysisDate(),
+                results.getOrDefault(analysis.id(), List.of()), issues.getOrDefault(analysis.id(), List.of()),
+                analysis.version(), analysis.createdAt(), analysis.updatedAt(), analysis.confirmedAt())).toList();
     }
 
     private BloodAnalysis mapAnalysis(ResultSet rs, int row) throws SQLException {
@@ -441,7 +473,7 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                 confirmedAt == null ? null : confirmedAt.toInstant());
     }
 
-    private AnalysisResult mapResult(ResultSet rs, int row) throws SQLException {
+    private AnalysisResult mapResult(ResultSet rs, List<String> candidateCodes) throws SQLException {
         String minimum = rs.getString("reference_minimum");
         String maximum = rs.getString("reference_maximum");
         String originalText = rs.getString("reference_original_text");
@@ -456,16 +488,7 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                 ClassificationReason.valueOf(rs.getString("classification_reason")),
                 new BiomarkerAssociation(AssociationStatus.valueOf(rs.getString("association_status")),
                         AssociationReason.valueOf(rs.getString("association_reason")),
-                        rs.getString("biomarker_code"), findCandidateBiomarkerCodes(rs.getLong("id"))));
-    }
-
-    private List<String> findCandidateBiomarkerCodes(long resultId) {
-        return jdbc.query("""
-                SELECT biomarker_code
-                FROM blood_analysis_result_biomarker_candidates
-                WHERE result_id = ?
-                ORDER BY biomarker_code
-                """, (rs, row) -> rs.getString("biomarker_code"), resultId);
+                        rs.getString("biomarker_code"), candidateCodes));
     }
 
     private AnalysisDocumentMetadata mapDocument(ResultSet rs, String prefix) throws SQLException {

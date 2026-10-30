@@ -27,13 +27,18 @@ import ar.edu.itba.cicla.model.symptom.SymptomRecord;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -63,7 +68,7 @@ class MedicalHistoryServiceTest {
                 analysis(1, "2026-08-31", "11", "g/dL"),
                 analysis(2, "2026-09-05", "11,5", "g/dL"),
                 analysis(3, "2026-09-25", "12", "g/dL")));
-        when(biomarkerCatalog.findByCode("HGB")).thenReturn(Optional.of(hemoglobin()));
+        when(biomarkerCatalog.findByCodes(Set.of("HGB"))).thenReturn(Map.of("HGB", hemoglobin()));
         when(otherStudies.findByPatientId(42L)).thenReturn(List.of(
                 study(10, "2026-09-26", StudyCategory.ULTRASOUND),
                 study(11, "2026-09-27", StudyCategory.MAMMOGRAPHY)));
@@ -93,6 +98,27 @@ class MedicalHistoryServiceTest {
         assertEquals(2, result.biomarkers().getFirst().count());
         assertEquals(List.of(11.5, 12.0), result.biomarkers().getFirst().trend());
         verify(symptoms).list(42L, null);
+        verify(biomarkerCatalog).findByCodes(Set.of("HGB"));
+        verify(biomarkerCatalog, never()).findByCode(anyString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void keepsHistoricalMeasurementsWhenTheCatalogDefinitionIsMissingOrInactive(boolean missing) {
+        when(analyses.listConfirmed(42L)).thenReturn(List.of(analysis(1, "2026-09-05", "12", "g/dL")));
+        var d = hemoglobin();
+        var inactive = new BiomarkerDefinition(d.code(), d.displayName(), d.terminologySystem(),
+                d.loincCode(), d.loincVersion(), d.loincName(), d.property(), d.system(), d.scale(),
+                d.method(), false, d.aliases(), d.units());
+        when(biomarkerCatalog.findByCodes(Set.of("HGB")))
+                .thenReturn(missing ? Map.of() : Map.of("HGB", inactive));
+
+        var result = service.get(42L, MedicalHistoryQuery.all());
+
+        assertEquals(1, result.biomarkers().size());
+        assertEquals(1, result.biomarkers().getFirst().count());
+        assertEquals(List.of(), result.biomarkers().getFirst().trend());
+        assertEquals("12", result.biomarkers().getFirst().latest().value());
     }
 
     @Test
@@ -103,7 +129,7 @@ class MedicalHistoryServiceTest {
         when(analyses.listConfirmed(42L)).thenReturn(List.of(
                 analysis(1, "2026-08-31", "11", "g/dL"),
                 analysis(2, "2026-09-05", "12", "g/dL")));
-        when(biomarkerCatalog.findByCode("HGB")).thenReturn(Optional.of(hemoglobin()));
+        when(biomarkerCatalog.findByCodes(Set.of("HGB"))).thenReturn(Map.of("HGB", hemoglobin()));
         when(otherStudies.findByPatientId(42L)).thenReturn(List.of(
                 study(10, "2026-09-26", StudyCategory.ULTRASOUND),
                 study(11, "2026-09-27", StudyCategory.MAMMOGRAPHY)));
@@ -131,7 +157,7 @@ class MedicalHistoryServiceTest {
                 analysis(4, "2026-09-04", "5.1", AnalysisValueType.NUMERIC, "mmol/L"),
                 analysis(5, "2026-09-05", "4.500.000", AnalysisValueType.NUMERIC, "mg/dl")));
         when(otherStudies.findByPatientId(42L)).thenReturn(List.of());
-        when(biomarkerCatalog.findByCode("HGB")).thenReturn(Optional.of(new BiomarkerDefinition(
+        when(biomarkerCatalog.findByCodes(Set.of("HGB"))).thenReturn(Map.of("HGB", new BiomarkerDefinition(
                 "HGB", "Hemoglobina", "http://loinc.org", null, null, null,
                 null, null, null, null, true, List.of("Hemoglobina"), List.of(
                 new BiomarkerUnit("mg/dL", "mg/dL", "mg/dL"),
