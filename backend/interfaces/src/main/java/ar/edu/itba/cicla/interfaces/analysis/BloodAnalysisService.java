@@ -18,9 +18,11 @@ public interface BloodAnalysisService {
 
     /** Actualiza según el estado actual y recalcula los datos derivados cuando está confirmado. */
     Optional<BloodAnalysis> update(long patientId, long analysisId,
-                                   LocalDate analysisDate, List<PendingAnalysisResultUpdate> results);
+                                   long expectedVersion, LocalDate analysisDate,
+                                   List<PendingAnalysisResultUpdate> results);
     Optional<BloodAnalysis> confirm(long patientId, long analysisId,
-                                    LocalDate analysisDate, List<NewAnalysisResult> results);
+                                    long expectedVersion, LocalDate analysisDate,
+                                    List<NewAnalysisResult> results);
     List<BloodAnalysis> listPending(long patientId);
     List<BloodAnalysis> listConfirmed(long patientId);
     Optional<BloodAnalysis> findById(long patientId, long analysisId);

@@ -11,13 +11,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-public record BloodAnalysisResponse(long id, String status, String extractionStatus, LocalDate analysisDate,
+public record BloodAnalysisResponse(long id, long version, String status, String extractionStatus,
+                                    LocalDate analysisDate,
                                     DocumentResponse document, List<ResultResponse> results,
                                     List<ExtractionIssueResponse> extractionIssues) {
     public static BloodAnalysisResponse from(BloodAnalysis analysis) {
         Map<Integer, Long> resultIds = analysis.results().stream()
                 .collect(Collectors.toMap(AnalysisResult::position, AnalysisResult::id));
-        return new BloodAnalysisResponse(analysis.id(), analysis.status().name(),
+        return new BloodAnalysisResponse(analysis.id(), analysis.version(), analysis.status().name(),
                 analysis.extractionStatus().name(), analysis.analysisDate(),
                 DocumentResponse.from(analysis.document()),
                 analysis.results().stream().map(ResultResponse::from).toList(),

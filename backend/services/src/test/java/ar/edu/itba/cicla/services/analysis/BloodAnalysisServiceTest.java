@@ -30,6 +30,7 @@ import ar.edu.itba.cicla.model.analysis.exception.BloodAnalysisValidationExcepti
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
+import ar.edu.itba.cicla.model.analysis.exception.StaleAnalysisVersionException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -360,16 +361,16 @@ class BloodAnalysisServiceTest {
                 current.extractionStatus(), correctedDate, current.results(), current.extractionIssues(),
                 current.createdAt(), current.updatedAt(), current.confirmedAt());
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
-        when(dao.updatePending(7L, 11L, correctedDate, correctedResults, List.of()))
+        when(dao.updatePending(7L, 11L, 0L, correctedDate, correctedResults, List.of()))
                 .thenReturn(Optional.of(updated));
 
         Optional<BloodAnalysis> result = service(dao, NO_EXTRACTION)
-                .update(7L, 11L, correctedDate, corrections);
+                .update(7L, 11L, 0L, correctedDate, corrections);
 
         assertEquals(Optional.of(updated), result);
         verify(dao, times(2)).findById(7L, 11L);
-        verify(dao).updatePending(7L, 11L, correctedDate, correctedResults, List.of());
-        verify(dao, never()).updateConfirmed(anyLong(), anyLong(), any(), any());
+        verify(dao).updatePending(7L, 11L, 0L, correctedDate, correctedResults, List.of());
+        verify(dao, never()).updateConfirmed(anyLong(), anyLong(), anyLong(), any(), any());
     }
 
     @Test
@@ -378,11 +379,43 @@ class BloodAnalysisServiceTest {
         when(dao.findById(7L, 99L)).thenReturn(Optional.empty());
 
         Optional<BloodAnalysis> result = service(dao, NO_EXTRACTION)
-                .update(7L, 99L, null, List.of());
+                .update(7L, 99L, 0L, null, List.of());
 
         assertEquals(Optional.empty(), result);
         verify(dao).findById(7L, 99L);
         verifyNoMoreInteractions(dao);
+    }
+
+    @Test
+    void rejectsAnUpdateLoadedWithAStaleVersion() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysis current = persistedAnalysis(validRequest());
+        BloodAnalysis newer = new BloodAnalysis(
+                current.id(), current.patientId(), current.document(), current.status(),
+                current.extractionStatus(), current.analysisDate(), current.results(), current.extractionIssues(),
+                1L, current.createdAt(), current.updatedAt(), current.confirmedAt());
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(newer));
+
+        assertThrows(StaleAnalysisVersionException.class, () -> service(dao, NO_EXTRACTION)
+                .update(7L, 11L, 0L, null, List.of()));
+
+        verify(dao).findById(7L, 11L);
+        verifyNoMoreInteractions(dao);
+    }
+
+    @Test
+    void rejectsAnUpdateThatLosesTheAtomicVersionRace() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysis current = persistedAnalysis(validRequest());
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
+        when(dao.updatePending(7L, 11L, 0L, null, List.of(), List.of()))
+                .thenReturn(Optional.empty());
+
+        assertThrows(StaleAnalysisVersionException.class, () -> service(dao, NO_EXTRACTION)
+                .update(7L, 11L, 0L, null, List.of()));
+
+        verify(dao, times(2)).findById(7L, 11L);
+        verify(dao).updatePending(7L, 11L, 0L, null, List.of(), List.of());
     }
 
     @Test
@@ -397,7 +430,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
 
         assertThrows(IllegalStateException.class,
-                () -> service.updatePending(7L, 11L, confirmed.analysisDate(), List.of()));
+                () -> service.updatePending(7L, 11L, 0L, confirmed.analysisDate(), List.of()));
 
         verify(dao).findById(7L, 11L);
         verifyNoMoreInteractions(dao);
@@ -412,11 +445,11 @@ class BloodAnalysisServiceTest {
                 update(null, 0, "Hemoglobina", "13", null, "g/dL", null));
 
         assertThrows(IllegalArgumentException.class,
-                () -> service.updatePending(7L, 11L, null, null));
+                () -> service.updatePending(7L, 11L, 0L, null, null));
         assertThrows(IllegalArgumentException.class,
-                () -> service.updatePending(7L, 11L, null, duplicates));
+                () -> service.updatePending(7L, 11L, 0L, null, duplicates));
         assertThrows(IllegalArgumentException.class,
-                () -> service.updatePending(0, 11L, null, List.of()));
+                () -> service.updatePending(0, 11L, 0L, null, List.of()));
 
         verifyNoInteractions(dao);
     }
@@ -454,12 +487,12 @@ class BloodAnalysisServiceTest {
         List<ExtractionIssue> remaining = List.of(
                 ExtractionIssue.forResult(0, ExtractionIssueCode.UNIT_NOT_EXTRACTED));
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
-        when(dao.updatePending(7L, 11L, reviewedDate, saved, remaining)).thenReturn(Optional.of(current));
+        when(dao.updatePending(7L, 11L, 0L, reviewedDate, saved, remaining)).thenReturn(Optional.of(current));
 
         service(dao, NO_EXTRACTION)
-                .updatePending(7L, 11L, reviewedDate, corrections);
+                .updatePending(7L, 11L, 0L, reviewedDate, corrections);
 
-        verify(dao).updatePending(7L, 11L, reviewedDate, saved, remaining);
+        verify(dao).updatePending(7L, 11L, 0L, reviewedDate, saved, remaining);
     }
 
     @Test
@@ -473,13 +506,13 @@ class BloodAnalysisServiceTest {
                 ExtractionIssue.forResult(0, ExtractionIssueCode.UNIT_NOT_EXTRACTED)),
                 base.createdAt(), base.updatedAt(), base.confirmedAt());
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
-        when(dao.updatePending(7L, 11L, current.analysisDate(), List.of(), List.of()))
+        when(dao.updatePending(7L, 11L, 0L, current.analysisDate(), List.of(), List.of()))
                 .thenReturn(Optional.of(current));
 
         service(dao, NO_EXTRACTION)
-                .updatePending(7L, 11L, current.analysisDate(), List.of());
+                .updatePending(7L, 11L, 0L, current.analysisDate(), List.of());
 
-        verify(dao).updatePending(7L, 11L, current.analysisDate(), List.of(), List.of());
+        verify(dao).updatePending(7L, 11L, 0L, current.analysisDate(), List.of(), List.of());
     }
 
     @Test
@@ -494,7 +527,7 @@ class BloodAnalysisServiceTest {
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
         BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
 
-        assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L,
+        assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L, 0L,
                 current.analysisDate(), List.of(update(999L, 0, "Glucosa", "92",
                         AnalysisValueType.NUMERIC, "mg/dL", null))));
 
@@ -515,18 +548,18 @@ class BloodAnalysisServiceTest {
         BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
 
         BloodAnalysisValidationException valueError = assertThrows(BloodAnalysisValidationException.class,
-                () -> service.updatePending(7L, 11L,
+                () -> service.updatePending(7L, 11L, 0L,
                 current.analysisDate(), List.of(update(31L, 0, "Glucosa", "hola",
                         AnalysisValueType.NUMERIC, "mg/dL", null))));
         assertEquals("Este resultado requiere un valor numérico.",
                 valueError.fieldErrors().get("results[0].value"));
         BloodAnalysisValidationException nameError = assertThrows(BloodAnalysisValidationException.class,
-                () -> service.updatePending(7L, 11L,
+                () -> service.updatePending(7L, 11L, 0L,
                 current.analysisDate(), List.of(update(null, 0, "", "",
                         null, null, null))));
         assertEquals("Ingresá la denominación.", nameError.fieldErrors().get("results[0].originalName"));
         BloodAnalysisValidationException rangeError = assertThrows(BloodAnalysisValidationException.class,
-                () -> service.updatePending(7L, 11L,
+                () -> service.updatePending(7L, 11L, 0L,
                 current.analysisDate(), List.of(update(31L, 0, "Glucosa", "92",
                         AnalysisValueType.NUMERIC, "mg/dL", new ReferenceRange(null, null, "hola")))));
         assertEquals("Ingresá un rango válido.",
@@ -543,7 +576,7 @@ class BloodAnalysisServiceTest {
                 "mg/dL", new ReferenceRange(null, null, "70 - 100"), ResultClassification.UNCLASSIFIED);
 
         BloodAnalysisValidationException error = assertThrows(BloodAnalysisValidationException.class,
-                () -> service.confirm(7L, 11L, LocalDate.of(2026, 10, 12), List.of(invalid)));
+                () -> service.confirm(7L, 11L, 0L, LocalDate.of(2026, 10, 12), List.of(invalid)));
 
         assertEquals("Este resultado requiere un valor numérico.",
                 error.fieldErrors().get("results[0].value"));
@@ -554,7 +587,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
         BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
 
-        assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L,
+        assertThrows(IllegalArgumentException.class, () -> service.updatePending(7L, 11L, 0L,
                 LocalDate.of(2026, 10, 30), List.of()));
 
         verifyNoInteractions(dao);
@@ -566,7 +599,7 @@ class BloodAnalysisServiceTest {
         BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
 
         BloodAnalysisValidationException error = assertThrows(BloodAnalysisValidationException.class,
-                () -> service.confirm(7L, 11L, LocalDate.of(2026, 10, 30),
+                () -> service.confirm(7L, 11L, 0L, LocalDate.of(2026, 10, 30),
                         List.of(result(0, "Glucosa"))));
 
         assertEquals("La fecha del análisis no puede ser posterior a hoy.",
@@ -606,14 +639,14 @@ class BloodAnalysisServiceTest {
                 AssociationReason.NORMALIZED_ALIAS_AND_UNIT, "GLUCOSE_SERUM_PLASMA");
         BiomarkerAssociation tshAssociation = BiomarkerAssociation.unmatched(AssociationReason.NO_CATALOG_MATCH);
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
-        when(dao.updateConfirmed(7L, 11L, LocalDate.of(2026, 10, 12), replacements))
+        when(dao.updateConfirmed(7L, 11L, 0L, LocalDate.of(2026, 10, 12), replacements))
                 .thenReturn(Optional.of(persisted));
         when(catalog.findActiveByNormalizedAlias("GLUCEMIA")).thenReturn(List.of(glucose));
         when(catalog.updateResultAssociation(7L, 31L, glucoseAssociation)).thenReturn(true);
         when(catalog.updateResultAssociation(7L, 32L, tshAssociation)).thenReturn(true);
 
         BloodAnalysis updated = service(dao, NO_EXTRACTION, catalog)
-                .update(7L, 11L, LocalDate.of(2026, 10, 12), corrections)
+                .update(7L, 11L, 0L, LocalDate.of(2026, 10, 12), corrections)
                 .orElseThrow();
 
         assertEquals(ResultClassification.ABOVE_RANGE, updated.results().getFirst().classification());
@@ -621,8 +654,8 @@ class BloodAnalysisServiceTest {
                 updated.results().getFirst().classificationReason());
         assertEquals(glucoseAssociation, updated.results().getFirst().association());
         assertEquals(tshAssociation, updated.results().get(1).association());
-        verify(dao).updateConfirmed(7L, 11L, LocalDate.of(2026, 10, 12), replacements);
-        verify(dao, never()).updatePending(anyLong(), anyLong(), any(), any(), any());
+        verify(dao).updateConfirmed(7L, 11L, 0L, LocalDate.of(2026, 10, 12), replacements);
+        verify(dao, never()).updatePending(anyLong(), anyLong(), anyLong(), any(), any(), any());
         verify(dao, times(2)).findById(7L, 11L);
         verify(catalog).updateResultAssociation(7L, 31L, glucoseAssociation);
         verify(catalog).updateResultAssociation(7L, 32L, tshAssociation);
@@ -634,12 +667,12 @@ class BloodAnalysisServiceTest {
         when(dao.findById(7L, 99L)).thenReturn(Optional.empty());
 
         Optional<BloodAnalysis> updated = service(dao, NO_EXTRACTION)
-                .updateConfirmed(7L, 99L, LocalDate.of(2026, 10, 12),
+                .updateConfirmed(7L, 99L, 0L, LocalDate.of(2026, 10, 12),
                         List.of(update(null, 0, "Glucosa", "92", null, "mg/dL", null)));
 
         assertEquals(Optional.empty(), updated);
         verify(dao).findById(7L, 99L);
-        verify(dao, never()).updateConfirmed(anyLong(), anyLong(), any(), any());
+        verify(dao, never()).updateConfirmed(anyLong(), anyLong(), anyLong(), any(), any());
     }
 
     @Test
@@ -648,10 +681,10 @@ class BloodAnalysisServiceTest {
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(persistedAnalysis(validRequest())));
 
         assertThrows(IllegalStateException.class, () -> service(dao, NO_EXTRACTION)
-                .updateConfirmed(7L, 11L, LocalDate.of(2026, 10, 12),
+                .updateConfirmed(7L, 11L, 0L, LocalDate.of(2026, 10, 12),
                         List.of(update(null, 0, "Glucosa", "92", null, "mg/dL", null))));
 
-        verify(dao, never()).updateConfirmed(anyLong(), anyLong(), any(), any());
+        verify(dao, never()).updateConfirmed(anyLong(), anyLong(), anyLong(), any(), any());
     }
 
     @Test
@@ -666,15 +699,15 @@ class BloodAnalysisServiceTest {
                 update(null, 0, " ", "92", null, "mg/dL", null));
 
         assertThrows(IllegalArgumentException.class,
-                () -> service.updateConfirmed(7L, 11L, null, List.of()));
+                () -> service.updateConfirmed(7L, 11L, 0L, null, List.of()));
         assertThrows(IllegalArgumentException.class,
-                () -> service.updateConfirmed(7L, 11L, LocalDate.of(2026, 10, 30), List.of()));
+                () -> service.updateConfirmed(7L, 11L, 0L, LocalDate.of(2026, 10, 30), List.of()));
         assertThrows(IllegalArgumentException.class,
-                () -> service.updateConfirmed(7L, 11L, date, List.of()));
+                () -> service.updateConfirmed(7L, 11L, 0L, date, List.of()));
         assertThrows(IllegalArgumentException.class,
-                () -> service.updateConfirmed(7L, 11L, date, duplicatePositions));
+                () -> service.updateConfirmed(7L, 11L, 0L, date, duplicatePositions));
         assertThrows(IllegalArgumentException.class,
-                () -> service.updateConfirmed(7L, 11L, date, blankName));
+                () -> service.updateConfirmed(7L, 11L, 0L, date, blankName));
 
         verifyNoInteractions(dao);
     }
@@ -688,10 +721,10 @@ class BloodAnalysisServiceTest {
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(current));
 
         assertThrows(IllegalArgumentException.class, () -> service(dao, NO_EXTRACTION)
-                .updateConfirmed(7L, 11L, LocalDate.of(2026, 10, 12),
+                .updateConfirmed(7L, 11L, 0L, LocalDate.of(2026, 10, 12),
                         List.of(update(999L, 0, "Glucosa", "92", null, "mg/dL", null))));
 
-        verify(dao, never()).updateConfirmed(anyLong(), anyLong(), any(), any());
+        verify(dao, never()).updateConfirmed(anyLong(), anyLong(), anyLong(), any(), any());
     }
 
     @Test
@@ -702,14 +735,14 @@ class BloodAnalysisServiceTest {
         List<NewAnalysisResult> results = List.of(result(0, "Glucosa"));
         BloodAnalysis confirmed = confirmedAnalysis(pending, date, results);
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending));
-        when(dao.confirmPending(7L, 11L, date, results)).thenReturn(Optional.of(confirmed));
+        when(dao.confirmPending(7L, 11L, 0L, date, results)).thenReturn(Optional.of(confirmed));
 
         Optional<BloodAnalysis> response = service(dao, NO_EXTRACTION)
-                .confirm(7L, 11L, date, results);
+                .confirm(7L, 11L, 0L, date, results);
 
         assertEquals(Optional.of(confirmed), response);
         verify(dao).findById(7L, 11L);
-        verify(dao).confirmPending(7L, 11L, date, results);
+        verify(dao).confirmPending(7L, 11L, 0L, date, results);
     }
 
     @Test
@@ -720,17 +753,17 @@ class BloodAnalysisServiceTest {
         NewAnalysisResult requested = new NewAnalysisResult(0, "Resultado", "10", AnalysisValueType.NUMERIC,
                 "mg/dL", new ReferenceRange(null, null, "< 10"), ResultClassification.UNCLASSIFIED);
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending));
-        when(dao.confirmPending(eq(7L), eq(11L), eq(date), any())).thenAnswer(invocation -> {
+        when(dao.confirmPending(eq(7L), eq(11L), eq(0L), eq(date), any())).thenAnswer(invocation -> {
             @SuppressWarnings("unchecked")
-            List<NewAnalysisResult> classified = invocation.getArgument(3, List.class);
+            List<NewAnalysisResult> classified = invocation.getArgument(4, List.class);
             return Optional.of(confirmedAnalysis(pending, date, classified));
         });
 
-        service(dao, NO_EXTRACTION).confirm(7L, 11L, date, List.of(requested));
+        service(dao, NO_EXTRACTION).confirm(7L, 11L, 0L, date, List.of(requested));
 
         @SuppressWarnings("unchecked")
         org.mockito.ArgumentCaptor<List<NewAnalysisResult>> results = org.mockito.ArgumentCaptor.forClass(List.class);
-        verify(dao).confirmPending(eq(7L), eq(11L), eq(date), results.capture());
+        verify(dao).confirmPending(eq(7L), eq(11L), eq(0L), eq(date), results.capture());
         NewAnalysisResult classified = results.getValue().getFirst();
         assertEquals(ResultClassification.ABOVE_RANGE, classified.classification());
         assertEquals(ClassificationReason.VALUE_ABOVE_MAXIMUM, classified.classificationReason());
@@ -750,14 +783,14 @@ class BloodAnalysisServiceTest {
                 "Glucose [Mass/volume] in Serum or Plasma", "MCnc", "Ser/Plas", "Qn", null, true,
                 List.of("Glucemia"), List.of(new BiomarkerUnit("mg/dL", "mg/dL", "mg/dL")));
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending));
-        when(dao.confirmPending(7L, 11L, date, results)).thenReturn(Optional.of(confirmed));
+        when(dao.confirmPending(7L, 11L, 0L, date, results)).thenReturn(Optional.of(confirmed));
         when(catalog.findActiveByNormalizedAlias("GLUCEMIA")).thenReturn(List.of(glucose));
         BiomarkerAssociation expected = BiomarkerAssociation.matched(
                 AssociationReason.EXACT_ALIAS_AND_UNIT, "GLUCOSE_SERUM_PLASMA");
         when(catalog.updateResultAssociation(7L, 31L, expected)).thenReturn(true);
 
         Optional<BloodAnalysis> response = service(dao, NO_EXTRACTION, catalog)
-                .confirm(7L, 11L, date, results);
+                .confirm(7L, 11L, 0L, date, results);
 
         assertEquals(expected, response.orElseThrow().results().getFirst().association());
         verify(catalog).updateResultAssociation(7L, 31L, expected);
@@ -782,12 +815,12 @@ class BloodAnalysisServiceTest {
         BiomarkerAssociation expected = BiomarkerAssociation.matched(
                 AssociationReason.NORMALIZED_ALIAS_AND_UNIT, "GLUCOSE_SERUM_PLASMA");
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending));
-        when(dao.confirmPending(7L, 11L, date, results)).thenReturn(Optional.of(confirmed));
+        when(dao.confirmPending(7L, 11L, 0L, date, results)).thenReturn(Optional.of(confirmed));
         when(catalog.findActiveByNormalizedAlias("GLUCEMIA")).thenReturn(List.of(glucose));
         when(catalog.updateResultAssociation(7L, 31L, expected)).thenReturn(true);
 
         AnalysisResult associated = service(dao, NO_EXTRACTION, catalog)
-                .confirm(7L, 11L, date, results)
+                .confirm(7L, 11L, 0L, date, results)
                 .orElseThrow()
                 .results()
                 .getFirst();
@@ -817,14 +850,14 @@ class BloodAnalysisServiceTest {
                 "Other glucose term", "MCnc", "Ser/Plas", "Qn", null, true,
                 List.of("Glucemia"), List.of(new BiomarkerUnit("mg/dL", "mg/dL", "mg/dL")));
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending));
-        when(dao.confirmPending(7L, 11L, date, results)).thenReturn(Optional.of(confirmed));
+        when(dao.confirmPending(7L, 11L, 0L, date, results)).thenReturn(Optional.of(confirmed));
         when(catalog.findActiveByNormalizedAlias("GLUCEMIA")).thenReturn(List.of(alternative, glucose));
         BiomarkerAssociation expected = BiomarkerAssociation.ambiguous(
                 AssociationReason.MULTIPLE_CATALOG_MATCHES,
                 List.of("GLUCOSE_SERUM_PLASMA", "OTHER_GLUCOSE"));
 
         Optional<BloodAnalysis> response = service(dao, NO_EXTRACTION, catalog)
-                .confirm(7L, 11L, date, results);
+                .confirm(7L, 11L, 0L, date, results);
 
         assertEquals(expected, response.orElseThrow().results().getFirst().association());
         verify(catalog).updateResultAssociation(7L, 31L, expected);
@@ -838,7 +871,7 @@ class BloodAnalysisServiceTest {
         when(dao.findById(7L, 99L)).thenReturn(Optional.empty());
 
         Optional<BloodAnalysis> response = service(dao, NO_EXTRACTION)
-                .confirm(7L, 99L, date, results);
+                .confirm(7L, 99L, 0L, date, results);
 
         assertEquals(Optional.empty(), response);
         verify(dao).findById(7L, 99L);
@@ -854,10 +887,10 @@ class BloodAnalysisServiceTest {
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(confirmed));
 
         Optional<BloodAnalysis> response = service(dao, NO_EXTRACTION)
-                .confirm(7L, 11L, date, results);
+                .confirm(7L, 11L, 0L, date, results);
 
         assertEquals(Optional.of(confirmed), response);
-        verify(dao, never()).confirmPending(anyLong(), anyLong(), any(), any());
+        verify(dao, never()).confirmPending(anyLong(), anyLong(), anyLong(), any(), any());
     }
 
     @Test
@@ -869,9 +902,9 @@ class BloodAnalysisServiceTest {
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(confirmed));
 
         assertThrows(IllegalStateException.class, () -> service(dao, NO_EXTRACTION)
-                .confirm(7L, 11L, confirmedDate.plusDays(1), results));
+                .confirm(7L, 11L, 0L, confirmedDate.plusDays(1), results));
 
-        verify(dao, never()).confirmPending(anyLong(), anyLong(), any(), any());
+        verify(dao, never()).confirmPending(anyLong(), anyLong(), anyLong(), any(), any());
     }
 
     @Test
@@ -882,13 +915,13 @@ class BloodAnalysisServiceTest {
         BloodAnalysis pending = persistedAnalysis(validRequest());
         BloodAnalysis confirmed = confirmedAnalysis(pending, date, results);
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending), Optional.of(confirmed));
-        when(dao.confirmPending(7L, 11L, date, results)).thenReturn(Optional.empty());
+        when(dao.confirmPending(7L, 11L, 0L, date, results)).thenReturn(Optional.empty());
 
         Optional<BloodAnalysis> response = service(dao, NO_EXTRACTION)
-                .confirm(7L, 11L, date, results);
+                .confirm(7L, 11L, 0L, date, results);
 
         assertEquals(Optional.of(confirmed), response);
-        verify(dao).confirmPending(7L, 11L, date, results);
+        verify(dao).confirmPending(7L, 11L, 0L, date, results);
     }
 
     @Test
@@ -902,14 +935,14 @@ class BloodAnalysisServiceTest {
                 AnalysisValueType.UNKNOWN, null, null, ResultClassification.UNCLASSIFIED));
 
         assertThrows(IllegalArgumentException.class,
-                () -> service.confirm(7L, 11L, null, List.of(result(0, "Glucosa"))));
-        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, date, null));
-        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, date, List.of()));
-        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, date, duplicates));
-        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, date, missingName));
-        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, date, missingValue));
+                () -> service.confirm(7L, 11L, 0L, null, List.of(result(0, "Glucosa"))));
+        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, 0L, date, null));
+        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, 0L, date, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, 0L, date, duplicates));
+        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, 0L, date, missingName));
+        assertThrows(IllegalArgumentException.class, () -> service.confirm(7L, 11L, 0L, date, missingValue));
         assertThrows(IllegalArgumentException.class,
-                () -> service.confirm(0, 11L, date, List.of(result(0, "Glucosa"))));
+                () -> service.confirm(0, 11L, 0L, date, List.of(result(0, "Glucosa"))));
 
         verifyNoInteractions(dao);
     }

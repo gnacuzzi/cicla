@@ -22,6 +22,7 @@ import ar.edu.itba.cicla.model.analysis.exception.DocumentRejectionReason;
 import ar.edu.itba.cicla.model.analysis.exception.BloodAnalysisValidationException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
+import ar.edu.itba.cicla.model.analysis.exception.StaleAnalysisVersionException;
 import ar.edu.itba.cicla.model.auth.PatientAccount;
 import ar.edu.itba.cicla.model.auth.PatientIdentity;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -373,13 +374,14 @@ class BloodAnalysisControllerTest {
     @Test
     void updatesPendingAnalysisWithAuthenticatedPatientsCorrections() throws Exception {
         BloodAnalysis updated = correctedPendingAnalysis();
-        when(service.update(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 11)), any()))
+        when(service.update(eq(1L), eq(37L), eq(0L), eq(LocalDate.of(2026, 10, 11)), any()))
                 .thenReturn(Optional.of(updated));
 
         mvc.perform(patch("/api/analyses/37")
                         .contentType("application/json")
                         .content("""
                                 {
+                                  "version": 0,
                                   "analysisDate": "2026-10-11",
                                   "results": [
                                     {
@@ -406,6 +408,7 @@ class BloodAnalysisControllerTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(37))
+                .andExpect(jsonPath("$.version").value(0))
                 .andExpect(jsonPath("$.analysisDate").value("2026-10-11"))
                 .andExpect(jsonPath("$.results.length()").value(2))
                 .andExpect(jsonPath("$.results[0].originalName").value("Glucosa en sangre"))
@@ -414,7 +417,7 @@ class BloodAnalysisControllerTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<PendingAnalysisResultUpdate>> results = ArgumentCaptor.forClass(List.class);
-        verify(service).update(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 11)), results.capture());
+        verify(service).update(eq(1L), eq(37L), eq(0L), eq(LocalDate.of(2026, 10, 11)), results.capture());
         verify(service, never()).findById(anyLong(), anyLong());
         assertEquals(501L, results.getValue().getFirst().id());
         assertEquals(0, results.getValue().getFirst().position());
@@ -428,7 +431,7 @@ class BloodAnalysisControllerTest {
     @Test
     void updatesConfirmedAnalysisWithAuthenticatedPatientsCorrections() throws Exception {
         BloodAnalysis confirmed = confirmedReviewedAnalysis();
-        when(service.update(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 11)), any()))
+        when(service.update(eq(1L), eq(37L), eq(0L), eq(LocalDate.of(2026, 10, 11)), any()))
                 .thenReturn(Optional.of(confirmed));
 
         mvc.perform(patch("/api/analyses/37")
@@ -445,7 +448,7 @@ class BloodAnalysisControllerTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<PendingAnalysisResultUpdate>> results = ArgumentCaptor.forClass(List.class);
-        verify(service).update(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 11)), results.capture());
+        verify(service).update(eq(1L), eq(37L), eq(0L), eq(LocalDate.of(2026, 10, 11)), results.capture());
         assertEquals(501L, results.getValue().getFirst().id());
         assertEquals(0, results.getValue().getFirst().position());
         assertEquals(AnalysisValueType.NUMERIC, results.getValue().getFirst().valueType());
@@ -454,33 +457,47 @@ class BloodAnalysisControllerTest {
 
     @Test
     void hidesMissingOrOtherPatientsAnalysisAsNotFound() throws Exception {
-        when(service.update(eq(1L), eq(99L), any(), any())).thenReturn(Optional.empty());
+        when(service.update(eq(1L), eq(99L), eq(0L), any(), any())).thenReturn(Optional.empty());
 
         mvc.perform(patch("/api/analyses/99")
                         .contentType("application/json")
-                        .content("{\"analysisDate\":null,\"results\":[]}"))
+                        .content("{\"version\":0,\"analysisDate\":null,\"results\":[]}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("ANALYSIS_NOT_FOUND"));
 
-        verify(service).update(eq(1L), eq(99L), any(), any());
+        verify(service).update(eq(1L), eq(99L), eq(0L), any(), any());
         verify(service, never()).findById(anyLong(), anyLong());
     }
 
     @Test
     void returnsConflictWhenTheServiceDetectsAChangedState() throws Exception {
-        when(service.update(eq(1L), eq(37L), any(), any()))
+        when(service.update(eq(1L), eq(37L), eq(0L), any(), any()))
                 .thenThrow(new IllegalStateException("Only pending analyses can be updated"));
 
         mvc.perform(patch("/api/analyses/37")
                         .contentType("application/json")
-                        .content("{\"analysisDate\":null,\"results\":[]}"))
+                        .content("{\"version\":0,\"analysisDate\":null,\"results\":[]}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVALID_ANALYSIS_STATE"));
     }
 
     @Test
+    void returnsConflictWhenTheAnalysisVersionIsStale() throws Exception {
+        when(service.update(eq(1L), eq(37L), eq(0L), any(), any()))
+                .thenThrow(new StaleAnalysisVersionException());
+
+        mvc.perform(patch("/api/analyses/37")
+                        .contentType("application/json")
+                        .content("{\"version\":0,\"analysisDate\":null,\"results\":[]}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("STALE_ANALYSIS_VERSION"))
+                .andExpect(jsonPath("$.message").value(
+                        "El análisis cambió desde que lo abriste. Volvé a cargarlo antes de guardar."));
+    }
+
+    @Test
     void returnsClinicalValidationErrorsByResultField() throws Exception {
-        when(service.update(eq(1L), eq(37L), any(), any()))
+        when(service.update(eq(1L), eq(37L), eq(0L), any(), any()))
                 .thenThrow(new BloodAnalysisValidationException("Revisá los resultados del análisis.",
                         java.util.Map.of("results[0].value", "Este resultado requiere un valor numérico.")));
 
@@ -509,7 +526,7 @@ class BloodAnalysisControllerTest {
     @Test
     void confirmsReviewedAnalysisForAuthenticatedPatient() throws Exception {
         BloodAnalysis confirmed = confirmedReviewedAnalysis();
-        when(service.confirm(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 11)), any()))
+        when(service.confirm(eq(1L), eq(37L), eq(0L), eq(LocalDate.of(2026, 10, 11)), any()))
                 .thenReturn(Optional.of(confirmed));
 
         mvc.perform(put("/api/analyses/37/confirmation")
@@ -524,14 +541,14 @@ class BloodAnalysisControllerTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<NewAnalysisResult>> results = ArgumentCaptor.forClass(List.class);
-        verify(service).confirm(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 11)), results.capture());
+        verify(service).confirm(eq(1L), eq(37L), eq(0L), eq(LocalDate.of(2026, 10, 11)), results.capture());
         assertEquals(List.of(0, 1), results.getValue().stream().map(NewAnalysisResult::position).toList());
         assertEquals(ResultClassification.UNCLASSIFIED, results.getValue().getFirst().classification());
     }
 
     @Test
     void rejectsFutureConfirmationDateAsValidationFailure() throws Exception {
-        when(service.confirm(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 30)), any()))
+        when(service.confirm(eq(1L), eq(37L), eq(0L), eq(LocalDate.of(2026, 10, 30)), any()))
                 .thenThrow(new BloodAnalysisValidationException("Revisá los datos del análisis.",
                         java.util.Map.of("analysisDate", "La fecha del análisis no puede ser posterior a hoy.")));
 
@@ -543,12 +560,12 @@ class BloodAnalysisControllerTest {
                 .andExpect(jsonPath("$.fieldErrors.analysisDate")
                         .value("La fecha del análisis no puede ser posterior a hoy."));
 
-        verify(service).confirm(eq(1L), eq(37L), eq(LocalDate.of(2026, 10, 30)), any());
+        verify(service).confirm(eq(1L), eq(37L), eq(0L), eq(LocalDate.of(2026, 10, 30)), any());
     }
 
     @Test
     void hidesMissingOrOtherPatientsAnalysisDuringConfirmation() throws Exception {
-        when(service.confirm(eq(1L), eq(99L), any(), any())).thenReturn(Optional.empty());
+        when(service.confirm(eq(1L), eq(99L), eq(0L), any(), any())).thenReturn(Optional.empty());
 
         mvc.perform(put("/api/analyses/99/confirmation")
                         .contentType("application/json")
@@ -559,7 +576,7 @@ class BloodAnalysisControllerTest {
 
     @Test
     void rejectsConfirmationWithDifferentDataAfterAnalysisWasConfirmed() throws Exception {
-        when(service.confirm(eq(1L), eq(37L), any(), any()))
+        when(service.confirm(eq(1L), eq(37L), eq(0L), any(), any()))
                 .thenThrow(new IllegalStateException("Analysis was already confirmed with different data"));
 
         mvc.perform(put("/api/analyses/37/confirmation")
@@ -650,6 +667,7 @@ class BloodAnalysisControllerTest {
     private static String reviewedAnalysisJson() {
         return """
                 {
+                  "version": 0,
                   "analysisDate": "2026-10-11",
                   "results": [
                     {

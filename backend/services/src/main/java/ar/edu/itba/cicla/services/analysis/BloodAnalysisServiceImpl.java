@@ -22,6 +22,7 @@ import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.analysis.exception.BloodAnalysisValidationException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
+import ar.edu.itba.cicla.model.analysis.exception.StaleAnalysisVersionException;
 import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -149,23 +150,28 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     @Override
     @Transactional
     public Optional<BloodAnalysis> update(long patientId, long analysisId,
+                                          long expectedVersion,
                                           LocalDate analysisDate,
                                           List<PendingAnalysisResultUpdate> results) {
         requirePositive(patientId, "patientId");
         requirePositive(analysisId, "analysisId");
+        requireExpectedVersion(expectedVersion);
 
         Optional<BloodAnalysis> current = dao.findById(patientId, analysisId);
         if (current.isEmpty()) return Optional.empty();
+        requireCurrentVersion(current.orElseThrow(), expectedVersion);
         return current.orElseThrow().status() == AnalysisStatus.CONFIRMED
-                ? updateConfirmed(patientId, analysisId, analysisDate, results)
-                : updatePending(patientId, analysisId, analysisDate, results);
+                ? updateConfirmed(patientId, analysisId, expectedVersion, analysisDate, results)
+                : updatePending(patientId, analysisId, expectedVersion, analysisDate, results);
     }
 
     Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
+                                          long expectedVersion,
                                           LocalDate analysisDate,
                                           List<PendingAnalysisResultUpdate> results) {
         requirePositive(patientId, "patientId");
         requirePositive(analysisId, "analysisId");
+        requireExpectedVersion(expectedVersion);
         if (results == null) throw new IllegalArgumentException("results are required");
         validateAnalysisDateNotFuture(analysisDate);
         validateUpdates(results);
@@ -173,6 +179,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         Optional<BloodAnalysis> current = dao.findById(patientId, analysisId);
         if (current.isEmpty()) return Optional.empty();
         BloodAnalysis pending = current.orElseThrow();
+        requireCurrentVersion(pending, expectedVersion);
         if (pending.status() != AnalysisStatus.PENDING_REVIEW) {
             throw new IllegalStateException("Only pending analyses can be updated");
         }
@@ -185,18 +192,20 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         List<ExtractionIssue> remainingIssues = remainingIssues(pending, analysisDate, results);
 
         Optional<BloodAnalysis> updated = dao.updatePending(
-                patientId, analysisId, analysisDate, correctedResults, remainingIssues);
+                patientId, analysisId, expectedVersion, analysisDate, correctedResults, remainingIssues);
         if (updated.isEmpty()) {
-            throw new IllegalStateException("Analysis is no longer pending");
+            throw new StaleAnalysisVersionException();
         }
         return updated;
     }
 
     Optional<BloodAnalysis> updateConfirmed(long patientId, long analysisId,
+                                            long expectedVersion,
                                             LocalDate analysisDate,
                                             List<PendingAnalysisResultUpdate> results) {
         requirePositive(patientId, "patientId");
         requirePositive(analysisId, "analysisId");
+        requireExpectedVersion(expectedVersion);
         validateConfirmedUpdate(analysisDate, results);
 
         List<NewAnalysisResult> correctedResults = classify(results.stream()
@@ -208,6 +217,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         Optional<BloodAnalysis> current = dao.findById(patientId, analysisId);
         if (current.isEmpty()) return Optional.empty();
         BloodAnalysis confirmed = current.orElseThrow();
+        requireCurrentVersion(confirmed, expectedVersion);
         if (confirmed.status() != AnalysisStatus.CONFIRMED) {
             throw new IllegalStateException("Only confirmed analyses can be updated");
         }
@@ -218,18 +228,21 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
                 .mapToObj(index -> new ConfirmedAnalysisResultUpdate(
                         results.get(index).id(), correctedResults.get(index)))
                 .toList();
-        BloodAnalysis updated = dao.updateConfirmed(patientId, analysisId, analysisDate, replacements)
-                .orElseThrow(() -> new IllegalStateException("Analysis is no longer confirmed"));
+        BloodAnalysis updated = dao.updateConfirmed(
+                        patientId, analysisId, expectedVersion, analysisDate, replacements)
+                .orElseThrow(StaleAnalysisVersionException::new);
         return Optional.of(associateBiomarkers(patientId, updated));
     }
 
     @Override
     @Transactional
     public Optional<BloodAnalysis> confirm(long patientId, long analysisId,
+                                           long expectedVersion,
                                            LocalDate analysisDate,
                                            List<NewAnalysisResult> results) {
         requirePositive(patientId, "patientId");
         requirePositive(analysisId, "analysisId");
+        requireExpectedVersion(expectedVersion);
         validateConfirmation(analysisDate, results);
         validateResultShapes(results);
         List<NewAnalysisResult> finalResults = classify(results);
@@ -240,18 +253,22 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
             BloodAnalysis confirmed = idempotentConfirmation(current.orElseThrow(), analysisDate, finalResults);
             return Optional.of(associateBiomarkers(patientId, confirmed));
         }
+        requireCurrentVersion(current.orElseThrow(), expectedVersion);
 
         Optional<BloodAnalysis> confirmed = dao.confirmPending(
-                patientId, analysisId, analysisDate, finalResults);
+                patientId, analysisId, expectedVersion, analysisDate, finalResults);
         if (confirmed.isPresent()) {
             return Optional.of(associateBiomarkers(patientId, confirmed.orElseThrow()));
         }
 
         // Otra solicitud pudo confirmar el análisis entre la lectura y la actualización.
         BloodAnalysis concurrent = dao.findById(patientId, analysisId)
-                .orElseThrow(() -> new IllegalStateException("Analysis is no longer available"));
-        BloodAnalysis concurrentlyConfirmed = idempotentConfirmation(concurrent, analysisDate, finalResults);
-        return Optional.of(associateBiomarkers(patientId, concurrentlyConfirmed));
+                .orElseThrow(StaleAnalysisVersionException::new);
+        if (concurrent.status() == AnalysisStatus.CONFIRMED) {
+            BloodAnalysis concurrentlyConfirmed = idempotentConfirmation(concurrent, analysisDate, finalResults);
+            return Optional.of(associateBiomarkers(patientId, concurrentlyConfirmed));
+        }
+        throw new StaleAnalysisVersionException();
     }
 
     private BloodAnalysis associateBiomarkers(long patientId, BloodAnalysis analysis) {
@@ -260,7 +277,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
                 .toList();
         return new BloodAnalysis(analysis.id(), analysis.patientId(), analysis.document(), analysis.status(),
                 analysis.extractionStatus(), analysis.analysisDate(), results, analysis.extractionIssues(),
-                analysis.createdAt(), analysis.updatedAt(), analysis.confirmedAt());
+                analysis.version(), analysis.createdAt(), analysis.updatedAt(), analysis.confirmedAt());
     }
 
     private AnalysisResult associateBiomarker(long patientId, AnalysisResult result) {
@@ -548,6 +565,14 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
 
     private static boolean hasText(String value) {
         return value != null && !value.isBlank();
+    }
+
+    private static void requireCurrentVersion(BloodAnalysis analysis, long expectedVersion) {
+        if (analysis.version() != expectedVersion) throw new StaleAnalysisVersionException();
+    }
+
+    private static void requireExpectedVersion(long expectedVersion) {
+        if (expectedVersion < 0) throw new IllegalArgumentException("expectedVersion must not be negative");
     }
 
     private static void requirePositive(long id, String field) {

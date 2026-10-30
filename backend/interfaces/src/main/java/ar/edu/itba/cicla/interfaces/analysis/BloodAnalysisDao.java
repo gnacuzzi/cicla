@@ -19,9 +19,11 @@ public interface BloodAnalysisDao {
      */
     BloodAnalysis createPending(long patientId, NewBloodAnalysis analysis);
     Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
+                                          long expectedVersion,
                                           LocalDate analysisDate, List<NewAnalysisResult> results,
                                           List<ExtractionIssue> extractionIssues);
     Optional<BloodAnalysis> confirmPending(long patientId, long analysisId,
+                                           long expectedVersion,
                                            LocalDate analysisDate, List<NewAnalysisResult> results);
 
     /**
@@ -30,6 +32,7 @@ public interface BloodAnalysisDao {
      * existentes omitidas se eliminan. Las asociaciones se reinician para que el servicio las recalcule.
      */
     Optional<BloodAnalysis> updateConfirmed(long patientId, long analysisId,
+                                            long expectedVersion,
                                             LocalDate analysisDate,
                                             List<ConfirmedAnalysisResultUpdate> results);
 

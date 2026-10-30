@@ -172,11 +172,13 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
       final updated = _isConfirmed
           ? await widget.apiClient.updateConfirmedBloodAnalysis(
               analysisId: _analysis.id,
+              version: _analysis.version,
               analysisDate: _analysisDate!,
               results: results,
             )
           : await widget.apiClient.updatePendingBloodAnalysis(
               analysisId: _analysis.id,
+              version: _analysis.version,
               analysisDate: _analysisDate,
               results: results,
             );
@@ -279,6 +281,7 @@ class _BloodAnalysisReviewScreenState extends State<BloodAnalysisReviewScreen> {
     try {
       final confirmed = await widget.apiClient.confirmBloodAnalysis(
         analysisId: _analysis.id,
+        version: _analysis.version,
         analysisDate: _analysisDate!,
         results: _results.map((result) => result.toUpdate()).toList(),
       );

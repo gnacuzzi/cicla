@@ -7,6 +7,7 @@ import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
+import ar.edu.itba.cicla.model.analysis.exception.StaleAnalysisVersionException;
 import ar.edu.itba.cicla.model.analysis.exception.BloodAnalysisValidationException;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
 import jakarta.validation.Valid;
@@ -99,7 +100,7 @@ public class BloodAnalysisController {
                                     @Valid @RequestBody UpdateBloodAnalysisRequest request) {
         long patientId = CurrentPatient.id();
         List<PendingAnalysisResultUpdate> updates = request.toUpdates();
-        return service.update(patientId, analysisId, request.analysisDate(), updates)
+        return service.update(patientId, analysisId, request.version(), request.analysisDate(), updates)
                 .<ResponseEntity<?>>map(analysis -> ResponseEntity.ok(BloodAnalysisResponse.from(analysis)))
                 .orElseGet(BloodAnalysisController::analysisNotFound);
     }
@@ -107,7 +108,8 @@ public class BloodAnalysisController {
     @PutMapping("/{analysisId}/confirmation")
     public ResponseEntity<?> confirm(@PathVariable long analysisId,
                                      @Valid @RequestBody UpdateBloodAnalysisRequest request) {
-        return service.confirm(CurrentPatient.id(), analysisId, request.analysisDate(), request.toResults())
+        return service.confirm(CurrentPatient.id(), analysisId, request.version(),
+                        request.analysisDate(), request.toResults())
                 .<ResponseEntity<?>>map(analysis -> ResponseEntity.ok(BloodAnalysisResponse.from(analysis)))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(ApiError.of("ANALYSIS_NOT_FOUND", "No se encontró el análisis.")));
@@ -153,6 +155,12 @@ public class BloodAnalysisController {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ApiError.of("INVALID_ANALYSIS_STATE",
                         "El análisis cambió de estado. Volvé a cargarlo e intentá nuevamente."));
+    }
+
+    @ExceptionHandler(StaleAnalysisVersionException.class)
+    public ResponseEntity<ApiError> handleStaleVersion(StaleAnalysisVersionException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.of("STALE_ANALYSIS_VERSION", exception.getMessage()));
     }
 
     private static UUID parseKey(String idempotencyKey) {

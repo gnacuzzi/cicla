@@ -664,6 +664,7 @@ class _AnalysisHistoryApi extends CiclaApiClient {
   @override
   Future<BloodAnalysis> confirmBloodAnalysis({
     required int analysisId,
+    required int version,
     required DateTime analysisDate,
     required List<BloodAnalysisResultUpdate> results,
   }) async {

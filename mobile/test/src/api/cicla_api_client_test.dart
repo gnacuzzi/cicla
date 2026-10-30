@@ -309,6 +309,7 @@ void main() {
         expect(request.url.path, '/api/analyses/37');
         expect(request.headers['Authorization'], 'Bearer test-token');
         expect(jsonDecode(request.body), {
+          'version': 4,
           'analysisDate': '2026-10-11',
           'results': [
             {
@@ -328,6 +329,7 @@ void main() {
         return http.Response(
           jsonEncode({
             'id': 37,
+            'version': 5,
             'status': 'PENDING_REVIEW',
             'extractionStatus': 'PARTIAL',
             'analysisDate': '2026-10-11',
@@ -363,6 +365,7 @@ void main() {
 
     final updated = await client.updatePendingBloodAnalysis(
       analysisId: 37,
+      version: 4,
       analysisDate: DateTime(2026, 10, 11),
       results: const [
         BloodAnalysisResultUpdate(
@@ -382,6 +385,7 @@ void main() {
     );
 
     expect(updated.analysisDate, '2026-10-11');
+    expect(updated.version, 5);
     expect(updated.results.single.valueType, 'NUMERIC_BOUND');
     expect(updated.results.single.referenceRange?.maximumInclusive, isFalse);
     expect(updated.extractionIssues, isEmpty);
@@ -407,6 +411,7 @@ void main() {
     await expectLater(
       client.updatePendingBloodAnalysis(
         analysisId: 37,
+        version: 4,
         analysisDate: DateTime(2026, 10, 11),
         results: const [
           BloodAnalysisResultUpdate(
@@ -432,6 +437,42 @@ void main() {
     );
   });
 
+  test(
+    'reports an analysis version conflict with the backend message',
+    () async {
+      final client = CiclaApiClient(
+        config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
+        httpClient: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'code': 'STALE_ANALYSIS_VERSION',
+              'message': 'El análisis cambió desde que lo abriste. Volvé a cargarlo antes de guardar.',
+            }),
+            409,
+          ),
+        ),
+      )..setAccessToken('test-token');
+
+      await expectLater(
+        client.updatePendingBloodAnalysis(
+          analysisId: 37,
+          version: 2,
+          analysisDate: null,
+          results: const [],
+        ),
+        throwsA(
+          isA<BloodAnalysisApiException>()
+              .having((error) => error.code, 'code', 'STALE_ANALYSIS_VERSION')
+              .having(
+                (error) => error.message,
+                'message',
+                'El análisis cambió desde que lo abriste. Volvé a cargarlo antes de guardar.',
+              ),
+        ),
+      );
+    },
+  );
+
   test('updates a confirmed analysis with its corrected data', () async {
     final client = CiclaApiClient(
       config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
@@ -440,6 +481,7 @@ void main() {
         expect(request.url.path, '/api/analyses/47');
         expect(request.headers['Authorization'], 'Bearer test-token');
         expect(jsonDecode(request.body), {
+          'version': 6,
           'analysisDate': '2026-10-12',
           'results': [
             {
@@ -456,6 +498,7 @@ void main() {
         return http.Response(
           jsonEncode({
             'id': 47,
+            'version': 7,
             'status': 'CONFIRMED',
             'extractionStatus': 'COMPLETED',
             'analysisDate': '2026-10-12',
@@ -485,6 +528,7 @@ void main() {
 
     final updated = await client.updateConfirmedBloodAnalysis(
       analysisId: 47,
+      version: 6,
       analysisDate: DateTime(2026, 10, 12),
       results: const [
         BloodAnalysisResultUpdate(
@@ -500,6 +544,7 @@ void main() {
     );
 
     expect(updated.status, 'CONFIRMED');
+    expect(updated.version, 7);
     expect(updated.results.single.classification, 'ABOVE_RANGE');
   });
 
@@ -514,6 +559,7 @@ void main() {
           expect(request.headers['Authorization'], 'Bearer test-token');
           expect(request.headers['Content-Type'], contains('application/json'));
           expect(jsonDecode(request.body), {
+            'version': 8,
             'analysisDate': '2026-10-11',
             'results': [
               {
@@ -534,6 +580,7 @@ void main() {
           return http.Response(
             jsonEncode({
               'id': 37,
+              'version': 9,
               'status': 'CONFIRMED',
               'extractionStatus': 'COMPLETED',
               'analysisDate': '2026-10-11',
@@ -567,6 +614,7 @@ void main() {
 
       final confirmed = await client.confirmBloodAnalysis(
         analysisId: 37,
+        version: 8,
         analysisDate: DateTime(2026, 10, 11),
         results: const [
           BloodAnalysisResultUpdate(
@@ -586,6 +634,7 @@ void main() {
       );
 
       expect(confirmed.status, 'CONFIRMED');
+      expect(confirmed.version, 9);
       expect(confirmed.analysisDate, '2026-10-11');
     },
   );

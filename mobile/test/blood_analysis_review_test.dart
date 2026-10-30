@@ -472,6 +472,7 @@ class _ReviewApi extends CiclaApiClient {
   @override
   Future<BloodAnalysis> updatePendingBloodAnalysis({
     required int analysisId,
+    required int version,
     required DateTime? analysisDate,
     required List<BloodAnalysisResultUpdate> results,
   }) async {
@@ -510,6 +511,7 @@ class _ReviewApi extends CiclaApiClient {
   @override
   Future<BloodAnalysis> confirmBloodAnalysis({
     required int analysisId,
+    required int version,
     required DateTime analysisDate,
     required List<BloodAnalysisResultUpdate> results,
   }) async {

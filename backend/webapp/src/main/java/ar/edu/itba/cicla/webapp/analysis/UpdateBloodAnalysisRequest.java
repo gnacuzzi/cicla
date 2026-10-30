@@ -9,12 +9,16 @@ import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.IntStream;
 
 public record UpdateBloodAnalysisRequest(
+        @NotNull(message = "La versión del análisis es obligatoria.")
+        @PositiveOrZero(message = "La versión del análisis no puede ser negativa.")
+        Long version,
         LocalDate analysisDate,
         @NotNull(message = "Los resultados son obligatorios.")
         List<@NotNull(message = "El resultado es obligatorio.") @Valid ResultRequest> results) {

@@ -47,7 +47,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     private static final String ANALYSIS_SELECT = """
             SELECT a.id, a.patient_id, a.status, a.extraction_status, a.analysis_date,
-                   a.created_at, a.updated_at, a.confirmed_at,
+                   a.version, a.created_at, a.updated_at, a.confirmed_at,
                    d.id AS document_id,
                    d.original_file_name AS document_original_file_name,
                    d.content_type AS document_content_type,
@@ -79,14 +79,16 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     @Override
     @Transactional
     public Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
+                                                 long expectedVersion,
                                                  LocalDate analysisDate,
                                                  List<NewAnalysisResult> results,
                                                  List<ExtractionIssue> extractionIssues) {
         int updated = jdbc.update("""
                 UPDATE blood_analyses
-                SET analysis_date = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ? AND patient_id = ? AND status = 'PENDING_REVIEW'
-                """, analysisDate == null ? null : Date.valueOf(analysisDate), analysisId, patientId);
+                SET analysis_date = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND patient_id = ? AND status = 'PENDING_REVIEW' AND version = ?
+                """, analysisDate == null ? null : Date.valueOf(analysisDate), analysisId, patientId,
+                expectedVersion);
         if (updated == 0) return Optional.empty();
 
         deleteIssues(analysisId);
@@ -100,14 +102,17 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     @Override
     @Transactional
     public Optional<BloodAnalysis> confirmPending(long patientId, long analysisId,
+                                                  long expectedVersion,
                                                   LocalDate analysisDate,
                                                   List<NewAnalysisResult> results) {
         int updated = jdbc.update("""
                 UPDATE blood_analyses
                 SET analysis_date = ?, status = 'CONFIRMED',
-                    confirmed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ? AND patient_id = ? AND status = 'PENDING_REVIEW'
-                """, analysisDate == null ? null : Date.valueOf(analysisDate), analysisId, patientId);
+                    confirmed_at = CURRENT_TIMESTAMP, version = version + 1,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND patient_id = ? AND status = 'PENDING_REVIEW' AND version = ?
+                """, analysisDate == null ? null : Date.valueOf(analysisDate), analysisId, patientId,
+                expectedVersion);
         if (updated == 0) return Optional.empty();
 
         // Las advertencias nunca forman parte del historial confirmado.
@@ -121,15 +126,16 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     @Override
     @Transactional
     public Optional<BloodAnalysis> updateConfirmed(long patientId, long analysisId,
+                                                   long expectedVersion,
                                                    LocalDate analysisDate,
                                                    List<ConfirmedAnalysisResultUpdate> results) {
         validateConfirmedUpdates(results);
         boolean editable = !jdbc.queryForList("""
                 SELECT id
                 FROM blood_analyses
-                WHERE id = ? AND patient_id = ? AND status = 'CONFIRMED'
+                WHERE id = ? AND patient_id = ? AND status = 'CONFIRMED' AND version = ?
                 FOR UPDATE
-                """, Long.class, analysisId, patientId).isEmpty();
+                """, Long.class, analysisId, patientId, expectedVersion).isEmpty();
         if (!editable) return Optional.empty();
 
         List<Long> storedIds = findResultIds(analysisId);
@@ -156,9 +162,9 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
 
         jdbc.update("""
                 UPDATE blood_analyses
-                SET analysis_date = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ? AND patient_id = ? AND status = 'CONFIRMED'
-                """, Date.valueOf(analysisDate), analysisId, patientId);
+                SET analysis_date = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND patient_id = ? AND status = 'CONFIRMED' AND version = ?
+                """, Date.valueOf(analysisDate), analysisId, patientId, expectedVersion);
         return findById(patientId, analysisId);
     }
 
@@ -420,8 +426,8 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     private BloodAnalysis withResults(BloodAnalysis analysis) {
         return new BloodAnalysis(analysis.id(), analysis.patientId(), analysis.document(),
                 analysis.status(), analysis.extractionStatus(), analysis.analysisDate(),
-                findResults(analysis.id()), findIssues(analysis.id()), analysis.createdAt(), analysis.updatedAt(),
-                analysis.confirmedAt());
+                findResults(analysis.id()), findIssues(analysis.id()), analysis.version(),
+                analysis.createdAt(), analysis.updatedAt(), analysis.confirmedAt());
     }
 
     private BloodAnalysis mapAnalysis(ResultSet rs, int row) throws SQLException {
@@ -431,7 +437,7 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
                 mapDocument(rs, "document_"), AnalysisStatus.valueOf(rs.getString("status")),
                 ExtractionStatus.valueOf(rs.getString("extraction_status")),
                 analysisDate == null ? null : analysisDate.toLocalDate(), List.of(), List.of(),
-                instant(rs, "created_at"), instant(rs, "updated_at"),
+                rs.getLong("version"), instant(rs, "created_at"), instant(rs, "updated_at"),
                 confirmedAt == null ? null : confirmedAt.toInstant());
     }
 

@@ -441,6 +441,7 @@ void registerMedicalHistoryDeletionTests() {
 
 Map<String, dynamic> _analysis(int id) => {
   'id': id,
+  'version': 0,
   'status': 'CONFIRMED',
   'extractionStatus': 'COMPLETED',
   'analysisDate': _date(id == 7 ? 14 : 1),
@@ -669,8 +670,13 @@ class _Backend {
           1;
       _removeUncoveredSymptoms(old);
     } else {
-      expectSync(body.keys, unorderedEquals(['analysisDate', 'results']));
+      expectSync(
+        body.keys,
+        unorderedEquals(['version', 'analysisDate', 'results']),
+      );
+      expectSync(body['version'], original['version']);
       original.addAll(body);
+      original['version'] = (original['version'] as int) + 1;
     }
     return _json(original);
   }

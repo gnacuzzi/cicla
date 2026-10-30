@@ -594,26 +594,31 @@ class CiclaApiClient {
 
   Future<BloodAnalysis> updatePendingBloodAnalysis({
     required int analysisId,
+    required int version,
     required DateTime? analysisDate,
     required List<BloodAnalysisResultUpdate> results,
   }) => _updateBloodAnalysis(
     analysisId: analysisId,
+    version: version,
     analysisDate: analysisDate,
     results: results,
   );
 
   Future<BloodAnalysis> updateConfirmedBloodAnalysis({
     required int analysisId,
+    required int version,
     required DateTime analysisDate,
     required List<BloodAnalysisResultUpdate> results,
   }) => _updateBloodAnalysis(
     analysisId: analysisId,
+    version: version,
     analysisDate: analysisDate,
     results: results,
   );
 
   Future<BloodAnalysis> _updateBloodAnalysis({
     required int analysisId,
+    required int version,
     required DateTime? analysisDate,
     required List<BloodAnalysisResultUpdate> results,
   }) async {
@@ -622,6 +627,7 @@ class CiclaApiClient {
         config.analysisUri(analysisId),
         headers: {...headers, 'Content-Type': 'application/json'},
         body: jsonEncode({
+          'version': version,
           'analysisDate': analysisDate == null
               ? null
               : _formatDate(analysisDate),
@@ -630,7 +636,7 @@ class CiclaApiClient {
       ),
     );
     if (response.statusCode != 200) {
-      if (response.statusCode == 400) {
+      if (response.statusCode == 400 || response.statusCode == 409) {
         throw BloodAnalysisApiException.fromResponse(response.body);
       }
       throw CiclaApiException(
@@ -644,6 +650,7 @@ class CiclaApiClient {
 
   Future<BloodAnalysis> confirmBloodAnalysis({
     required int analysisId,
+    required int version,
     required DateTime analysisDate,
     required List<BloodAnalysisResultUpdate> results,
   }) async {
@@ -652,13 +659,14 @@ class CiclaApiClient {
         config.analysisConfirmationUri(analysisId),
         headers: {...headers, 'Content-Type': 'application/json'},
         body: jsonEncode({
+          'version': version,
           'analysisDate': _formatDate(analysisDate),
           'results': results.map((result) => result.toJson()).toList(),
         }),
       ),
     );
     if (response.statusCode != 200) {
-      if (response.statusCode == 400) {
+      if (response.statusCode == 400 || response.statusCode == 409) {
         throw BloodAnalysisApiException.fromResponse(response.body);
       }
       throw CiclaApiException(
@@ -1332,6 +1340,7 @@ class OtherStudy {
 class BloodAnalysis {
   const BloodAnalysis({
     required this.id,
+    this.version = 0,
     required this.status,
     required this.extractionStatus,
     required this.analysisDate,
@@ -1341,6 +1350,7 @@ class BloodAnalysis {
   });
 
   final int id;
+  final int version;
   final String status;
   final String extractionStatus;
   final String? analysisDate;
@@ -1353,6 +1363,7 @@ class BloodAnalysis {
 
   factory BloodAnalysis.fromJson(Map<String, dynamic> json) => BloodAnalysis(
     id: json['id'] as int,
+    version: json['version'] as int? ?? 0,
     status: json['status'] as String,
     extractionStatus: json['extractionStatus'] as String,
     analysisDate: json['analysisDate'] as String?,

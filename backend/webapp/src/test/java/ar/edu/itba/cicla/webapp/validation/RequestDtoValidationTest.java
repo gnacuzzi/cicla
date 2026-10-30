@@ -64,7 +64,7 @@ class RequestDtoValidationTest {
 
     @Test
     void cascadesValidationIntoBloodResultsAndReferenceRanges() {
-        var request = new UpdateBloodAnalysisRequest(LocalDate.of(2026, 1, 1), List.of(
+        var request = new UpdateBloodAnalysisRequest(0L, LocalDate.of(2026, 1, 1), List.of(
                 new UpdateBloodAnalysisRequest.ResultRequest(-1L, "a".repeat(256), "92", null,
                         "mg/dl", new UpdateBloodAnalysisRequest.ReferenceRangeRequest(
                         "a".repeat(101), null, null), null)));
@@ -82,9 +82,17 @@ class RequestDtoValidationTest {
         assertTrue(errors(new RegisterRequest("Ana", "Pérez", "ana@example.com",
                 LocalDate.now().plusYears(1), "secreto-seguro")).isEmpty());
         assertTrue(errors(new SelectContraceptiveRequest("pill", null)).isEmpty());
-        assertTrue(errors(new UpdateBloodAnalysisRequest(null, List.of())).isEmpty());
+        assertTrue(errors(new UpdateBloodAnalysisRequest(0L, null, List.of())).isEmpty());
         assertTrue(errors(new UpdateOtherStudyRequest("Ecografía", LocalDate.now().plusYears(1),
                 StudyCategory.ULTRASOUND)).isEmpty());
+    }
+
+    @Test
+    void requiresANonNegativeBloodAnalysisVersion() {
+        assertEquals("La versión del análisis es obligatoria.",
+                errors(new UpdateBloodAnalysisRequest(null, null, List.of())).get("version"));
+        assertEquals("La versión del análisis no puede ser negativa.",
+                errors(new UpdateBloodAnalysisRequest(-1L, null, List.of())).get("version"));
     }
 
     private Map<String, String> errors(Object request) {

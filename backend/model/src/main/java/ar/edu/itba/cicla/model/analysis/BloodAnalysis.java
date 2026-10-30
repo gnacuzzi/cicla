@@ -10,7 +10,7 @@ public record BloodAnalysis(long id, long patientId, AnalysisDocumentMetadata do
                             AnalysisStatus status, ExtractionStatus extractionStatus,
                             LocalDate analysisDate, List<AnalysisResult> results,
                             List<ExtractionIssue> extractionIssues,
-                            Instant createdAt, Instant updatedAt, Instant confirmedAt) {
+                            long version, Instant createdAt, Instant updatedAt, Instant confirmedAt) {
     public BloodAnalysis {
         Objects.requireNonNull(document, "document");
         Objects.requireNonNull(status, "status");
@@ -19,5 +19,15 @@ public record BloodAnalysis(long id, long patientId, AnalysisDocumentMetadata do
         extractionIssues = List.copyOf(Objects.requireNonNull(extractionIssues, "extractionIssues"));
         Objects.requireNonNull(createdAt, "createdAt");
         Objects.requireNonNull(updatedAt, "updatedAt");
+        if (version < 0) throw new IllegalArgumentException("version must not be negative");
+    }
+
+    public BloodAnalysis(long id, long patientId, AnalysisDocumentMetadata document,
+                         AnalysisStatus status, ExtractionStatus extractionStatus,
+                         LocalDate analysisDate, List<AnalysisResult> results,
+                         List<ExtractionIssue> extractionIssues,
+                         Instant createdAt, Instant updatedAt, Instant confirmedAt) {
+        this(id, patientId, document, status, extractionStatus, analysisDate, results,
+                extractionIssues, 0, createdAt, updatedAt, confirmedAt);
     }
 }
