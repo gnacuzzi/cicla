@@ -5,7 +5,6 @@ import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.study.NewOtherStudy;
 import ar.edu.itba.cicla.model.study.StudyCategory;
-import ar.edu.itba.cicla.model.study.exception.DuplicateStudyNameException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -56,7 +55,7 @@ class OtherStudyJdbcDaoIntegrationTest {
         byte[] bytes = "%PDF-1.7 original".getBytes(StandardCharsets.UTF_8);
         var document = new NewAnalysisDocument("Ecografía original.pdf", "application/pdf", bytes);
         var request = new NewOtherStudy(UUID.randomUUID(), document, STUDY_DATE, CATEGORY);
-        var created = dao.create(1L, request);
+        var created = create(1L, request);
 
         assertTrue(created.id() > 0);
         assertEquals(1L, created.patientId());
@@ -81,7 +80,7 @@ class OtherStudyJdbcDaoIntegrationTest {
     void scopesLookupsToOwnerAndReturnsEmptyForMissingStudies() {
         long otherPatient = insertPatient();
         var request = request(UUID.randomUUID());
-        var created = dao.create(1L, request);
+        var created = create(1L, request);
         assertTrue(dao.findById(otherPatient, created.id()).isEmpty());
         assertTrue(dao.findByIdempotencyKey(otherPatient, request.idempotencyKey()).isEmpty());
         assertTrue(dao.findById(1L, Long.MAX_VALUE).isEmpty());
@@ -91,8 +90,8 @@ class OtherStudyJdbcDaoIntegrationTest {
     @Test
     void rejectsDuplicateKeyAndRollsBackDocumentThroughTransactionalProxy() {
         var request = request(UUID.randomUUID());
-        var created = dao.create(1L, request);
-        assertThrows(DuplicateIdempotencyKeyException.class, () -> dao.create(1L, request));
+        var created = create(1L, request);
+        assertThrows(DuplicateIdempotencyKeyException.class, () -> create(1L, request));
         assertEquals(1L, count("other_studies"));
         assertEquals(1L, count("analysis_documents"));
         assertEquals(created, dao.findByIdempotencyKey(1L, request.idempotencyKey()).orElseThrow());
@@ -101,8 +100,8 @@ class OtherStudyJdbcDaoIntegrationTest {
     @Test
     void allowsSameKeyForDifferentPatients() {
         var request = request(UUID.randomUUID());
-        var first = dao.create(1L, request);
-        var second = dao.create(insertPatient(), request);
+        var first = create(1L, request);
+        var second = create(insertPatient(), request);
         assertNotEquals(first.id(), second.id());
         assertNotEquals(first.document().id(), second.document().id());
         assertEquals(2L, count("analysis_documents"));
@@ -110,7 +109,7 @@ class OtherStudyJdbcDaoIntegrationTest {
 
     @Test
     void rejectsDocumentOwnedByAnotherPatient() {
-        var created = dao.create(1L, request(UUID.randomUUID()));
+        var created = create(1L, request(UUID.randomUUID()));
         long otherPatient = insertPatient();
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("""
                 INSERT INTO other_studies (patient_id, document_id, name, idempotency_key)
@@ -123,19 +122,19 @@ class OtherStudyJdbcDaoIntegrationTest {
 
     @Test
     void rejectsReusingDocumentAndRollsBackInvalidName() {
-        var created = dao.create(1L, request(UUID.randomUUID()));
+        var created = create(1L, request(UUID.randomUUID()));
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("""
                 INSERT INTO other_studies (patient_id, document_id, name, idempotency_key)
                 VALUES (1, ?, 'Otro estudio', ?)
                 """, created.document().id(), UUID.randomUUID()));
-        assertThrows(DataIntegrityViolationException.class, () -> dao.create(1L,
+        assertThrows(DataIntegrityViolationException.class, () -> create(1L,
                 new NewOtherStudy(UUID.randomUUID(), new NewAnalysisDocument(" ", "application/pdf", new byte[]{1}), STUDY_DATE, CATEGORY)));
         assertEquals(1L, count("analysis_documents"));
     }
 
     @Test
     void rejectsNonPdfContentType() {
-        assertThrows(DataIntegrityViolationException.class, () -> dao.create(1L,
+        assertThrows(DataIntegrityViolationException.class, () -> create(1L,
                 new NewOtherStudy(UUID.randomUUID(), new NewAnalysisDocument("imagen.png", "image/png", new byte[]{1}), STUDY_DATE, CATEGORY)));
         assertEquals(0L, count("analysis_documents"));
         assertEquals(0L, count("other_studies"));
@@ -144,7 +143,7 @@ class OtherStudyJdbcDaoIntegrationTest {
     @ParameterizedTest
     @ValueSource(ints = {0, 10485761})
     void rejectsInvalidDocumentSizes(int size) {
-        assertThrows(DataIntegrityViolationException.class, () -> dao.create(1L,
+        assertThrows(DataIntegrityViolationException.class, () -> create(1L,
                 new NewOtherStudy(UUID.randomUUID(), new NewAnalysisDocument("estudio.pdf", "application/pdf", new byte[size]), STUDY_DATE, CATEGORY)));
         assertEquals(0L, count("analysis_documents"));
         assertEquals(0L, count("other_studies"));
@@ -152,7 +151,7 @@ class OtherStudyJdbcDaoIntegrationTest {
 
     @Test
     void acceptsMaximumDocumentSize() {
-        var created = dao.create(1L, new NewOtherStudy(UUID.randomUUID(),
+        var created = create(1L, new NewOtherStudy(UUID.randomUUID(),
                 new NewAnalysisDocument("estudio.pdf", "application/pdf", new byte[10485760]), STUDY_DATE, CATEGORY));
         assertEquals(10485760L, created.document().sizeBytes());
     }
@@ -160,9 +159,9 @@ class OtherStudyJdbcDaoIntegrationTest {
     @Test
     void listsOnlyOwnedStudiesNewestFirstAndProtectsDocuments() {
         long otherPatient = insertPatient();
-        var first = dao.create(1L, request(UUID.randomUUID()));
-        var second = dao.create(1L, request(UUID.randomUUID()));
-        dao.create(otherPatient, request(UUID.randomUUID()));
+        var first = create(1L, request(UUID.randomUUID()));
+        var second = create(1L, request(UUID.randomUUID()));
+        create(otherPatient, request(UUID.randomUUID()));
         assertEquals(java.util.List.of(second.id(), first.id()),
                 dao.findByPatientId(1L).stream().map(study -> study.id()).toList());
         assertTrue(dao.findDocumentByStudyId(otherPatient, first.id()).isEmpty());
@@ -193,14 +192,14 @@ class OtherStudyJdbcDaoIntegrationTest {
         assertEquals(STUDY_DATE, completed.studyDate());
         assertEquals(CATEGORY, completed.category());
         assertArrayEquals(original, dao.findDocumentByStudyId(1L, studyId).orElseThrow().content());
-        var dated = dao.create(1L, request(UUID.randomUUID()));
+        var dated = create(1L, request(UUID.randomUUID()));
         assertEquals(dated.id(), dao.findByPatientId(1L).getFirst().id());
     }
 
     @Test
     void ordersByStudyDateAndRejectsUnknownCategory() {
-        var later = dao.create(1L, request(UUID.randomUUID()));
-        var earlier = dao.create(1L, new NewOtherStudy(UUID.randomUUID(), request(UUID.randomUUID()).document(),
+        var later = create(1L, request(UUID.randomUUID()));
+        var earlier = create(1L, new NewOtherStudy(UUID.randomUUID(), request(UUID.randomUUID()).document(),
                 STUDY_DATE.minusMonths(1), CATEGORY));
         assertEquals(java.util.List.of(later.id(), earlier.id()),
                 dao.findByPatientId(1L).stream().map(study -> study.id()).toList());
@@ -211,7 +210,7 @@ class OtherStudyJdbcDaoIntegrationTest {
     @Test
     void editingMetadataPreservesOriginalPdfAndUploadIdentity() {
         UUID key = UUID.randomUUID();
-        var created = dao.create(1L, request(key));
+        var created = create(1L, request(key));
         var original = dao.findDocumentByStudyId(1L, created.id()).orElseThrow();
         var edited = dao.update(1L, created.id(), "Control de octubre", STUDY_DATE.minusDays(1), StudyCategory.MRI).orElseThrow();
         assertEquals("Control de octubre", edited.name());
@@ -228,7 +227,7 @@ class OtherStudyJdbcDaoIntegrationTest {
 
     @Test
     void cannotEditAnotherPatientsStudyOrAnUnknownStudy() {
-        var created = dao.create(1L, request(UUID.randomUUID()));
+        var created = create(1L, request(UUID.randomUUID()));
         assertTrue(dao.update(insertPatient(), created.id(), "Ajeno", STUDY_DATE, CATEGORY).isEmpty());
         assertTrue(dao.update(1L, Long.MAX_VALUE, "Inexistente", STUDY_DATE, CATEGORY).isEmpty());
         assertEquals(created, dao.findById(1L, created.id()).orElseThrow());
@@ -259,50 +258,31 @@ class OtherStudyJdbcDaoIntegrationTest {
     }
 
     @Test
-    void studyNamesAreCaseInsensitivePerPatientAndExcludeTheEditedStudy() {
-        var first = dao.create(1L, request(UUID.randomUUID()));
-        var second = dao.create(1L, request(UUID.randomUUID()));
-        assertEquals("ecografia.pdf (2)", second.name());
-        dao.update(1L, first.id(), "Mamo", STUDY_DATE, CATEGORY);
-        assertThrows(DuplicateStudyNameException.class, () -> dao.update(1L, second.id(), "  mAMo  ", STUDY_DATE, CATEGORY));
-        assertEquals(second, dao.findById(1L, second.id()).orElseThrow());
-        assertTrue(dao.update(1L, first.id(), "MAMO", STUDY_DATE, CATEGORY).isPresent());
-        long otherPatient = insertPatient();
-        var other = dao.create(otherPatient, request(UUID.randomUUID()));
-        assertTrue(dao.update(otherPatient, other.id(), "Mamo", STUDY_DATE, CATEGORY).isPresent());
+    void persistsChosenNameWithoutChangingPdfNameOrRenamingLegacyDuplicates() {
+        var request = request(UUID.randomUUID());
+        var first = dao.create(1L, request, "Nombre decidido");
+        var second = dao.create(1L, request(UUID.randomUUID()), "Nombre decidido");
+        assertEquals("Nombre decidido", first.name());
+        assertEquals(first.name(), second.name());
+        assertEquals(request.document().fileName(), first.document().fileName());
+        assertTrue(dao.nameExists(1L, "  NOMBRE DECIDIDO  ", first.id()));
+        assertFalse(dao.nameExists(insertPatient(), "Nombre decidido", 0L));
+        assertEquals(first, dao.findById(1L, first.id()).orElseThrow());
     }
 
     @Test
-    void concurrentEditsCannotClaimTheSameName() throws Exception {
-        var first = dao.create(1L, request(UUID.randomUUID()));
-        var second = dao.create(1L, request(UUID.randomUUID()));
-        var start = new java.util.concurrent.CountDownLatch(1);
-        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
-            java.util.concurrent.Callable<Integer> editFirst = () -> {
-                start.await();
-                try { dao.update(1L, first.id(), "Control", STUDY_DATE, CATEGORY); return 1; }
-                catch (DuplicateStudyNameException exception) { return 0; }
-            };
-            java.util.concurrent.Callable<Integer> editSecond = () -> {
-                start.await();
-                try { dao.update(1L, second.id(), "  CONTROL  ", STUDY_DATE, CATEGORY); return 1; }
-                catch (DuplicateStudyNameException exception) { return 0; }
-            };
-            var a = executor.submit(editFirst);
-            var b = executor.submit(editSecond);
-            start.countDown();
-            assertEquals(1, a.get(10, java.util.concurrent.TimeUnit.SECONDS) + b.get(10, java.util.concurrent.TimeUnit.SECONDS));
-        }
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM other_studies WHERE lower(trim(name)) = 'control'", Integer.class));
+    void patientLockRequiresAnActiveTransaction() {
+        assertThrows(org.springframework.transaction.IllegalTransactionStateException.class,
+                () -> dao.lockPatient(1L));
     }
 
     @Test
     void deletingAStudyRemovesItsPdfAndLeavesOtherStudiesAndBloodAnalysesUntouched() {
         var key = UUID.randomUUID();
-        var removed = dao.create(1L, request(key));
-        var kept = dao.create(1L, request(UUID.randomUUID()));
+        var removed = create(1L, request(key));
+        var kept = create(1L, request(UUID.randomUUID()));
         long otherPatient = insertPatient();
-        var foreign = dao.create(otherPatient, request(UUID.randomUUID()));
+        var foreign = create(otherPatient, request(UUID.randomUUID()));
         long bloodDocument = jdbc.queryForObject("""
                 INSERT INTO analysis_documents(patient_id, original_file_name, content_type, size_bytes, sha256, content)
                 VALUES (1, 'blood.pdf', 'application/pdf', 1, repeat('a', 64), decode('01', 'hex')) RETURNING id
@@ -326,7 +306,7 @@ class OtherStudyJdbcDaoIntegrationTest {
 
     @Test
     void deletionFailureKeepsBothTheStudyAndOriginalDocument() {
-        var study = dao.create(1L, request(UUID.randomUUID()));
+        var study = create(1L, request(UUID.randomUUID()));
         jdbc.execute("""
                 CREATE FUNCTION reject_document_delete() RETURNS trigger AS $$
                 BEGIN RAISE EXCEPTION 'Simulated deletion failure'; END;
@@ -337,6 +317,10 @@ class OtherStudyJdbcDaoIntegrationTest {
         assertEquals(study, dao.findById(1L, study.id()).orElseThrow());
         assertTrue(dao.findDocumentByStudyId(1L, study.id()).isPresent());
         assertEquals(1L, count("analysis_documents"));
+    }
+
+    private ar.edu.itba.cicla.model.study.OtherStudy create(long patientId, NewOtherStudy request) {
+        return dao.create(patientId, request, request.document().fileName());
     }
 
     private NewOtherStudy request(UUID key) {

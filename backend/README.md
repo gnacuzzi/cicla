@@ -845,6 +845,13 @@ such as `report.pdf (2)`, keeping the original document filename unchanged.
 Patient-row locking serializes the check and write, including concurrent uploads
 and edits. Historical duplicate names are preserved for manual correction.
 
+`OtherStudyServiceImpl` owns the naming policy and the transaction covering the
+patient lock, availability check and write. `StudyNamePolicy` selects suffixes;
+the DAO receives the chosen name and retains the existing PostgreSQL comparison
+(`lower` and surrounding POSIX whitespace removal), without additional Unicode
+normalization. Upload retries are resolved under the same lock before choosing
+a name, so they reuse the study and document even after metadata edits.
+
 
 ## Deleting other studies (HU15.5 / SCRUM-67)
 

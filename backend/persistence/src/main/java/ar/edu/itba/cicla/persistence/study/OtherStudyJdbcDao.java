@@ -9,7 +9,6 @@ import ar.edu.itba.cicla.model.study.NewOtherStudy;
 import ar.edu.itba.cicla.model.study.OtherStudy;
 import ar.edu.itba.cicla.model.study.StudyCategory;
 import ar.edu.itba.cicla.model.history.MedicalHistoryQuery;
-import ar.edu.itba.cicla.model.study.exception.DuplicateStudyNameException;
 import java.sql.PreparedStatement;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -22,6 +21,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
@@ -43,13 +43,12 @@ public class OtherStudyJdbcDao implements OtherStudyDao {
 
     @Override
     @Transactional
-    public OtherStudy create(long patientId, NewOtherStudy study) {
+    public OtherStudy create(long patientId, NewOtherStudy study, String name) {
         lockPatient(patientId);
         // Una carga concurrente con la misma clave sigue siendo el mismo envío.
         if (findByIdempotencyKey(patientId, study.idempotencyKey()).isPresent()) {
             throw new DuplicateIdempotencyKeyException();
         }
-        String name = availableInitialName(patientId, study.document().fileName());
         long documentId = insertDocument(patientId, study.document());
         var keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
@@ -162,8 +161,6 @@ public class OtherStudyJdbcDao implements OtherStudyDao {
     public Optional<OtherStudy> update(long patientId, long studyId, String name,
                                        LocalDate studyDate, StudyCategory category) {
         lockPatient(patientId);
-        if (findById(patientId, studyId).isEmpty()) return Optional.empty();
-        if (nameExists(patientId, name, studyId)) throw new DuplicateStudyNameException();
         int updated = jdbc.update("""
                 UPDATE other_studies SET name = ?, study_date = ?, category = ?
                 WHERE id = ? AND patient_id = ?
@@ -183,28 +180,20 @@ public class OtherStudyJdbcDao implements OtherStudyDao {
 
     // Serializa las comprobaciones y escrituras de nombres de una misma paciente.
     // Permite conservar los duplicados históricos sin renombrarlos automáticamente.
-    private void lockPatient(long patientId) {
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockPatient(long patientId) {
         jdbc.queryForList("SELECT id FROM patients WHERE id = ? FOR UPDATE", Long.class, patientId);
     }
 
-    private boolean nameExists(long patientId, String name, long excludedId) {
+    @Override
+    public boolean nameExists(long patientId, String name, long excludedId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM other_studies
                 WHERE patient_id = ? AND id <> ?
                   AND lower(regexp_replace(name, '^[[:space:]]+|[[:space:]]+$', '', 'g'))
                       = lower(regexp_replace(?, '^[[:space:]]+|[[:space:]]+$', '', 'g')))
                 """, Boolean.class, patientId, excludedId, name));
-    }
-
-    private String availableInitialName(long patientId, String base) {
-        String name = base;
-        for (int number = 2; nameExists(patientId, name, 0L); number++) {
-            String suffix = " (" + number + ")";
-            int limit = Math.min(base.length(), 255 - suffix.length());
-            if (limit > 0 && Character.isHighSurrogate(base.charAt(limit - 1))) limit--;
-            name = base.substring(0, limit) + suffix;
-        }
-        return name;
     }
 
     private Optional<OtherStudy> findOne(String sql, Object... args) {

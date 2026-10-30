@@ -4,11 +4,11 @@ import ar.edu.itba.cicla.interfaces.study.OtherStudyDao;
 import ar.edu.itba.cicla.interfaces.study.OtherStudyService;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
-import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.study.NewOtherStudy;
 import ar.edu.itba.cicla.model.study.OtherStudy;
 import ar.edu.itba.cicla.model.study.StudyCategory;
+import ar.edu.itba.cicla.model.study.exception.DuplicateStudyNameException;
 import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import ar.edu.itba.cicla.services.analysis.PdfDocumentValidator;
 import java.time.Clock;
@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class OtherStudyServiceImpl implements OtherStudyService {
@@ -29,6 +30,7 @@ public class OtherStudyServiceImpl implements OtherStudyService {
     }
 
     @Override
+    @Transactional
     public OtherStudy upload(long patientId, UUID idempotencyKey, NewAnalysisDocument document,
                              LocalDate studyDate, StudyCategory category) {
         if (patientId <= 0) throw new IllegalArgumentException("patientId must be positive");
@@ -40,15 +42,13 @@ public class OtherStudyServiceImpl implements OtherStudyService {
         }
         validateMetadata(studyDate, category);
         PdfDocumentValidator.validate(document);
+        // Serializa reintentos y elección del nombre con creaciones, ediciones y borrados.
+        dao.lockPatient(patientId);
         var previous = dao.findByIdempotencyKey(patientId, idempotencyKey);
         if (previous.isPresent()) return retried(patientId, idempotencyKey, previous.get(), document, studyDate, category);
-        try {
-            return dao.create(patientId, new NewOtherStudy(idempotencyKey, document, studyDate, category));
-        } catch (DuplicateIdempotencyKeyException exception) {
-            // La transacción del DAO ya revirtió el documento de la carga concurrente.
-            var concurrent = dao.findByIdempotencyKey(patientId, idempotencyKey).orElseThrow(() -> exception);
-            return retried(patientId, idempotencyKey, concurrent, document, studyDate, category);
-        }
+        String name = StudyNamePolicy.availableInitialName(document.fileName(),
+                candidate -> dao.nameExists(patientId, candidate, 0L));
+        return dao.create(patientId, new NewOtherStudy(idempotencyKey, document, studyDate, category), name);
     }
 
     @Override
@@ -70,6 +70,7 @@ public class OtherStudyServiceImpl implements OtherStudyService {
     }
 
     @Override
+    @Transactional
     public Optional<OtherStudy> update(long patientId, long studyId, String name,
                                        LocalDate studyDate, StudyCategory category) {
         if (patientId <= 0 || studyId <= 0) throw new IllegalArgumentException("Ids must be positive");
@@ -78,6 +79,9 @@ public class OtherStudyServiceImpl implements OtherStudyService {
             throw new IllegalArgumentException("name must have between 1 and 255 characters");
         }
         validateMetadata(studyDate, category);
+        dao.lockPatient(patientId);
+        if (dao.findById(patientId, studyId).isEmpty()) return Optional.empty();
+        if (dao.nameExists(patientId, name.strip(), studyId)) throw new DuplicateStudyNameException();
         return dao.update(patientId, studyId, name.strip(), studyDate, category);
     }
 
