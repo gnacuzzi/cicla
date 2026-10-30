@@ -56,7 +56,7 @@ sealed class MedicalHistoryStudy {
   const MedicalHistoryStudy();
 
   MedicalHistoryRecordId get identity;
-  DateTime get date;
+  DateTime? get date;
   MedicalHistoryStudyCategory? get category;
   BloodAnalysisDocument get document;
 }
@@ -67,7 +67,7 @@ class MedicalHistoryBloodAnalysis extends MedicalHistoryStudy {
   final BloodAnalysis analysis;
 
   @override
-  final DateTime date;
+  final DateTime? date;
 
   @override
   MedicalHistoryRecordId get identity =>
@@ -87,7 +87,7 @@ class MedicalHistoryOtherStudy extends MedicalHistoryStudy {
   final OtherStudy study;
 
   @override
-  final DateTime date;
+  final DateTime? date;
 
   @override
   MedicalHistoryRecordId get identity =>

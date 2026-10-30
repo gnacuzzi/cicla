@@ -1,11 +1,13 @@
 package ar.edu.itba.cicla.webapp.history;
 
 import ar.edu.itba.cicla.interfaces.history.MedicalHistoryService;
+import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
 import ar.edu.itba.cicla.model.auth.PatientAccount;
 import ar.edu.itba.cicla.model.auth.PatientIdentity;
 import ar.edu.itba.cicla.model.history.MedicalHistory;
 import ar.edu.itba.cicla.model.history.MedicalHistoryCategory;
 import ar.edu.itba.cicla.model.history.MedicalHistoryQuery;
+import ar.edu.itba.cicla.model.study.OtherStudy;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -78,5 +80,27 @@ class MedicalHistoryControllerTest {
         mvc.perform(get("/api/medical-history").param("from", "2026-10-01")
                         .param("to", "2026-09-01"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void returnsLegacyStudiesWithUnknownMetadataAndDocumentAccess() throws Exception {
+        var createdAt = Instant.parse("2026-09-10T10:00:00Z");
+        var document = new AnalysisDocumentMetadata(8L, "estudio.pdf", "application/pdf",
+                100, "hash", createdAt);
+        var study = new OtherStudy(7L, 1L, "Estudio legado", document, createdAt,
+                null, null);
+        var history = new MedicalHistory(null, List.of(),
+                List.of(MedicalHistory.Study.otherStudy(study)), List.of());
+        when(service.get(1L, MedicalHistoryQuery.all())).thenReturn(history);
+
+        mvc.perform(get("/api/medical-history"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.studies[0].date").doesNotExist())
+                .andExpect(jsonPath("$.studies[0].otherStudy.id").value(7))
+                .andExpect(jsonPath("$.studies[0].otherStudy.studyDate").doesNotExist())
+                .andExpect(jsonPath("$.studies[0].otherStudy.category").doesNotExist())
+                .andExpect(jsonPath("$.studies[0].otherStudy.document.id").value(8));
+
+        verify(service).get(1L, MedicalHistoryQuery.all());
     }
 }

@@ -1205,14 +1205,16 @@ class MedicalHistoryStudyData {
   });
 
   final String type;
-  final DateTime date;
+  final DateTime? date;
   final BloodAnalysis? analysis;
   final OtherStudy? otherStudy;
 
   factory MedicalHistoryStudyData.fromJson(Map<String, dynamic> json) =>
       MedicalHistoryStudyData(
         type: json['type'] as String,
-        date: parseClinicalDate(json['date'] as String),
+        date: json['date'] == null
+            ? null
+            : parseClinicalDate(json['date'] as String),
         analysis: json['analysis'] == null
             ? null
             : BloodAnalysis.fromJson(json['analysis'] as Map<String, dynamic>),

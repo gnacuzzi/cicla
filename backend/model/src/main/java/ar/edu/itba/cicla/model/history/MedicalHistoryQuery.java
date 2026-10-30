@@ -20,7 +20,8 @@ public record MedicalHistoryQuery(LocalDate from, LocalDate to, Set<MedicalHisto
     }
 
     public boolean includes(LocalDate date) {
-        return date != null && (from == null || (!date.isBefore(from) && !date.isAfter(to)));
+        if (date == null) return from == null;
+        return from == null || (!date.isBefore(from) && !date.isAfter(to));
     }
 
     public boolean overlaps(LocalDate start, LocalDate end) {

@@ -77,7 +77,8 @@ public class MedicalHistoryServiceImpl implements MedicalHistoryService {
                         || category(study) != null && query.includes(category(study)))
                 .map(MedicalHistory.Study::otherStudy)
                 .forEach(studies::add);
-        studies.sort(Comparator.comparing(MedicalHistory.Study::date).reversed()
+        studies.sort(Comparator.comparing(MedicalHistory.Study::date,
+                        Comparator.nullsLast(Comparator.reverseOrder()))
                 .thenComparing(MedicalHistory.Study::type)
                 .thenComparing(study -> study.type() == MedicalHistory.Study.Type.BLOOD_ANALYSIS
                         ? -study.analysis().id() : -study.otherStudy().id()));

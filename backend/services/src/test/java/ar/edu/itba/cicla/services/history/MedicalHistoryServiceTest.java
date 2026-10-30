@@ -128,6 +128,60 @@ class MedicalHistoryServiceTest {
                 .map(item -> item.period().id()).toList());
     }
 
+    @Test
+    void includesUndatedLegacyStudiesLastWhenNoDateRangeIsRequested() {
+        when(contraceptives.current(42L)).thenReturn(Optional.empty());
+        when(periods.list(42L)).thenReturn(List.of());
+        when(symptoms.list(42L, null)).thenReturn(List.of());
+        when(analyses.listConfirmed(42L)).thenReturn(List.of());
+        when(otherStudies.findByPatientId(42L)).thenReturn(List.of(
+                study(10, null, null),
+                study(11, "2026-09-27", StudyCategory.MAMMOGRAPHY),
+                study(12, null, StudyCategory.ULTRASOUND)));
+
+        var result = service.get(42L, MedicalHistoryQuery.all());
+
+        assertEquals(List.of(11L, 12L, 10L), result.studies().stream()
+                .map(item -> item.otherStudy().id()).toList());
+        assertEquals(LocalDate.parse("2026-09-27"), result.studies().get(0).date());
+        assertNull(result.studies().get(1).date());
+        assertNull(result.studies().get(2).date());
+    }
+
+    @Test
+    void excludesUndatedLegacyStudiesWhenADateRangeIsRequested() {
+        when(contraceptives.current(42L)).thenReturn(Optional.empty());
+        when(periods.list(42L)).thenReturn(List.of());
+        when(symptoms.list(42L, null)).thenReturn(List.of());
+        when(analyses.listConfirmed(42L)).thenReturn(List.of());
+        when(otherStudies.findByPatientId(42L)).thenReturn(List.of(
+                study(10, null, null),
+                study(11, "2026-09-27", StudyCategory.MAMMOGRAPHY)));
+
+        var result = service.get(42L, new MedicalHistoryQuery(
+                LocalDate.parse("2026-09-01"), LocalDate.parse("2026-09-30"), Set.of()));
+
+        assertEquals(List.of(11L), result.studies().stream()
+                .map(item -> item.otherStudy().id()).toList());
+    }
+
+    @Test
+    void excludesStudiesWithUnknownCategoryWhenACategoryFilterIsRequested() {
+        when(contraceptives.current(42L)).thenReturn(Optional.empty());
+        when(periods.list(42L)).thenReturn(List.of());
+        when(symptoms.list(42L, null)).thenReturn(List.of());
+        when(analyses.listConfirmed(42L)).thenReturn(List.of());
+        when(otherStudies.findByPatientId(42L)).thenReturn(List.of(
+                study(10, null, null),
+                study(11, "2026-09-27", StudyCategory.MAMMOGRAPHY)));
+
+        var result = service.get(42L, new MedicalHistoryQuery(
+                null, null, Set.of(MedicalHistoryCategory.MAMMOGRAPHY)));
+
+        assertEquals(List.of(11L), result.studies().stream()
+                .map(item -> item.otherStudy().id()).toList());
+    }
+
     private static MenstrualPeriod period(long id, String date) {
         return new MenstrualPeriod(id, 42L, LocalDate.parse(date), 5);
     }
@@ -152,6 +206,7 @@ class MedicalHistoryServiceTest {
         Instant now = Instant.parse("2026-10-01T10:00:00Z");
         var document = new AnalysisDocumentMetadata(id, "study.pdf", "application/pdf",
                 100, "hash", now);
-        return new OtherStudy(id, 42L, "Estudio", document, now, LocalDate.parse(date), category);
+        return new OtherStudy(id, 42L, "Estudio", document, now,
+                date == null ? null : LocalDate.parse(date), category);
     }
 }

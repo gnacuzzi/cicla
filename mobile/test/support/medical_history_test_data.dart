@@ -12,9 +12,10 @@ Future<MedicalHistoryData> assembleMedicalHistory(
   final analyses = await source.getBloodAnalyses();
   final otherStudies = await source.getOtherStudies();
   final selected = categories.toSet();
-  bool dateIncluded(DateTime date) =>
-      (from == null || !date.isBefore(_dateOnly(from))) &&
-      (to == null || !date.isAfter(_dateOnly(to)));
+  bool dateIncluded(DateTime? date) => date == null
+      ? from == null && to == null
+      : (from == null || !date.isBefore(_dateOnly(from))) &&
+            (to == null || !date.isAfter(_dateOnly(to)));
   bool categoryIncluded(String category) =>
       selected.isEmpty || selected.contains(category);
 
@@ -44,16 +45,15 @@ Future<MedicalHistoryData> assembleMedicalHistory(
           analysis: analysis,
         ),
     for (final study in otherStudies)
-      if (study.studyDate != null &&
-          dateIncluded(study.studyDate!) &&
+      if (dateIncluded(study.studyDate) &&
           (selected.isEmpty ||
               study.category != null && categoryIncluded(study.category!.code)))
         MedicalHistoryStudyData(
           type: 'OTHER_STUDY',
-          date: study.studyDate!,
+          date: study.studyDate,
           otherStudy: study,
         ),
-  ]..sort((a, b) => b.date.compareTo(a.date));
+  ]..sort((a, b) => _newestNullableFirst(a.date, b.date));
 
   final grouped = <String, List<(DateTime, BloodAnalysisResult)>>{};
   for (final analysis
@@ -96,9 +96,10 @@ Map<String, dynamic> medicalHistoryJson({
           .where((value) => value.isNotEmpty)
           .toSet() ??
       <String>{};
-  bool dateIncluded(DateTime date) =>
-      (from == null || !date.isBefore(from)) &&
-      (to == null || !date.isAfter(to));
+  bool dateIncluded(DateTime? date) => date == null
+      ? from == null && to == null
+      : (from == null || !date.isBefore(from)) &&
+            (to == null || !date.isAfter(to));
   bool categoryIncluded(String category) =>
       categories.isEmpty || categories.contains(category);
 
@@ -120,28 +121,37 @@ Map<String, dynamic> medicalHistoryJson({
         value != null &&
         dateIncluded(DateTime.parse(value));
   }).toList();
-  final studies = <Map<String, dynamic>>[
-    for (final analysis in confirmedAnalyses)
-      if (categoryIncluded('BLOOD_ANALYSIS'))
-        {
-          'type': 'BLOOD_ANALYSIS',
-          'date': analysis['analysisDate'],
-          'analysis': analysis,
-          'otherStudy': null,
-        },
-    for (final study in otherStudies)
-      if (study['studyDate'] != null &&
-          dateIncluded(DateTime.parse(study['studyDate'] as String)) &&
-          (categories.isEmpty ||
-              study['category'] != null &&
-                  categoryIncluded(study['category'] as String)))
-        {
-          'type': 'OTHER_STUDY',
-          'date': study['studyDate'],
-          'analysis': null,
-          'otherStudy': study,
-        },
-  ]..sort((a, b) => (b['date'] as String).compareTo(a['date'] as String));
+  final studies =
+      <Map<String, dynamic>>[
+        for (final analysis in confirmedAnalyses)
+          if (categoryIncluded('BLOOD_ANALYSIS'))
+            {
+              'type': 'BLOOD_ANALYSIS',
+              'date': analysis['analysisDate'],
+              'analysis': analysis,
+              'otherStudy': null,
+            },
+        for (final study in otherStudies)
+          if (dateIncluded(
+                study['studyDate'] == null
+                    ? null
+                    : DateTime.parse(study['studyDate'] as String),
+              ) &&
+              (categories.isEmpty ||
+                  study['category'] != null &&
+                      categoryIncluded(study['category'] as String)))
+            {
+              'type': 'OTHER_STUDY',
+              'date': study['studyDate'],
+              'analysis': null,
+              'otherStudy': study,
+            },
+      ]..sort(
+        (a, b) => _newestNullableFirst(
+          _optionalDate(a['date'] as String?),
+          _optionalDate(b['date'] as String?),
+        ),
+      );
 
   final measurements = <String, List<(DateTime, Map<String, dynamic>)>>{};
   final chronological = [...confirmedAnalyses]
@@ -180,6 +190,13 @@ Map<String, dynamic> medicalHistoryJson({
     'studies': studies,
     'biomarkers': biomarkers,
   };
+}
+
+int _newestNullableFirst(DateTime? a, DateTime? b) {
+  if (a == null && b == null) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  return b.compareTo(a);
 }
 
 MedicalHistoryMenstruationData _menstruation(

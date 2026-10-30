@@ -3,6 +3,42 @@ import 'package:cicla_mobile/src/history/medical_history_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('parses a legacy study with unknown date and category', () {
+    final data = MedicalHistoryData.fromJson({
+      'currentContraceptive': null,
+      'menstruations': <dynamic>[],
+      'studies': [
+        {
+          'type': 'OTHER_STUDY',
+          'date': null,
+          'analysis': null,
+          'otherStudy': {
+            'id': 7,
+            'name': 'Estudio legado',
+            'document': {
+              'id': 8,
+              'fileName': 'estudio.pdf',
+              'contentType': 'application/pdf',
+              'sizeBytes': 100,
+            },
+            'createdAt': '2026-09-10T10:00:00Z',
+            'studyDate': null,
+            'category': null,
+          },
+        },
+      ],
+      'biomarkers': <dynamic>[],
+    });
+
+    final snapshot = MedicalHistorySnapshot.fromData(data);
+    final study = snapshot.studies.single as MedicalHistoryOtherStudy;
+
+    expect(study.date, isNull);
+    expect(study.category, isNull);
+    expect(study.document.fileName, 'estudio.pdf');
+    expect(study.study.id, 7);
+  });
+
   test('maps the backend read model without recalculating it in Dart', () {
     final current = ContraceptiveSelection(
       id: 1,
@@ -43,8 +79,8 @@ void main() {
         ),
         MedicalHistoryStudyData(
           type: 'OTHER_STUDY',
-          date: DateTime(2026, 9, 15),
-          otherStudy: _study(2),
+          date: null,
+          otherStudy: _study(2, unknownMetadata: true),
         ),
       ],
       biomarkers: [
@@ -65,6 +101,8 @@ void main() {
     expect(snapshot.menstruations.single.frequencies.single.days, 3);
     expect(snapshot.studies.first, isA<MedicalHistoryBloodAnalysis>());
     expect(snapshot.studies.last, isA<MedicalHistoryOtherStudy>());
+    expect(snapshot.studies.last.date, isNull);
+    expect(snapshot.studies.last.category, isNull);
     expect(snapshot.biomarkers, {'HGB': 'Hemoglobina'});
     expect(snapshot.biomarkerSummaries.single.trend, [11.5, 12]);
     expect(snapshot.filter(const MedicalHistoryFilters.none()), same(snapshot));
@@ -154,13 +192,13 @@ BloodAnalysis _analysis(int id) => BloodAnalysis(
   ],
 );
 
-OtherStudy _study(int id) => OtherStudy(
+OtherStudy _study(int id, {bool unknownMetadata = false}) => OtherStudy(
   id: id,
   name: 'Ecografía',
   document: _document(id),
   createdAt: DateTime(2026, 9, 10),
-  studyDate: DateTime(2026, 9, 15),
-  category: OtherStudyCategory.ultrasound,
+  studyDate: unknownMetadata ? null : DateTime(2026, 9, 15),
+  category: unknownMetadata ? null : OtherStudyCategory.ultrasound,
 );
 
 BiomarkerMeasurement _measurement(int analysisId, int resultId, String date) =>
