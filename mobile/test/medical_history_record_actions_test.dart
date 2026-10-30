@@ -564,7 +564,9 @@ class _Backend {
     final path = request.url.path;
     if (request.method == 'GET') {
       return switch (path) {
-        '/api/medical-history' => _json(
+        '/api/medical-history' ||
+        '/api/medical-history/summary' ||
+        '/api/medical-history/studies' => _json(
           medicalHistoryJson(
             currentContraceptive: null,
             periods: periods,
@@ -595,7 +597,9 @@ class _Backend {
           analyses.firstWhere((analysis) => analysis['id'] == 7),
         ),
         '/api/other-studies' => _json(otherStudies),
-        '/api/biomarkers/glucose/evolution' => _json(evolution),
+        '/api/biomarkers/glucose/evolution' => _json(
+          filterTestEvolutionJson(evolution, request.url),
+        ),
         _ => throw StateError('Unexpected GET: $path'),
       };
     }

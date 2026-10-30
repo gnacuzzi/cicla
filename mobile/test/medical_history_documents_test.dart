@@ -750,7 +750,11 @@ class _Backend {
         request.url.queryParameters['status'] == 'PENDING_REVIEW') {
       return http.Response('[]', 200);
     }
-    if (path == '/api/medical-history') {
+    if ({
+      '/api/medical-history',
+      '/api/medical-history/summary',
+      '/api/medical-history/studies',
+    }.contains(path)) {
       await reloadGate?.future;
       if (reloadFailures > 0) {
         reloadFailures--;
@@ -905,7 +909,11 @@ class _Backend {
       _ => throw StateError('Unexpected request: $path'),
     };
     return http.Response(
-      jsonEncode(body),
+      jsonEncode(
+        path.endsWith('/evolution')
+            ? filterTestEvolutionJson(body as Map<String, dynamic>, request.url)
+            : body,
+      ),
       200,
       headers: {'content-type': 'application/json; charset=utf-8'},
     );
@@ -1158,7 +1166,7 @@ Map<String, dynamic> _flowEvolution(Map<int, Map<String, dynamic>> updates) {
   return {
     'biomarker': {'code': 'HGB', 'displayName': 'Hemoglobina'},
     'measurements': [
-      for (final id in [9, 7, 8, 10])
+      for (final id in [9, 7, 10])
         {
           ...((analysis(id)['results'] as List).last as Map<String, dynamic>),
           'resultId': id * 100 + 4,
@@ -1181,7 +1189,7 @@ Map<String, dynamic> _flowEvolution(Map<int, Map<String, dynamic>> updates) {
         'key': 'HGB|g/dL',
         'unit': 'g/dL',
         'points': [
-          for (final id in [9, 7, 8, 10])
+          for (final id in [9, 7, 10])
             {
               'resultId': id * 100 + 4,
               'analysisDate': id == 8

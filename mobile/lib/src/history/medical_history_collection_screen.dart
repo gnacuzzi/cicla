@@ -13,6 +13,8 @@ import 'medical_history_documents.dart';
 import 'medical_history_filters.dart';
 import 'medical_history_screen.dart';
 import 'medical_history_state.dart';
+import 'study_page_controller.dart';
+import 'paged_studies_view.dart';
 
 enum MedicalHistoryCollection { biomarkers, documents }
 
@@ -39,6 +41,49 @@ class MedicalHistoryCollectionScreen extends StatefulWidget {
 
 class _MedicalHistoryCollectionScreenState
     extends State<MedicalHistoryCollectionScreen> {
+  late StudyPageController _pages;
+  String? _filterKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _pages = StudyPageController(apiClient: widget.apiClient);
+    widget.controller.addListener(_syncFilters);
+    if (widget.collection == MedicalHistoryCollection.documents) _syncFilters();
+  }
+
+  void _syncFilters() {
+    if (!_documents) return;
+    final filters = controller.state.filters;
+    final key = StudyPageController.filterKey(filters);
+    if (key == _filterKey) return;
+    _filterKey = key;
+    _pages.load(filters);
+  }
+
+  @override
+  void didUpdateWidget(covariant MedicalHistoryCollectionScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_syncFilters);
+      widget.controller.addListener(_syncFilters);
+      _filterKey = null;
+    }
+    if (oldWidget.apiClient != widget.apiClient) {
+      _pages.dispose();
+      _pages = StudyPageController(apiClient: widget.apiClient);
+      _filterKey = null;
+    }
+    _syncFilters();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_syncFilters);
+    _pages.dispose();
+    super.dispose();
+  }
+
   bool get _documents =>
       widget.collection == MedicalHistoryCollection.documents;
 
@@ -110,76 +155,106 @@ class _MedicalHistoryCollectionScreenState
             const SizedBox(width: CiclaSpace.md),
           ],
         ),
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: RefreshIndicator(
-                onRefresh: controller.load,
-                child: CiclaRetainedScrollView(
-                  key: PageStorageKey('history-all-${collection.name}'),
-                  contentReady: state.status == MedicalHistoryLoadStatus.ready,
-                  resetKey: (apiClient, state.filters),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
-                  children: [
-                    if (filters.isActive) ...[
-                      MedicalHistoryActiveFilters(
-                        filters: filters,
-                        onApply: _apply,
-                      ),
-                      const SizedBox(height: CiclaSpace.sm),
-                    ],
-                    if (state.status == MedicalHistoryLoadStatus.loading)
-                      const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Center(child: CircularProgressIndicator()),
-                      )
-                    else if (state.status == MedicalHistoryLoadStatus.failure)
-                      CiclaFeedbackPanel(
-                        icon: Icons.cloud_off_outlined,
-                        title: 'No pudimos cargar tu historia médica.',
-                        description: 'Revisá tu conexión e intentá de nuevo.',
-                        actionLabel: 'Reintentar',
-                        onAction: controller.load,
-                      ),
-                    if (view != null) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                        child: Text(summary, style: CiclaText.secondary),
-                      ),
-                      if (collection == MedicalHistoryCollection.documents)
-                        MedicalHistoryDocuments(
-                          studies: studies,
-                          onOpen: widget.onOpenStudy,
-                          filtered: filters.isActive,
-                          byYear: true,
-                        )
-                      else if (biomarkers.isEmpty)
-                        MedicalHistoryBiomarkers(
-                          biomarkers: biomarkers,
-                          filtered: filters.isActive,
-                          onOpen: widget.onOpenBiomarker,
-                        )
-                      else
-                        for (final (name, title, items) in groups)
-                          if (items.isNotEmpty)
-                            MedicalHistorySection(
-                              key: Key('history-biomarkers-$name'),
-                              title: title,
-                              child: MedicalHistoryBiomarkers(
-                                biomarkers: items,
+        body: _documents
+            ? SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: PagedStudiesView(
+                      failureTitle: 'No pudimos cargar tu historia médica.',
+                      controller: _pages,
+                      onOpen: widget.onOpenStudy,
+                      keyOf: historyStudyKey,
+                      header: () => [
+                        if (filters.isActive)
+                          MedicalHistoryActiveFilters(
+                            filters: filters,
+                            onApply: _apply,
+                          ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '${_pages.total} ${_pages.total == 1 ? 'estudio' : 'estudios'}',
+                          style: CiclaText.secondary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            : SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: RefreshIndicator(
+                      onRefresh: controller.load,
+                      child: CiclaRetainedScrollView(
+                        key: PageStorageKey('history-all-${collection.name}'),
+                        contentReady:
+                            state.status == MedicalHistoryLoadStatus.ready,
+                        resetKey: (apiClient, state.filters),
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+                        children: [
+                          if (filters.isActive) ...[
+                            MedicalHistoryActiveFilters(
+                              filters: filters,
+                              onApply: _apply,
+                            ),
+                            const SizedBox(height: CiclaSpace.sm),
+                          ],
+                          if (state.status == MedicalHistoryLoadStatus.loading)
+                            const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Center(child: CircularProgressIndicator()),
+                            )
+                          else if (state.status ==
+                              MedicalHistoryLoadStatus.failure)
+                            CiclaFeedbackPanel(
+                              icon: Icons.cloud_off_outlined,
+                              title: 'No pudimos cargar tu historia médica.',
+                              description:
+                                  'Revisá tu conexión e intentá de nuevo.',
+                              actionLabel: 'Reintentar',
+                              onAction: controller.load,
+                            ),
+                          if (view != null) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                              child: Text(summary, style: CiclaText.secondary),
+                            ),
+                            if (collection ==
+                                MedicalHistoryCollection.documents)
+                              MedicalHistoryDocuments(
+                                studies: studies,
+                                onOpen: widget.onOpenStudy,
+                                filtered: filters.isActive,
+                                byYear: true,
+                              )
+                            else if (biomarkers.isEmpty)
+                              MedicalHistoryBiomarkers(
+                                biomarkers: biomarkers,
                                 filtered: filters.isActive,
                                 onOpen: widget.onOpenBiomarker,
-                              ),
-                            ),
-                    ],
-                  ],
+                              )
+                            else
+                              for (final (name, title, items) in groups)
+                                if (items.isNotEmpty)
+                                  MedicalHistorySection(
+                                    key: Key('history-biomarkers-$name'),
+                                    title: title,
+                                    child: MedicalHistoryBiomarkers(
+                                      biomarkers: items,
+                                      filtered: filters.isActive,
+                                      onOpen: widget.onOpenBiomarker,
+                                    ),
+                                  ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-        ),
       );
     },
   );

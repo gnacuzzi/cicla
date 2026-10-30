@@ -24,7 +24,7 @@ void main() {
 
     expect(requests, hasLength(1));
     expect(requests.single.method, 'GET');
-    expect(requests.single.url.path, '/api/medical-history');
+    expect(requests.single.url.path, '/api/medical-history/summary');
     expect(requests.single.headers['Authorization'], 'Bearer history-session');
     expect(requests.single.url.queryParameters, isEmpty);
     expect(controller.state.status, MedicalHistoryLoadStatus.ready);
@@ -64,7 +64,7 @@ void main() {
       () => controller.state.status == MedicalHistoryLoadStatus.ready,
     );
 
-    expect(captured.url.path, '/api/medical-history');
+    expect(captured.url.path, '/api/medical-history/summary');
     expect(captured.url.queryParameters['from'], '2026-09-01');
     expect(captured.url.queryParameters['to'], '2026-09-30');
     expect(captured.url.queryParameters['categories']!.split(',').toSet(), {
@@ -145,7 +145,7 @@ void main() {
     await controller.load();
 
     expect(expired, isTrue);
-    expect(controller.state.status, MedicalHistoryLoadStatus.failure);
+    expect(controller.state.status, MedicalHistoryLoadStatus.initial);
     expect(controller.state.snapshot, isNull);
   });
 }

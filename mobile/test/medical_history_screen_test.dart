@@ -319,7 +319,7 @@ void main() {
   ) async {
     final symptoms = Completer<http.Response>();
     final api = _emptyApi(
-      respond: (request) => request.url.path == '/api/medical-history'
+      respond: (request) => request.url.path == '/api/medical-history/summary'
           ? symptoms.future
           : _emptyResponse(request),
     );
@@ -358,7 +358,7 @@ void main() {
       var failing = true;
       final api = _emptyApi(
         respond: (request) =>
-            failing && request.url.path == '/api/medical-history'
+            failing && request.url.path == '/api/medical-history/summary'
             ? http.Response('', 500)
             : _emptyResponse(request),
       );
@@ -514,6 +514,8 @@ class _ContraceptionBackend {
     expect(request.method, 'GET');
     switch (request.url.path) {
       case '/api/medical-history':
+      case '/api/medical-history/summary':
+      case '/api/medical-history/studies':
         currentReads++;
         return http.Response(
           jsonEncode(
@@ -555,7 +557,9 @@ class _ContraceptionBackend {
 http.Response _emptyResponse(http.Request request) =>
     switch (request.url.path) {
       '/api/contraception/current' => http.Response('', 204),
-      '/api/medical-history' => http.Response(
+      '/api/medical-history' ||
+      '/api/medical-history/summary' ||
+      '/api/medical-history/studies' => http.Response(
         jsonEncode(
           medicalHistoryJson(
             currentContraceptive: null,
@@ -576,6 +580,8 @@ CiclaApiClient _populatedApi({bool noMethod = false}) => _emptyApi(
     final Object body;
     switch (request.url.path) {
       case '/api/medical-history':
+      case '/api/medical-history/summary':
+      case '/api/medical-history/studies':
         final current = {
           'id': 1,
           'patientId': 1,

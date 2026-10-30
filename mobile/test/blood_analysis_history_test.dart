@@ -1,3 +1,5 @@
+import 'support/medical_history_test_data.dart';
+
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -114,8 +116,8 @@ void main() {
     await tester.tap(apply);
     await tester.pumpAndSettle();
 
-    expect(api.historyQueries.single.categories, ['ULTRASOUND']);
-    expect(api.historyQueries.single.from, isNotNull);
+    expect(api.historyQueries.last.categories, ['ULTRASOUND']);
+    expect(api.historyQueries.last.from, isNotNull);
     expect(find.byKey(const Key('other-study-12')), findsOneWidget);
     expect(find.byKey(const Key('other-study-13')), findsNothing);
     expect(find.byKey(const Key('blood-analysis-3')), findsNothing);
@@ -244,7 +246,7 @@ void main() {
     expect(find.text('Todavía no tenés estudios guardados.'), findsOneWidget);
 
     api.analyses = [analysis(1, '2026-10-10', 'laboratorio.pdf', 3148, 5)];
-    await tester.drag(find.byType(ListView), const Offset(0, 400));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 400));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('blood-analysis-1')), findsOneWidget);
     expect(api.calls, 3);
@@ -559,6 +561,31 @@ BloodAnalysis pendingAnalysis({required int resultId, required String value}) =>
     );
 
 class _AnalysisHistoryApi extends CiclaApiClient {
+  @override
+  Future<MedicalHistoryData> getMedicalHistorySummary({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String> categories = const [],
+  }) async => overviewProjection(
+    await getMedicalHistory(from: from, to: to, categories: categories),
+  );
+  @override
+  Future<StudyPageData> getStudyPage({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String> categories = const [],
+    int limit = 20,
+    String? cursor,
+  }) async {
+    await getBloodAnalyses();
+    return pageProjection(
+      await getMedicalHistory(from: from, to: to, categories: categories),
+      limit: limit,
+      cursor: cursor,
+      pendingCount: (await getPendingBloodAnalyses()).length,
+    );
+  }
+
   _AnalysisHistoryApi()
     : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
 
@@ -619,9 +646,10 @@ class _AnalysisHistoryApi extends CiclaApiClient {
   }) async {
     historyQueries.add((from: from, to: to, categories: categories.toList()));
     bool included(DateTime? date, String category) =>
-        date != null &&
-        (from == null || !date.isBefore(from)) &&
-        (to == null || !date.isAfter(to)) &&
+        (date == null
+            ? from == null && to == null
+            : (from == null || !date.isBefore(from)) &&
+                  (to == null || !date.isAfter(to))) &&
         (categories.isEmpty || categories.contains(category));
     return MedicalHistoryData(
       currentContraceptive: null,
@@ -632,14 +660,14 @@ class _AnalysisHistoryApi extends CiclaApiClient {
           if (included(analysis.date, 'BLOOD_ANALYSIS'))
             MedicalHistoryStudyData(
               type: 'BLOOD_ANALYSIS',
-              date: analysis.date!,
+              date: analysis.date,
               analysis: analysis,
             ),
         for (final study in otherStudies)
           if (included(study.studyDate, study.category?.code ?? ''))
             MedicalHistoryStudyData(
               type: 'OTHER_STUDY',
-              date: study.studyDate!,
+              date: study.studyDate,
               otherStudy: study,
             ),
       ],

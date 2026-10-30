@@ -368,7 +368,11 @@ class _Backend {
       ),
       _analysis(99, [_result(999, 'Borrador', 'glucose')], confirmed: false),
     ];
-    if (path == '/api/medical-history') {
+    if ({
+      '/api/medical-history',
+      '/api/medical-history/summary',
+      '/api/medical-history/studies',
+    }.contains(path)) {
       return _json(
         medicalHistoryJson(
           currentContraceptive: null,
@@ -399,16 +403,24 @@ class _Backend {
     }
     if (path == '/api/biomarkers/glucose/evolution') {
       return _json(
-        _evolution('glucose', [
-          _measurement(501, 47, ineligible: ineligibleGlucose),
-          _measurement(502, 58, ineligible: ineligibleGlucose),
-          _measurement(999, 99, ineligible: ineligibleGlucose),
-        ]),
+        filterTestEvolutionJson(
+          _evolution('glucose', [
+            _measurement(501, 47, ineligible: ineligibleGlucose),
+            if (!removeOctoberResult)
+              _measurement(502, 58, ineligible: ineligibleGlucose),
+          ]),
+          request.url,
+        ),
         status: failGlucose ? 500 : 200,
       );
     }
     if (path == '/api/biomarkers/tsh/evolution') {
-      return _json(_evolution('tsh', [_measurement(601, 47, tsh: true)]));
+      return _json(
+        filterTestEvolutionJson(
+          _evolution('tsh', [_measurement(601, 47, tsh: true)]),
+          request.url,
+        ),
+      );
     }
     throw StateError('Unexpected request: $path');
   }

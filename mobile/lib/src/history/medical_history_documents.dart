@@ -6,6 +6,9 @@ import 'medical_history_state.dart';
 
 extension MedicalHistoryStudyEntry on MedicalHistoryStudy {
   StudyListEntry get entry => switch (this) {
+    MedicalHistoryProjectedStudy(:final summary) => StudyListEntry.summary(
+      summary,
+    ),
     MedicalHistoryBloodAnalysis(:final analysis) => StudyListEntry.analysis(
       analysis,
     ),
@@ -13,9 +16,9 @@ extension MedicalHistoryStudyEntry on MedicalHistoryStudy {
   };
 }
 
-Key _historyKey(StudyListEntry entry) => entry.analysis != null
-    ? Key('history-document-bloodAnalysis-${entry.analysis!.id}')
-    : Key('history-document-otherStudy-${entry.other!.id}');
+Key historyStudyKey(StudyListEntry entry) => entry.isAnalysis
+    ? Key('history-document-bloodAnalysis-${entry.id}')
+    : Key('history-document-otherStudy-${entry.id}');
 
 /// The history's studies, as one card or grouped by year with [byYear].
 class MedicalHistoryDocuments extends StatelessWidget {
@@ -46,9 +49,13 @@ class MedicalHistoryDocuments extends StatelessWidget {
         ? StudyYearSections(
             entries: entries,
             onOpen: onOpen,
-            keyOf: _historyKey,
+            keyOf: historyStudyKey,
           )
-        : StudyListCard(entries: entries, onOpen: onOpen, keyOf: _historyKey);
+        : StudyListCard(
+            entries: entries,
+            onOpen: onOpen,
+            keyOf: historyStudyKey,
+          );
   }
 }
 

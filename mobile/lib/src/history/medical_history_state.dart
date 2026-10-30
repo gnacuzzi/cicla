@@ -105,6 +105,30 @@ class MedicalHistoryOtherStudy extends MedicalHistoryStudy {
   BloodAnalysisDocument get document => study.document;
 }
 
+class MedicalHistoryProjectedStudy extends MedicalHistoryStudy {
+  const MedicalHistoryProjectedStudy(this.summary);
+  final StudySummaryData summary;
+  @override
+  MedicalHistoryRecordId get identity => (
+    type: summary.isAnalysis
+        ? MedicalHistoryRecordType.bloodAnalysis
+        : MedicalHistoryRecordType.otherStudy,
+    id: summary.id,
+  );
+  @override
+  DateTime? get date => summary.date;
+  @override
+  BloodAnalysisDocument get document => summary.document;
+  @override
+  MedicalHistoryStudyCategory? get category => summary.isAnalysis
+      ? MedicalHistoryStudyCategory.bloodAnalysis
+      : summary.otherStudy?.category == null
+      ? null
+      : MedicalHistoryStudyCategory.values.firstWhere(
+          (c) => c.otherStudyCategory == summary.otherStudy!.category,
+        );
+}
+
 class MedicalHistoryMenstruation {
   MedicalHistoryMenstruation({
     required this.period,
@@ -128,12 +152,15 @@ class MedicalHistorySnapshot {
     required List<MedicalHistoryMenstruation> menstruations,
     required List<MedicalHistoryStudy> studies,
     required List<MedicalHistoryBiomarker> biomarkers,
-  }) : menstruations = List.unmodifiable(menstruations),
+    int? studyCount,
+  }) : studyCount = studyCount ?? studies.length,
+       menstruations = List.unmodifiable(menstruations),
        studies = List.unmodifiable(studies),
        biomarkerSummaries = List.unmodifiable(biomarkers);
 
   factory MedicalHistorySnapshot.fromData(MedicalHistoryData data) =>
       MedicalHistorySnapshot(
+        studyCount: data.studyCount,
         currentContraceptive: data.currentContraceptive,
         menstruations: [
           for (final menstruation in data.menstruations)
@@ -144,6 +171,8 @@ class MedicalHistorySnapshot {
             ),
         ],
         studies: [
+          for (final summary in data.studySummaries)
+            MedicalHistoryProjectedStudy(summary),
           for (final study in data.studies)
             switch (study.type) {
               'BLOOD_ANALYSIS' => MedicalHistoryBloodAnalysis(
@@ -174,6 +203,7 @@ class MedicalHistorySnapshot {
   final ContraceptiveSelection? currentContraceptive;
   final List<MedicalHistoryMenstruation> menstruations;
   final List<MedicalHistoryStudy> studies;
+  final int studyCount;
   final List<MedicalHistoryBiomarker> biomarkerSummaries;
 
   Map<String, String> get biomarkers => Map.unmodifiable({
@@ -185,6 +215,12 @@ class MedicalHistorySnapshot {
 
   /// Restricts the detailed evolution to documents present in this server view.
   BiomarkerEvolution restrictEvolution(BiomarkerEvolution evolution) {
+    if (studyCount != studies.length ||
+        studies.any((s) => s is MedicalHistoryProjectedStudy)) {
+      throw StateError(
+        'La evolución requiere el filtro del servidor, no una página de estudios.',
+      );
+    }
     final allowed = <({int analysisId, int resultId})>{
       for (final study in studies.whereType<MedicalHistoryBloodAnalysis>())
         for (final result in study.analysis.results)

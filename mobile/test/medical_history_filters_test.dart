@@ -471,7 +471,7 @@ void main() {
         findsOneWidget,
       );
       // Load, filter and clear share a single controller.
-      expect(api.periodCalls, 3);
+      expect(api.periodCalls, 4);
     },
   );
 
@@ -490,6 +490,30 @@ void main() {
 }
 
 class _Api extends CiclaApiClient {
+  @override
+  Future<MedicalHistoryData> getMedicalHistorySummary({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String> categories = const [],
+  }) async => overviewProjection(
+    await getMedicalHistory(from: from, to: to, categories: categories),
+  );
+  @override
+  Future<StudyPageData> getStudyPage({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String> categories = const [],
+    int limit = 20,
+    String? cursor,
+  }) async {
+    return pageProjection(
+      await getMedicalHistory(from: from, to: to, categories: categories),
+      limit: limit,
+      cursor: cursor,
+      pendingCount: 0,
+    );
+  }
+
   _Api() : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
   int periodCalls = 0;
   final periodRanges = <(DateTime, DateTime)>[];
@@ -583,44 +607,51 @@ class _Api extends CiclaApiClient {
   ];
 
   @override
-  Future<BiomarkerEvolution> getBiomarkerEvolution(String code) async =>
-      BiomarkerEvolution.fromJson({
-        'biomarker': {'code': 'HGB', 'displayName': 'Hemoglobina'},
-        'measurements': [
-          for (var id = 1; id <= 3; id++)
-            {
-              'resultId': id + 10,
-              'analysisId': id,
-              'analysisDate': _analysis(id).analysisDate,
-              'originalName': 'Hemoglobina',
-              'value': '12',
-              'valueType': 'NUMERIC',
-              'unit': 'g/dL',
-              'classification': 'UNCLASSIFIED',
-              'classificationReason': 'MISSING_REFERENCE_RANGE',
-              'document': {'fileName': 'blood-$id.pdf'},
-              'plot': {
-                'eligibility': 'ELIGIBLE',
-                'seriesKey': 'HGB|g/dL',
-                'exclusionReason': null,
-              },
-            },
-        ],
-        'series': [
+  Future<BiomarkerEvolution> getBiomarkerEvolution(
+    String code, {
+    DateTime? from,
+    DateTime? to,
+  }) async => filterTestEvolution(
+    BiomarkerEvolution.fromJson({
+      'biomarker': {'code': 'HGB', 'displayName': 'Hemoglobina'},
+      'measurements': [
+        for (var id = 1; id <= 3; id++)
           {
-            'key': 'HGB|g/dL',
+            'resultId': id + 10,
+            'analysisId': id,
+            'analysisDate': _analysis(id).analysisDate,
+            'originalName': 'Hemoglobina',
+            'value': '12',
+            'valueType': 'NUMERIC',
             'unit': 'g/dL',
-            'points': [
-              for (var id = 1; id <= 3; id++)
-                {
-                  'resultId': id + 10,
-                  'analysisDate': _analysis(id).analysisDate,
-                  'numericValue': 12,
-                },
-            ],
+            'classification': 'UNCLASSIFIED',
+            'classificationReason': 'MISSING_REFERENCE_RANGE',
+            'document': {'fileName': 'blood-$id.pdf'},
+            'plot': {
+              'eligibility': 'ELIGIBLE',
+              'seriesKey': 'HGB|g/dL',
+              'exclusionReason': null,
+            },
           },
-        ],
-      });
+      ],
+      'series': [
+        {
+          'key': 'HGB|g/dL',
+          'unit': 'g/dL',
+          'points': [
+            for (var id = 1; id <= 3; id++)
+              {
+                'resultId': id + 10,
+                'analysisDate': _analysis(id).analysisDate,
+                'numericValue': 12,
+              },
+          ],
+        },
+      ],
+    }),
+    from,
+    to,
+  );
 }
 
 BloodAnalysisDocument _document(int id) => BloodAnalysisDocument(
@@ -675,7 +706,11 @@ class _ManyApi extends _Api {
   Future<BloodAnalysis> getBloodAnalysis(int id) async => _manyAnalysis(id);
 
   @override
-  Future<BiomarkerEvolution> getBiomarkerEvolution(String code) async {
+  Future<BiomarkerEvolution> getBiomarkerEvolution(
+    String code, {
+    DateTime? from,
+    DateTime? to,
+  }) async {
     final id = code.codeUnitAt(0) - 'A'.codeUnitAt(0) + 1;
     final analysis = _manyAnalysis(id);
     return BiomarkerEvolution.fromJson({

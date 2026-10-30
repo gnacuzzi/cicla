@@ -6,7 +6,16 @@ import '../api/cicla_api_client.dart';
 import 'medical_history_state.dart';
 
 class MedicalHistoryController extends ChangeNotifier {
-  MedicalHistoryController({required this.apiClient});
+  MedicalHistoryController({required this.apiClient}) {
+    apiClient.sessionRevision.addListener(_sessionChanged);
+  }
+
+  void _sessionChanged() {
+    if (_disposed) return;
+    _loadVersion++;
+    _state = const MedicalHistoryState.initial();
+    notifyListeners();
+  }
 
   final CiclaApiClient apiClient;
   MedicalHistoryState _state = const MedicalHistoryState.initial();
@@ -29,7 +38,7 @@ class MedicalHistoryController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final data = await apiClient.getMedicalHistory(
+      final data = await apiClient.getMedicalHistorySummary(
         from: filters.dateRange?.from,
         to: filters.dateRange?.to,
         categories: filters.studyCategories.map((category) => category.code),
@@ -46,6 +55,7 @@ class MedicalHistoryController extends ChangeNotifier {
 
   @override
   void dispose() {
+    apiClient.sessionRevision.removeListener(_sessionChanged);
     _disposed = true;
     _loadVersion++;
     super.dispose();

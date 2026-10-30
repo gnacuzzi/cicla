@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../api/cicla_api_client.dart';
 import '../history/medical_history_filters.dart';
 import '../history/medical_history_state.dart';
-import '../theme/cicla_feedback_panel.dart';
+import '../history/study_page_controller.dart';
+import '../history/paged_studies_view.dart';
 import '../theme/cicla_theme.dart';
 import 'blood_analysis_upload_screen.dart';
 import 'pending_analyses_screen.dart';
@@ -30,82 +31,40 @@ class BloodAnalysisHistoryScreen extends StatefulWidget {
 
 class _BloodAnalysisHistoryScreenState
     extends State<BloodAnalysisHistoryScreen> {
-  List<StudyListEntry> _studies = [];
-  int _pendingCount = 0;
+  late StudyPageController _pages;
   MedicalHistoryFilters _filters = const MedicalHistoryFilters.none();
-  bool _loading = true;
-  bool _failed = false;
 
   @override
   void initState() {
     super.initState();
+    _pages = StudyPageController(apiClient: widget.apiClient);
     widget.refresh?.addListener(_load);
     _load();
   }
 
   @override
+  void didUpdateWidget(covariant BloodAnalysisHistoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refresh != widget.refresh) {
+      oldWidget.refresh?.removeListener(_load);
+      widget.refresh?.addListener(_load);
+    }
+    if (oldWidget.apiClient != widget.apiClient) {
+      _pages.dispose();
+      _pages = StudyPageController(apiClient: widget.apiClient);
+      _filters = const MedicalHistoryFilters.none();
+      _load();
+    }
+  }
+
+  @override
   void dispose() {
+    _pages.dispose();
     widget.refresh?.removeListener(_load);
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _failed = false;
-    });
-    try {
-      final loaded = await Future.wait<Object>([
-        _loadStudies(_filters),
-        widget.apiClient.getPendingBloodAnalyses(),
-      ]);
-      final studies = loaded[0] as List<StudyListEntry>;
-      final pendingCount = (loaded[1] as List<BloodAnalysis>).length;
-      if (mounted) {
-        setState(() {
-          _studies = studies;
-          _pendingCount = pendingCount;
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  /// With filters, the backend filters by date and type, as in Historia.
-  Future<List<StudyListEntry>> _loadStudies(
-    MedicalHistoryFilters filters,
-  ) async {
-    final List<StudyListEntry> studies;
-    if (filters.isActive) {
-      final history = await widget.apiClient.getMedicalHistory(
-        from: filters.dateRange?.from,
-        to: filters.dateRange?.to,
-        categories: filters.studyCategories.map((type) => type.code),
-      );
-      studies = [
-        for (final study in history.studies)
-          if (study.analysis case final analysis?)
-            StudyListEntry.analysis(analysis)
-          else if (study.otherStudy case final other?)
-            StudyListEntry.other(other),
-      ];
-    } else {
-      final loaded = await Future.wait<Object>([
-        widget.apiClient.getBloodAnalyses(),
-        widget.apiClient.getOtherStudies(),
-      ]);
-      studies = [
-        for (final analysis in loaded[0] as List<BloodAnalysis>)
-          StudyListEntry.analysis(analysis),
-        for (final study in loaded[1] as List<OtherStudy>)
-          StudyListEntry.other(study),
-      ];
-    }
-    return studies..sort(StudyListEntry.newestFirst);
-  }
+  Future<void> _load() => _pages.load(_filters);
 
   void _filter(MedicalHistoryFilters filters) {
     setState(() => _filters = filters);
@@ -118,7 +77,6 @@ class _BloodAnalysisHistoryScreenState
   Future<void> _open(StudyListEntry entry) async {
     final deleted = await openStudyDetail(context, widget.apiClient, entry);
     if (!mounted) return;
-    await _load();
     if (mounted && deleted == true) _showDeleted();
   }
 
@@ -147,6 +105,7 @@ class _BloodAnalysisHistoryScreenState
     await _load();
     if (mounted && result is BloodAnalysis) {
       await _open(StudyListEntry.analysis(result));
+      if (mounted) await _load();
     }
   }
 
@@ -157,98 +116,67 @@ class _BloodAnalysisHistoryScreenState
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            'Estudios',
-                            style: Theme.of(context).textTheme.headlineMedium,
-                          ),
+            child: PagedStudiesView(
+              controller: _pages,
+              onOpen: _open,
+              header: () => [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          'Estudios',
+                          style: Theme.of(context).textTheme.headlineMedium,
                         ),
                       ),
-                      MedicalHistoryFilterButton(
-                        filters: _filters,
-                        onApply: _filter,
-                        title: 'Filtrar estudios',
-                        withStudyTypes: true,
-                      ),
-                      const SizedBox(width: CiclaSpace.xs),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: CiclaColors.primary.withValues(
-                                alpha: 0.28,
-                              ),
-                              blurRadius: 20,
-                              offset: const Offset(0, 8),
-                            ),
-                          ],
-                        ),
-                        child: IconButton.filled(
-                          key: const Key('open-analysis-upload'),
-                          tooltip: 'Cargar estudio',
-                          onPressed: _openUpload,
-                          style: IconButton.styleFrom(
-                            minimumSize: const Size(48, 48),
-                          ),
-                          icon: const Icon(Icons.add_rounded),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: CiclaSpace.md),
-                  if (_filters.isActive) ...[
-                    MedicalHistoryActiveFilters(
+                    ),
+                    MedicalHistoryFilterButton(
                       filters: _filters,
                       onApply: _filter,
+                      title: 'Filtrar estudios',
+                      withStudyTypes: true,
                     ),
-                    const SizedBox(height: CiclaSpace.md),
+                    const SizedBox(width: CiclaSpace.xs),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: CiclaColors.primary.withValues(alpha: 0.28),
+                            blurRadius: 20,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: IconButton.filled(
+                        key: const Key('open-analysis-upload'),
+                        tooltip: 'Cargar estudio',
+                        onPressed: _openUpload,
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                        ),
+                        icon: const Icon(Icons.add_rounded),
+                      ),
+                    ),
                   ],
-                  if (_loading)
-                    const Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  else if (_failed)
-                    CiclaFeedbackPanel(
-                      icon: Icons.cloud_off_outlined,
-                      title: 'No pudimos cargar tus estudios.',
-                      description: 'Revisá tu conexión e intentá de nuevo.',
-                      actionLabel: 'Reintentar',
-                      onAction: _load,
-                    )
-                  else ...[
-                    if (_pendingCount > 0) ...[
-                      _PendingBanner(count: _pendingCount, onTap: _openPending),
-                      const SizedBox(height: CiclaSpace.md),
-                    ],
-                    if (_studies.isEmpty && _filters.isActive)
-                      const CiclaFeedbackPanel(
-                        icon: Icons.filter_alt_off_outlined,
-                        title: 'No hay estudios para los filtros elegidos.',
-                        description: 'Probá con otras fechas o tipos, o quitá los filtros.',
-                      )
-                    else if (_studies.isEmpty)
-                      const CiclaFeedbackPanel(
-                        icon: Icons.biotech_outlined,
-                        title: 'Todavía no tenés estudios guardados.',
-                        description: 'Cargá un estudio con el botón +. Tus análisis confirmados y otros PDFs van a aparecer acá.',
-                      )
-                    else
-                      StudyYearSections(entries: _studies, onOpen: _open),
-                  ],
+                ),
+                const SizedBox(height: CiclaSpace.md),
+                if (_filters.isActive) ...[
+                  MedicalHistoryActiveFilters(
+                    filters: _filters,
+                    onApply: _filter,
+                  ),
+                  const SizedBox(height: CiclaSpace.md),
                 ],
-              ),
+                if (_pages.pendingCount > 0) ...[
+                  _PendingBanner(
+                    count: _pages.pendingCount,
+                    onTap: _openPending,
+                  ),
+                  const SizedBox(height: CiclaSpace.md),
+                ],
+              ],
             ),
           ),
         ),

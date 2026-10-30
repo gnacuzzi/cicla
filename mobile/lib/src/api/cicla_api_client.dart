@@ -16,10 +16,14 @@ class CiclaApiClient {
   final http.Client _httpClient;
 
   String? _accessToken;
+  final ValueNotifier<int> _sessionRevision = ValueNotifier(0);
+  ValueListenable<int> get sessionRevision => _sessionRevision;
   VoidCallback? onSessionExpired;
 
   void setAccessToken(String? value) {
+    if (_accessToken == value) return;
     _accessToken = value;
+    _sessionRevision.value++;
   }
 
   void _requireSecureTransport() {
@@ -136,6 +140,72 @@ class CiclaApiClient {
       );
     }
     return MedicalHistoryData.fromJson(
+      jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>,
+    );
+  }
+
+  Future<MedicalHistoryData> getMedicalHistorySummary({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String> categories = const [],
+  }) async {
+    final query = <String, String>{
+      if (from != null) 'from': _formatDate(from),
+      if (to != null) 'to': _formatDate(to),
+      if (categories.isNotEmpty) 'categories': categories.join(','),
+    };
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(
+        config.medicalHistoryUri.replace(
+          path: '/api/medical-history/summary',
+          queryParameters: query,
+        ),
+        headers: headers,
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw CiclaApiException.fromResponse(
+        response,
+        fallbackMessage:
+            'No pudimos cargar tu historia médica. Intentá de nuevo.',
+      );
+    }
+    return MedicalHistoryData.fromJson(
+      jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>,
+    );
+  }
+
+  Future<StudyPageData> getStudyPage({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String> categories = const [],
+    int limit = 20,
+    String? cursor,
+  }) async {
+    final response = await _personalRequest(
+      (headers) => _httpClient.get(
+        config.medicalHistoryUri.replace(
+          path: '/api/medical-history/studies',
+          queryParameters: {
+            if (from != null) 'from': _formatDate(from),
+            if (to != null) 'to': _formatDate(to),
+            if (categories.isNotEmpty) 'categories': categories.join(','),
+            'limit': '$limit',
+            'cursor': ?cursor,
+          },
+        ),
+        headers: headers,
+      ),
+    );
+    if (response.statusCode != 200) {
+      final error = _errorBody(response);
+      throw CiclaApiException(
+        error?['message'] as String? ?? 'No pudimos cargar tus estudios.',
+        errorCode: error?['code'] as String?,
+        statusCode: response.statusCode,
+      );
+    }
+    return StudyPageData.fromJson(
       jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>,
     );
   }
@@ -524,10 +594,23 @@ class CiclaApiClient {
         .toList();
   }
 
-  Future<BiomarkerEvolution> getBiomarkerEvolution(String code) async {
+  Future<BiomarkerEvolution> getBiomarkerEvolution(
+    String code, {
+    DateTime? from,
+    DateTime? to,
+  }) async {
     final response = await _personalRequest(
-      (headers) =>
-          _httpClient.get(config.biomarkerEvolutionUri(code), headers: headers),
+      (headers) => _httpClient.get(
+        config
+            .biomarkerEvolutionUri(code)
+            .replace(
+              queryParameters: {
+                if (from != null) 'from': _formatDate(from),
+                if (to != null) 'to': _formatDate(to),
+              },
+            ),
+        headers: headers,
+      ),
     );
     if (response.statusCode != 200) {
       throw const CiclaApiException(
@@ -1152,14 +1235,78 @@ class PeriodDateRange {
   final DateTime end;
 }
 
+class StudySummaryData {
+  const StudySummaryData({
+    required this.type,
+    required this.id,
+    required this.date,
+    required this.document,
+    required this.resultCount,
+    this.otherStudy,
+  });
+  final String type;
+  final int id;
+  final DateTime? date;
+  final BloodAnalysisDocument document;
+  final int resultCount;
+  final OtherStudy? otherStudy;
+  bool get isAnalysis => type == 'BLOOD_ANALYSIS';
+  factory StudySummaryData.fromJson(Map<String, dynamic> json) {
+    if (!{'BLOOD_ANALYSIS', 'OTHER_STUDY'}.contains(json['type'])) {
+      throw const FormatException('Tipo de estudio inválido.');
+    }
+    return StudySummaryData(
+      type: json['type'] as String,
+      id: json['id'] as int,
+      date: json['date'] == null
+          ? null
+          : parseClinicalDate(json['date'] as String),
+      document: BloodAnalysisDocument.fromJson(
+        json['document'] as Map<String, dynamic>,
+      ),
+      resultCount: json['resultCount'] as int,
+      otherStudy: json['otherStudy'] == null
+          ? null
+          : OtherStudy.fromJson(json['otherStudy'] as Map<String, dynamic>),
+    );
+  }
+}
+
+class StudyPageData {
+  const StudyPageData({
+    required this.items,
+    required this.total,
+    required this.nextCursor,
+    required this.pendingCount,
+  });
+  final List<StudySummaryData> items;
+  final int total;
+  final String? nextCursor;
+  final int pendingCount;
+  factory StudyPageData.fromJson(Map<String, dynamic> json) => StudyPageData(
+    items: (json['items'] as List<dynamic>)
+        .map((v) => StudySummaryData.fromJson(v as Map<String, dynamic>))
+        .toList(),
+    total: json['total'] as int,
+    nextCursor: json['nextCursor'] as String?,
+    pendingCount: json['pendingCount'] as int,
+  );
+}
+
 class MedicalHistoryData {
   const MedicalHistoryData({
     required this.currentContraceptive,
     required this.menstruations,
     required this.studies,
     required this.biomarkers,
+    this.studySummaries = const [],
+    this.studyCount,
+    this.pendingCount = 0,
   });
 
+  final List<StudySummaryData> studySummaries;
+  final int? studyCount;
+  final int pendingCount;
   final ContraceptiveSelection? currentContraceptive;
   final List<MedicalHistoryMenstruationData> menstruations;
   final List<MedicalHistoryStudyData> studies;
@@ -1167,6 +1314,11 @@ class MedicalHistoryData {
 
   factory MedicalHistoryData.fromJson(Map<String, dynamic> json) =>
       MedicalHistoryData(
+        studySummaries: (json['studySummaries'] as List<dynamic>? ?? const [])
+            .map((v) => StudySummaryData.fromJson(v as Map<String, dynamic>))
+            .toList(),
+        studyCount: json['studyCount'] as int?,
+        pendingCount: json['pendingCount'] as int? ?? 0,
         currentContraceptive: json['currentContraceptive'] == null
             ? null
             : ContraceptiveSelection.fromJson(
@@ -1179,7 +1331,7 @@ class MedicalHistoryData {
               ),
             )
             .toList(),
-        studies: (json['studies'] as List<dynamic>)
+        studies: (json['studies'] as List<dynamic>? ?? const [])
             .map(
               (item) => MedicalHistoryStudyData.fromJson(
                 item as Map<String, dynamic>,

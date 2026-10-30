@@ -181,15 +181,19 @@ Map<String, dynamic> medicalHistoryJson({
             (b['latestDate'] as String).compareTo(a['latestDate'] as String),
       );
 
-  return {
-    'currentContraceptive': currentContraceptive,
-    'menstruations': [
-      for (final period in selectedPeriods.take(3))
-        _menstruationJson(period, symptoms),
-    ],
-    'studies': studies,
-    'biomarkers': biomarkers,
-  };
+  return historyContractJson(
+    {
+      'currentContraceptive': currentContraceptive,
+      'menstruations': [
+        for (final period in selectedPeriods.take(3))
+          _menstruationJson(period, symptoms),
+      ],
+      'studies': studies,
+      'biomarkers': biomarkers,
+    },
+    requestUri,
+    pendingCount: analyses.where((a) => a['status'] == 'PENDING_REVIEW').length,
+  );
 }
 
 int _newestNullableFirst(DateTime? a, DateTime? b) {
@@ -333,3 +337,154 @@ DateTime? _optionalDate(String? value) =>
     value == null ? null : DateTime.parse(value);
 String _key(DateTime date) =>
     '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+// Adapters for the additive summary/page contracts, derived only from synthetic fixtures.
+StudySummaryData studyProjection(MedicalHistoryStudyData s) => StudySummaryData(
+  type: s.type,
+  id: s.analysis?.id ?? s.otherStudy!.id,
+  date: s.date,
+  document: s.analysis?.document ?? s.otherStudy!.document,
+  resultCount: s.analysis?.results.length ?? 0,
+  otherStudy: s.otherStudy,
+);
+
+MedicalHistoryData overviewProjection(MedicalHistoryData data) =>
+    MedicalHistoryData(
+      currentContraceptive: data.currentContraceptive,
+      menstruations: data.menstruations,
+      studies: const [],
+      biomarkers: data.biomarkers,
+      studySummaries: data.studies.take(3).map(studyProjection).toList(),
+      studyCount: data.studies.length,
+    );
+
+StudyPageData pageProjection(
+  MedicalHistoryData data, {
+  int limit = 20,
+  String? cursor,
+  int pendingCount = 0,
+}) {
+  final rows = data.studies.map(studyProjection).toList()
+    ..sort((a, b) {
+      final date = _newestNullableFirst(a.date, b.date);
+      if (date != 0) return date;
+      final type = a.type.compareTo(b.type);
+      return type != 0 ? type : b.id.compareTo(a.id);
+    });
+  final start = cursor == null ? 0 : int.parse(cursor);
+  final end = (start + limit).clamp(0, rows.length);
+  return StudyPageData(
+    items: rows.sublist(start, end),
+    total: rows.length,
+    nextCursor: end < rows.length ? '$end' : null,
+    pendingCount: pendingCount,
+  );
+}
+
+Map<String, dynamic> historyContractJson(
+  Map<String, dynamic> full,
+  Uri uri, {
+  int pendingCount = 0,
+}) {
+  if (uri.path == '/api/medical-history') return full;
+  final rows =
+      (full['studies'] as List).cast<Map<String, dynamic>>().map((s) {
+        final analysis = s['analysis'] as Map<String, dynamic>?;
+        final other = s['otherStudy'] as Map<String, dynamic>?;
+        return <String, dynamic>{
+          'type': s['type'],
+          'id': analysis?['id'] ?? other!['id'],
+          'date': s['date'],
+          'document': analysis?['document'] ?? other!['document'],
+          'resultCount': (analysis?['results'] as List? ?? const []).length,
+          'otherStudy': other,
+        };
+      }).toList()..sort((a, b) {
+        final date = _newestNullableFirst(
+          _optionalDate(a['date'] as String?),
+          _optionalDate(b['date'] as String?),
+        );
+        if (date != 0) return date;
+        final type = (a['type'] as String).compareTo(b['type'] as String);
+        return type != 0 ? type : (b['id'] as int).compareTo(a['id'] as int);
+      });
+  if (uri.path.endsWith('/summary')) {
+    return {
+      'currentContraceptive': full['currentContraceptive'],
+      'menstruations': full['menstruations'],
+      'biomarkers': full['biomarkers'],
+      'studySummaries': rows.take(3).toList(),
+      'studyCount': rows.length,
+      'pendingCount': pendingCount,
+    };
+  }
+  final start = int.parse(uri.queryParameters['cursor'] ?? '0');
+  final end = (start + int.parse(uri.queryParameters['limit'] ?? '20')).clamp(
+    0,
+    rows.length,
+  );
+  return {
+    'items': rows.sublist(start, end),
+    'total': rows.length,
+    'nextCursor': end < rows.length ? '$end' : null,
+    'pendingCount': pendingCount,
+  };
+}
+
+BiomarkerEvolution filterTestEvolution(
+  BiomarkerEvolution e,
+  DateTime? from,
+  DateTime? to,
+) {
+  final rows = e.measurements
+      .where(
+        (m) => m.date == null
+            ? from == null
+            : (from == null || !m.date!.isBefore(from)) &&
+                  (to == null || !m.date!.isAfter(to)),
+      )
+      .toList();
+  final ids = rows.map((m) => m.resultId).toSet();
+  return BiomarkerEvolution(
+    code: e.code,
+    displayName: e.displayName,
+    measurements: rows,
+    series: [
+      for (final s in e.series)
+        BiomarkerSeries(
+          key: s.key,
+          unit: s.unit,
+          points: s.points.where((p) => ids.contains(p.resultId)).toList(),
+        ),
+    ],
+  );
+}
+
+Map<String, dynamic> filterTestEvolutionJson(
+  Map<String, dynamic> data,
+  Uri uri,
+) {
+  final from = _optionalDate(uri.queryParameters['from']);
+  final to = _optionalDate(uri.queryParameters['to']);
+  final measurements = (data['measurements'] as List).where((value) {
+    final date = _optionalDate((value as Map)['analysisDate'] as String?);
+    return date == null
+        ? from == null
+        : (from == null || !date.isBefore(from)) &&
+              (to == null || !date.isAfter(to));
+  }).toList();
+  final ids = {for (final row in measurements) (row as Map)['resultId']};
+  return {
+    ...data,
+    'measurements': measurements,
+    'series': [
+      for (final s in data['series'] as List)
+        {
+          ...(s as Map<String, dynamic>),
+          'points': (s['points'] as List)
+              .where((p) => ids.contains((p as Map)['resultId']))
+              .toList(),
+        },
+    ],
+  };
+}

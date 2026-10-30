@@ -422,6 +422,30 @@ void main() {
 }
 
 class _CalendarApi extends CiclaApiClient {
+  @override
+  Future<MedicalHistoryData> getMedicalHistorySummary({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String> categories = const [],
+  }) async => overviewProjection(
+    await getMedicalHistory(from: from, to: to, categories: categories),
+  );
+  @override
+  Future<StudyPageData> getStudyPage({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String> categories = const [],
+    int limit = 20,
+    String? cursor,
+  }) async {
+    studyLoads++;
+    return pageProjection(
+      await getMedicalHistory(from: from, to: to, categories: categories),
+      limit: limit,
+      cursor: cursor,
+    );
+  }
+
   _CalendarApi({this.periods = const []}) : super(config: config);
   List<PeriodRegistration> periods;
   final List<DateTime> savedDates = [];
@@ -487,7 +511,6 @@ class _CalendarApi extends CiclaApiClient {
 
   @override
   Future<List<BloodAnalysis>> getPendingBloodAnalyses() async {
-    studyLoads++;
     return [];
   }
 

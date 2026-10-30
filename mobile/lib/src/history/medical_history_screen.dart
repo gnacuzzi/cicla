@@ -68,35 +68,15 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
     super.dispose();
   }
 
-  /// The evolution restricted to the history's PDFs. Except for the first
-  /// load, the history reloads too: an analysis may have changed meanwhile.
-  BiomarkerEvolutionLoader _evolutionLoader(String code) {
-    var first = true;
-    return () async {
-      if (!first) await _controller.load();
-      first = false;
-      var view = _controller.state.view;
-      if (view == null) {
-        throw const CiclaApiException(
-          'No pudimos actualizar tu historia médica.',
-        );
-      }
-      final evolution = await widget.apiClient.getBiomarkerEvolution(code);
-      final filters = _controller.state.filters;
-      if (filters.studyCategories.isNotEmpty &&
-          !filters.studyCategories.contains(
-            MedicalHistoryStudyCategory.bloodAnalysis,
-          )) {
-        view = MedicalHistorySnapshot.fromData(
-          await widget.apiClient.getMedicalHistory(
-            from: filters.dateRange?.from,
-            to: filters.dateRange?.to,
-          ),
-        );
-      }
-      return view.restrictEvolution(evolution);
-    };
-  }
+  /// Date filtering belongs to the backend and is independent of loaded study pages.
+  BiomarkerEvolutionLoader _evolutionLoader(String code) => () {
+    final range = _controller.state.filters.dateRange;
+    return widget.apiClient.getBiomarkerEvolution(
+      code,
+      from: range?.from,
+      to: range?.to,
+    );
+  };
 
   Future<void> _openBiomarker(MedicalHistoryBiomarker biomarker) async {
     await Navigator.of(context).push<void>(
@@ -144,6 +124,12 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
     }
   }
 
+  void _showDeleted() {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(const SnackBar(content: Text('Eliminamos el estudio.')));
+  }
+
   Future<void> _openStudy(StudyListEntry entry) async {
     final deleted = await openStudyDetail(context, widget.apiClient, entry);
     if (!mounted) return;
@@ -173,18 +159,26 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
     if (mounted) await _controller.load();
   }
 
-  void _openCollection(MedicalHistoryCollection collection) {
-    Navigator.of(context).push<void>(
+  Future<void> _openCollection(MedicalHistoryCollection collection) async {
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => MedicalHistoryCollectionScreen(
           collection: collection,
           controller: _controller,
           apiClient: widget.apiClient,
-          onOpenStudy: _openStudy,
+          onOpenStudy: (entry) async {
+            final deleted = await openStudyDetail(
+              context,
+              widget.apiClient,
+              entry,
+            );
+            if (mounted && deleted == true) _showDeleted();
+          },
           onOpenBiomarker: _openBiomarker,
         ),
       ),
     );
+    if (mounted) await _controller.load();
   }
 
   @override
@@ -323,7 +317,7 @@ class _MedicalHistoryScreenState extends State<MedicalHistoryScreen> {
                           onPressed: () => _openCollection(
                             MedicalHistoryCollection.documents,
                           ),
-                          child: Text('Ver todos (${view.studies.length})'),
+                          child: Text('Ver todos (${view.studyCount})'),
                         ),
                         child: MedicalHistoryDocuments(
                           studies: view.studies.take(3).toList(),

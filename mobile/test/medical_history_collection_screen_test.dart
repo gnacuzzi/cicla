@@ -74,7 +74,12 @@ void main() {
             findsNothing,
           );
           expect(content, findsNothing);
-          expect(controller.state.snapshot, isNull);
+          expect(
+            controller.state.snapshot,
+            collection == MedicalHistoryCollection.documents
+                ? isNotNull
+                : isNull,
+          );
 
           pending.completeError(
             const CiclaApiException('No se pudo consultar síntomas.'),
@@ -111,7 +116,10 @@ void main() {
             find.byKey(const Key('history-active-filters')),
             findsOneWidget,
           );
-          expect(api.studyCalls, 3);
+          expect(
+            api.studyCalls,
+            collection == MedicalHistoryCollection.documents ? 4 : 3,
+          );
           expect(tester.takeException(), isNull);
         },
       );
@@ -210,6 +218,30 @@ void main() {
 }
 
 class _Api extends CiclaApiClient {
+  @override
+  Future<MedicalHistoryData> getMedicalHistorySummary({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String> categories = const [],
+  }) async => overviewProjection(
+    await getMedicalHistory(from: from, to: to, categories: categories),
+  );
+  @override
+  Future<StudyPageData> getStudyPage({
+    DateTime? from,
+    DateTime? to,
+    Iterable<String> categories = const [],
+    int limit = 20,
+    String? cursor,
+  }) async {
+    return pageProjection(
+      await getMedicalHistory(from: from, to: to, categories: categories),
+      limit: limit,
+      cursor: cursor,
+      pendingCount: 0,
+    );
+  }
+
   _Api() : super(config: const AppConfig(apiBaseUrl: 'http://localhost:8080'));
 
   Future<List<SymptomRegistration>>? symptoms;

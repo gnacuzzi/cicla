@@ -9,7 +9,15 @@ import 'study_style.dart';
 
 /// One row of a study list: a confirmed analysis or another study.
 class StudyListEntry {
-  const StudyListEntry._({this.analysis, this.other, required this.date});
+  const StudyListEntry._({
+    this.analysis,
+    this.other,
+    this.summary,
+    required this.date,
+  });
+
+  StudyListEntry.summary(StudySummaryData value)
+    : this._(summary: value, other: value.otherStudy, date: value.date);
 
   StudyListEntry.analysis(BloodAnalysis analysis)
     : this._(analysis: analysis, date: analysis.date);
@@ -17,11 +25,14 @@ class StudyListEntry {
   StudyListEntry.other(OtherStudy study)
     : this._(other: study, date: study.studyDate);
 
+  final StudySummaryData? summary;
+  bool get isAnalysis => summary?.isAnalysis ?? (analysis != null);
+  int get id => summary?.id ?? analysis?.id ?? other!.id;
   final BloodAnalysis? analysis;
   final OtherStudy? other;
   final DateTime? date;
 
-  int get _id => analysis?.id ?? other!.id;
+  int get _id => id;
 
   StudyStyle get style => other?.style ?? StudyStyle.bloodAnalysis;
 
@@ -32,15 +43,13 @@ class StudyListEntry {
     final when = date == null
         ? 'Fecha sin informar'
         : '${date.day} de ${monthNames[date.month - 1]}';
-    final analysis = this.analysis;
-    if (analysis == null) return when;
-    final count = analysis.results.length;
+    if (!isAnalysis) return when;
+    final count = summary?.resultCount ?? analysis!.results.length;
     return '$when · $count ${count == 1 ? 'resultado' : 'resultados'}';
   }
 
-  Key get key => analysis != null
-      ? Key('blood-analysis-${analysis!.id}')
-      : Key('other-study-${other!.id}');
+  Key get key =>
+      isAnalysis ? Key('blood-analysis-$id') : Key('other-study-$id');
 
   /// Undated studies go last; ties keep the most recently created first.
   static int newestFirst(StudyListEntry a, StudyListEntry b) {
@@ -61,17 +70,9 @@ Future<bool?> openStudyDetail(
   StudyListEntry entry,
 ) => Navigator.of(context).push<bool>(
   MaterialPageRoute(
-    builder: (_) => switch (entry) {
-      StudyListEntry(analysis: final analysis?) => BloodAnalysisDetailScreen(
-        apiClient: apiClient,
-        analysisId: analysis.id,
-      ),
-      StudyListEntry(other: final study?) => OtherStudyDetailScreen(
-        apiClient: apiClient,
-        study: study,
-      ),
-      _ => throw StateError('Empty study entry'),
-    },
+    builder: (_) => entry.isAnalysis
+        ? BloodAnalysisDetailScreen(apiClient: apiClient, analysisId: entry.id)
+        : OtherStudyDetailScreen(apiClient: apiClient, study: entry.other!),
   ),
 );
 
