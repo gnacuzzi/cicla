@@ -280,7 +280,7 @@ void main() {
       await tester.tap(find.text('Reenviar correo de verificación'));
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('recibirás un correo de verificación'),
+        find.textContaining('intentaremos enviar un correo de verificación'),
         findsOneWidget,
       );
       expect(resends, 2);

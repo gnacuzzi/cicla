@@ -159,7 +159,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         const SizedBox(height: CiclaSpace.xs),
         Text(
           _requested
-              ? 'Si el email corresponde a una cuenta, recibirás un enlace para cambiar tu contraseña.'
+              ? 'Si el email corresponde a una cuenta, intentaremos enviar un enlace para cambiar tu contraseña.'
               : 'Ingresá tu email y te enviaremos un enlace para cambiar tu contraseña.',
           style: CiclaText.body.copyWith(color: CiclaColors.muted),
         ),

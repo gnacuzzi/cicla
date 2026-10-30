@@ -625,11 +625,36 @@ one. A crash after DB commit and before sending can leave a pending account
 without an email; explicit resend recovers it, without guaranteed queued delivery.
 Without SMTP no token/cooldown is reserved.
 
-M-13 step 06 remains pending: resend still sends inside its transaction. Its
-SMTP failures return controlled `503 MAIL_SEND_FAILED` and roll back token
-replacement, preserving the previous valid link. Password-reset delivery also
-retains its existing transaction behavior. These flows do not yet share the
-initial-registration separation.
+M-13 step 06 extends the same explicit `TransactionTemplate` boundary to
+verification resend and password-reset requests. Both outer methods use
+`Propagation.NEVER`: account lock, latest cooldown read and token replacement
+run inside the template; SMTP starts only after commit and resource cleanup.
+There is no annotated self-call relied on to end a transaction.
+
+A successful reservation replaces the prior token immediately, even if SMTP
+fails or the process stops before sending. The new token and its 60-second
+cooldown remain saved. There is no restoration of the prior link. After 60
+seconds, explicitly request another email; it creates a fresh token and cooldown.
+Expiration remains 24 hours for verification and 30 minutes for reset, measured
+from reservation, not from completion of delivery. No cleartext token/link is
+persisted, queued or logged; email payloads exist only in memory with redacted
+representations.
+
+API requests return their existing generic `202` for eligible, unknown,
+already-verified (verification only), cooling-down and failed-SMTP cases. Bodies
+and status do not disclose account existence or transport failure; acknowledgement
+does not promise inbox delivery. Web verification resend likewise keeps its
+generic `200`, and web reset requests keep generic `202`. An absent mailer still
+returns global `503 MAIL_NOT_CONFIGURED`. Database/commit failures do not send
+mail and roll back the reservation, preserving the previous token/cooldown.
+
+SMTP completion never updates DB state. A slow older email may arrive after a
+newer request or after its token was consumed, but cannot restore its old token,
+reset cooldown or overwrite the current token/consumption. Only the most recently
+reserved token is valid; mailbox arrival order is not authoritative. A process
+crash after commit has no automatic delivery guarantee and recovers through the
+same explicit retry. Synchronous SMTP can still affect response timing; this is
+not a guarantee against timing-based enumeration.
 Flutter allows 30 seconds for registration/resend to accommodate bounded SMTP
 operations. Without SMTP, resend returns `503 MAIL_NOT_CONFIGURED`.
 
@@ -638,8 +663,13 @@ they cover token hashing, expiry, one-time and concurrent use, GET safety, resen
 cooldown/replacement (including concurrent resends), committed registration after
 initial SMTP failure, subsequent recovery, local mode without SMTP, rollback at
 DB commit without sending, and a slow initial send that holds no DB transaction
-or account lock. Failed resend still rolls back its token change until step 06.
-Mailer tests check MIME HTML/text alternatives, escaping and sanitized errors.
+or account lock. Recovery integration tests cover both verification/reset:
+failed SMTP followed by recovery, abandoned committed reservation, exact cooldown,
+concurrent requests without holding the account lock during mail, delayed old
+success/failure after a newer token is consumed, expiration/single use and commit
+failure before delivery. Existing JDBC login/reset races and session revocation
+remain covered. Mailer tests check MIME HTML/text alternatives, escaping and
+sanitized errors.
 
 
 ## Patient login and persistent sessions (HU01.3)
@@ -748,9 +778,12 @@ trimming the password, hashes it through `PasswordHasher`, and delegates to the
 atomic DAO operation. Results distinguish pending, reset, used, expired, and
 invalid tokens; invalid passwords produce `VALIDATION_ERROR` field errors.
 
-Request and reset run in service transactions. A mail adapter failure rolls
-back token replacement. As with verification resends, SMTP and the database cannot
-commit atomically. `PasswordResetMailer` is a separate adapter contract; without
+Request uses a short explicit service transaction only for account lock,
+cooldown and token replacement, followed by SMTP outside that transaction. A
+transport failure preserves the committed replacement and returns the generic
+request acknowledgement; retry after 60 seconds. Reset itself remains
+transactional, atomically consuming the token, changing the hash and revoking
+sessions. SMTP and the database cannot commit atomically. `PasswordResetMailer` is a separate adapter contract; without
 an implementation requests return `MAIL_NOT_CONFIGURED`. The link origin is
 configured through `cicla.mail.password-reset-base-url`, falling back to the
 existing verification origin (default local `http://127.0.0.1:8080`);
@@ -760,12 +793,12 @@ delivery can expose timing differences between known and unknown accounts.
 With the existing `smtp` profile, `SmtpPasswordResetMailer` uses the same
 `JavaMailSender`, credentials, and sender identity as email verification. Recovery
 messages include HTML and plain-text alternatives, an escaped recovery link,
-and the 30-minute lifetime. SMTP errors return sanitized `MAIL_SEND_FAILED`.
+and the 30-minute lifetime. Adapters sanitize SMTP exceptions internally; request services keep the generic acknowledgement on delivery failure.
 
 `POST /api/auth/forgot-password` accepts `{"email":"ana@example.com"}` and
 returns `202 PASSWORD_RESET_REQUESTED` with a generic message for existing,
 unknown, and cooling-down accounts. Validation errors return `400` with
-`fieldErrors`; unavailable or failed mail delivery returns `503`.
+`fieldErrors`; an absent mailer returns `503 MAIL_NOT_CONFIGURED`. SMTP delivery failure after reservation keeps generic `202`, without rolling back the new token.
 `GET /api/auth/reset-password?token=...` inspects a token without consuming it.
 `POST /api/auth/reset-password` accepts `token` and `password`, returning
 `200 PASSWORD_RESET` after success, `400 INVALID_RESET_TOKEN` for an invalid

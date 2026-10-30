@@ -18,7 +18,7 @@ class InitialVerificationTest {
     private final VerificationMailer mailer = mock(VerificationMailer.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final VerificationServiceImpl service = new VerificationServiceImpl(dao, Optional.of(mailer), clock,
-            "http://127.0.0.1:8080");
+            "http://127.0.0.1:8080", mock(org.springframework.transaction.PlatformTransactionManager.class));
 
     @Test
     void preparationOnlySavesDigestAndDeliveryDoesNotWriteToDatabase() {
@@ -46,7 +46,7 @@ class InitialVerificationTest {
 
     @Test
     void withoutSmtpDoesNotIssueAnUnsendableToken() {
-        var local = new VerificationServiceImpl(dao, Optional.empty(), clock, "http://127.0.0.1:8080");
+        var local = new VerificationServiceImpl(dao, Optional.empty(), clock, "http://127.0.0.1:8080", mock(org.springframework.transaction.PlatformTransactionManager.class));
         assertTrue(local.prepareInitial(5L, "Ana", "ana@example.com").isEmpty());
         verifyNoInteractions(dao, mailer);
     }

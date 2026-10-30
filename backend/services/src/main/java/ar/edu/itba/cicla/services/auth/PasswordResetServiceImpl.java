@@ -24,6 +24,9 @@ import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class PasswordResetServiceImpl implements PasswordResetService {
@@ -38,10 +41,12 @@ public class PasswordResetServiceImpl implements PasswordResetService {
     private final Clock clock;
     private final String baseUrl;
     private final SecureRandom random = new SecureRandom();
+    private final TransactionTemplate transactions;
 
     public PasswordResetServiceImpl(PasswordResetDao repository, PasswordHasher encoder,
             Optional<PasswordResetMailer> mailer, Clock clock,
-            @Value("${cicla.mail.password-reset-base-url:${cicla.mail.verification-base-url:http://127.0.0.1:8080}}") String baseUrl) {
+            @Value("${cicla.mail.password-reset-base-url:${cicla.mail.verification-base-url:http://127.0.0.1:8080}}") String baseUrl,
+            PlatformTransactionManager transactionManager) {
         URI uri = URI.create(baseUrl);
         boolean local = "http".equals(uri.getScheme()) && uri.getHost() != null
                 && Set.of("localhost", "127.0.0.1", "[::1]").contains(uri.getHost());
@@ -54,10 +59,11 @@ public class PasswordResetServiceImpl implements PasswordResetService {
         this.mailer = mailer;
         this.clock = clock;
         this.baseUrl = baseUrl.replaceAll("/$", "");
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public void request(String email) {
         String normalized = email == null ? "" : email.strip().toLowerCase(Locale.ROOT);
         String error = normalized.isEmpty() ? "Debés completar el email."
@@ -66,17 +72,30 @@ public class PasswordResetServiceImpl implements PasswordResetService {
         if (error != null) throw validation("email", error);
         if (mailer.isEmpty()) throw new RegistrationException("MAIL_NOT_CONFIGURED",
                 "El envío de correos todavía no está disponible. Intentá más tarde.", Map.of());
-        var account = repository.lockAccount(normalized);
-        if (account.isEmpty()) return;
-        var saved = account.orElseThrow();
-        var now = clock.instant();
-        if (saved.sentAt() != null && saved.sentAt().plusSeconds(COOLDOWN_SECONDS).isAfter(now)) return;
-        byte[] bytes = new byte[32];
-        random.nextBytes(bytes);
-        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        repository.save(saved.patientId(), digest(token), now, now.plusSeconds(TOKEN_LIFETIME_SECONDS));
-        // An exception from the mail adapter rolls back the token replacement.
-        mailer.orElseThrow().send(normalized, saved.firstName(), baseUrl + "/reset-password?token=" + token);
+        var prepared = transactions.execute(status -> {
+            var account = repository.lockAccount(normalized);
+            if (account.isEmpty()) return null;
+            var saved = account.orElseThrow();
+            var now = clock.instant();
+            if (saved.sentAt() != null && saved.sentAt().plusSeconds(COOLDOWN_SECONDS).isAfter(now)) return null;
+            byte[] bytes = new byte[32];
+            random.nextBytes(bytes);
+            String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+            repository.save(saved.patientId(), digest(token), now, now.plusSeconds(TOKEN_LIFETIME_SECONDS));
+            return new ResetEmail(normalized, saved.firstName(), baseUrl + "/reset-password?token=" + token);
+        });
+        if (prepared == null) return;
+        try {
+            // El token/cooldown ya está confirmado; SMTP no retiene conexión ni lock de cuenta.
+            mailer.orElseThrow().send(prepared.email(), prepared.firstName(), prepared.link());
+        } catch (RuntimeException exception) {
+            // La misma respuesta genérica que una cuenta inexistente. Reintento tras 60 s.
+            // No restaurar tokens previos ni actualizar estado al finalizar un envío tardío.
+        }
+    }
+
+    private record ResetEmail(String email, String firstName, String link) {
+        @Override public String toString() { return "ResetEmail[redacted]"; }
     }
 
     @Override

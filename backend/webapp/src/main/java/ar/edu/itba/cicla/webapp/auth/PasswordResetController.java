@@ -24,7 +24,7 @@ public class PasswordResetController {
         service.request(request.email());
         return ResponseEntity.accepted().header("Cache-Control", "no-store").body(Map.of(
                 "code", "PASSWORD_RESET_REQUESTED",
-                "message", "Si el email corresponde a una cuenta, recibirás un enlace para cambiar tu contraseña."));
+                "message", "Si el email corresponde a una cuenta, intentaremos enviar un enlace para cambiar tu contraseña."));
     }
 
     @GetMapping("/reset-password")

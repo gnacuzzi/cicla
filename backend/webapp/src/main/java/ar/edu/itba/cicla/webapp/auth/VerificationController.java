@@ -41,7 +41,7 @@ public class VerificationController {
     public ResponseEntity<?> resendApi(@RequestBody ResendRequest request) {
         service.resend(request.email());
         return ResponseEntity.accepted().header("Cache-Control", "no-store").body(Map.of(
-                "code", "VERIFICATION_REQUESTED", "message", "Si tu cuenta está pendiente, recibirás un correo de verificación."));
+                "code", "VERIFICATION_REQUESTED", "message", "Si tu cuenta está pendiente, intentaremos enviar un correo de verificación."));
     }
 
     private ResponseEntity<String> html(int status, String body) {

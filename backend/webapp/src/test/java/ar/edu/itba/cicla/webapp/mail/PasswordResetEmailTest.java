@@ -85,6 +85,8 @@ class PasswordResetEmailTest {
                 .withBean(PasswordResetDao.class, () -> dao)
                 .withBean(PasswordHasher.class, () -> mock(PasswordHasher.class))
                 .withBean(Clock.class, Clock::systemUTC)
+                .withBean(org.springframework.transaction.PlatformTransactionManager.class,
+                        () -> mock(org.springframework.transaction.PlatformTransactionManager.class))
                 .withPropertyValues("MAIL_USERNAME=sender@example.com", "MAIL_PASSWORD=test-only-secret",
                         "cicla.mail.verification-base-url=https://existing-cicla.example")
                 .run(context -> {

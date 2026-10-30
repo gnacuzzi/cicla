@@ -23,6 +23,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class VerificationServiceImpl implements VerificationService {
@@ -32,9 +34,11 @@ public class VerificationServiceImpl implements VerificationService {
     private final Clock clock;
     private final String baseUrl;
     private final SecureRandom random = new SecureRandom();
+    private final TransactionTemplate transactions;
 
     public VerificationServiceImpl(VerificationDao repository, Optional<VerificationMailer> mailer, Clock clock,
-            @Value("${cicla.mail.verification-base-url:http://127.0.0.1:8080}") String baseUrl) {
+            @Value("${cicla.mail.verification-base-url:http://127.0.0.1:8080}") String baseUrl,
+            PlatformTransactionManager transactionManager) {
         URI uri = URI.create(baseUrl);
         boolean local = "http".equals(uri.getScheme()) && uri.getHost() != null
                 && java.util.Set.of("localhost", "127.0.0.1", "[::1]").contains(uri.getHost());
@@ -46,6 +50,7 @@ public class VerificationServiceImpl implements VerificationService {
         this.mailer = mailer;
         this.clock = clock;
         this.baseUrl = baseUrl.replaceAll("/$", "");
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     @Override
@@ -68,21 +73,23 @@ public class VerificationServiceImpl implements VerificationService {
         }
     }
 
-    @Transactional
+    @Override
+    @Transactional(propagation = Propagation.NEVER)
     public void resend(String email) {
         if (mailer.isEmpty()) throw new RegistrationException("MAIL_NOT_CONFIGURED",
                 "El envío de correos todavía no está disponible. Intentá más tarde.", Map.of());
         if (email == null || email.length() > ValidationLimits.EMAIL_MAX_LENGTH) return;
-        email = email.strip().toLowerCase(Locale.ROOT);
-        var account = repository.lockPendingAccount(email);
-        if (account == null || account.verified()) return;
-        if (account.sentAt() != null && account.sentAt().toInstant().plusSeconds(60).isAfter(clock.instant())) return;
-        send(account.id(), account.firstName(), email);
-    }
-
-    private void send(long id, String firstName, String email) {
-        var prepared = prepare(id, firstName, email);
-        mailer.orElseThrow().send(prepared.email(), prepared.firstName(), prepared.link());
+        String normalized = email.strip().toLowerCase(Locale.ROOT);
+        var prepared = transactions.execute(status -> {
+            var account = repository.lockPendingAccount(normalized);
+            if (account == null || account.verified()) return null;
+            if (account.sentAt() != null
+                    && account.sentAt().toInstant().plusSeconds(60).isAfter(clock.instant())) return null;
+            return prepare(account.id(), account.firstName(), normalized);
+        });
+        // execute ya confirmó y liberó el lock. La respuesta no revela cuenta ni entrega SMTP.
+        // No se depende de la anotación de sendInitial en esta autoinvocación.
+        if (prepared != null) sendInitial(prepared);
     }
 
     private VerificationEmail prepare(long id, String firstName, String email) {

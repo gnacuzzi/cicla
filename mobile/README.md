@@ -304,7 +304,11 @@ sending was not confirmed and offers the same resend button. Without SMTP,
 resend errors remain recoverable on that screen. The existing backend cooldown
 is 60 seconds after token preparation, including a failed initial attempt; an
 immediate resend may acknowledge the request without sending another email.
-Registration and resend use a 30-second network timeout.
+Registration and resend use a 30-second network timeout. Verification resend
+acknowledges the request generically even if delivery fails, so the UI says it
+will attempt sending rather than promising receipt. If no email arrives, retry
+after a minute; the newest reserved link supersedes the previous one, even after
+a failed send. Mailbox arrival order can differ from request order.
 
 
 ## Login and session restoration (HU01.3)
@@ -360,7 +364,12 @@ mail errors preserve the email and allow retry. Returning to login from the
 confirmation prefills the requested email. Opening recovery clears the previous
 login password. Recovery requests use a 30-second timeout and require HTTPS in
 release builds. Recovery emails use the backend's existing `smtp` profile and
-the same credentials as email verification. Without that profile, requests
+the same credentials as email verification. A `202` acknowledges the request,
+including failed SMTP attempts, without disclosing account existence or promising
+delivery. The generic confirmation retains the 60-second resend countdown. The
+backend commits the new token/cooldown before sending; a failed or delayed send
+does not restore older links. If no email arrives, request a new one after the
+countdown. Without that profile, requests
 display the controlled mail-unavailable error.
 
 Widget/client tests cover validation, password visibility, normalized requests,

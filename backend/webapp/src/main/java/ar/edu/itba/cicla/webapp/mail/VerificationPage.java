@@ -34,7 +34,7 @@ public final class VerificationPage {
 
     public static String resendSuccess() {
         return page("Revisá tu correo", "&#9993;", """
-                <p>Si el email corresponde a una cuenta pendiente, recibirás un nuevo enlace de verificación.</p>
+                <p>Si el email corresponde a una cuenta pendiente, intentaremos enviar un nuevo enlace de verificación.</p>
                 <p>Revisá también spam. Si acabás de pedir un correo, esperá al menos un minuto antes de volver a intentar.</p>
                 """);
     }

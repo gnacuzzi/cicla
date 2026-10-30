@@ -137,6 +137,11 @@ void main() {
         findsOneWidget,
       );
       expect(
+        find.textContaining('intentaremos enviar un enlace'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('recibirás un enlace'), findsNothing);
+      expect(
         find.textContaining('El enlace vence en 30 minutos'),
         findsOneWidget,
       );

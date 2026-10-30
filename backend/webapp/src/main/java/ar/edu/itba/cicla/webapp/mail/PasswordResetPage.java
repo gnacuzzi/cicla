@@ -29,7 +29,7 @@ public final class PasswordResetPage {
     }
 
     public static String requested() {
-        return page("Revisá tu correo", "<p>Si el email corresponde a una cuenta, recibirás un enlace para cambiar tu contraseña.</p><p>Revisá también spam. Esperá al menos un minuto antes de volver a pedir un correo.</p>");
+        return page("Revisá tu correo", "<p>Si el email corresponde a una cuenta, intentaremos enviar un enlace para cambiar tu contraseña.</p><p>Revisá también spam. Esperá al menos un minuto antes de volver a pedir un correo.</p>");
     }
 
     private static String error(String message) {
@@ -38,7 +38,7 @@ public final class PasswordResetPage {
 
     private static String passwordForm(String token) {
         return """
-                <p>Usá entre 8 y 128 caracteres y evitá contraseñas comunes. Este enlace vence en 30 minutos desde que se envió el correo.</p>
+                <p>Usá entre 8 y 128 caracteres y evitá contraseñas comunes. Este enlace vence en 30 minutos desde que se pidió el correo.</p>
                 <form method="post" action="/reset-password">
                   <input type="hidden" name="token" value="%s">
                   <label for="password">Nueva contraseña</label>

@@ -97,7 +97,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await widget.apiClient.resendVerification(_email.text);
       if (mounted) {
         setState(
-          () => _mailNotice = 'Si tu cuenta está pendiente, recibirás un correo de verificación. Revisá también spam.',
+          () => _mailNotice = 'Si tu cuenta está pendiente, intentaremos enviar un correo de verificación. Revisá también spam.',
         );
       }
     } on CiclaApiException catch (error) {

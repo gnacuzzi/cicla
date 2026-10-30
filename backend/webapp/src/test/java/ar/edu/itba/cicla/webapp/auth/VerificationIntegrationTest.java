@@ -226,7 +226,7 @@ class VerificationIntegrationTest {
     @Test
     void localRegistrationWithoutSmtpStaysPendingAndCanLaterRequestVerification() {
         var localVerification = new VerificationServiceImpl(verifications, java.util.Optional.empty(), clock,
-                "http://127.0.0.1:8080");
+                "http://127.0.0.1:8080", transactionManager);
         var localRegistration = new RegistrationServiceImpl(accounts, hasher, clock, localVerification, transactionManager);
         var account = localRegistration.register(request());
         assertEquals("PENDING_VERIFICATION", account.status());
@@ -250,47 +250,6 @@ class VerificationIntegrationTest {
                         new ar.edu.itba.cicla.model.auth.VerificationEmail("ana@example.com", "Ana", "synthetic"))));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM patient_accounts", Integer.class));
         verifyNoInteractions(mailer);
-    }
-
-    @Test
-    void failedResendStillPreservesOldLinkUntilStep06() {
-        String old = register();
-        when(clock.instant()).thenReturn(NOW.plusSeconds(61));
-        doThrow(new RegistrationException("MAIL_SEND_FAILED", "Synthetic SMTP failure", java.util.Map.of()))
-                .when(mailer).send(anyString(), anyString(), anyString());
-        assertThrows(RegistrationException.class, () -> service.resend("ana@example.com"));
-        assertEquals(VerificationResult.PENDING, service.inspect(old));
-    }
-
-    @Test
-    void simultaneousResendsRespectTheAccountCooldown() throws Exception {
-        register();
-        clearInvocations(mailer);
-        when(clock.instant()).thenReturn(NOW.plusSeconds(61));
-        var sending = new CountDownLatch(1);
-        var release = new CountDownLatch(1);
-        doAnswer(invocation -> {
-            sending.countDown();
-            assertTrue(release.await(10, TimeUnit.SECONDS));
-            return null;
-        }).when(mailer).send(anyString(), anyString(), anyString());
-        try (var pool = Executors.newFixedThreadPool(2)) {
-            var first = pool.submit(() -> service.resend("ana@example.com"));
-            assertTrue(sending.await(5, TimeUnit.SECONDS));
-            var second = pool.submit(() -> service.resend("ana@example.com"));
-            try {
-                org.awaitility.Awaitility.await().atMost(5, TimeUnit.SECONDS).until(() ->
-                        jdbc.queryForObject("""
-                                SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
-                                AND wait_event_type = 'Lock' AND query LIKE '%patient_accounts%'
-                                """, Integer.class) > 0);
-            } finally {
-                release.countDown();
-            }
-            first.get(10, TimeUnit.SECONDS);
-            second.get(10, TimeUnit.SECONDS);
-        }
-        verify(mailer, times(1)).send(anyString(), anyString(), anyString());
     }
 
     @Test

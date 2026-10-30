@@ -87,18 +87,19 @@ class PasswordResetServiceTest {
 
     @Test
     void missingMailerFailsWithoutLookingUpAccount() {
-        var service = new PasswordResetServiceImpl(dao, encoder, Optional.empty(), clock, "https://cicla.example");
+        var service = new PasswordResetServiceImpl(dao, encoder, Optional.empty(), clock, "https://cicla.example", mock(org.springframework.transaction.PlatformTransactionManager.class));
         var error = assertThrows(RegistrationException.class, () -> service.request("ana@example.com"));
         assertEquals("MAIL_NOT_CONFIGURED", error.code());
         verifyNoInteractions(dao);
     }
 
     @Test
-    void mailFailurePropagatesToTransactionalCaller() {
+    void mailFailureDoesNotUndoReservationOrRevealTheAccount() {
         when(dao.lockAccount("ana@example.com")).thenReturn(Optional.of(account(null)));
         var failure = new RegistrationException("MAIL_SEND_FAILED", "No pudimos enviar el correo.", java.util.Map.of());
         doThrow(failure).when(mailer).send(anyString(), anyString(), anyString());
-        assertSame(failure, assertThrows(RegistrationException.class, () -> service().request("ana@example.com")));
+        assertDoesNotThrow(() -> service().request("ana@example.com"));
+        verify(dao).save(eq(7L), anyString(), eq(NOW), eq(NOW.plusSeconds(1800)));
     }
 
     @Test
@@ -172,7 +173,7 @@ class PasswordResetServiceTest {
             "https://cicla.example?query=1", "https://cicla.example#fragment", "file:///tmp"})
     void rejectsUnsafeLinkOrigins(String origin) {
         assertThrows(IllegalArgumentException.class,
-                () -> new PasswordResetServiceImpl(dao, encoder, Optional.of(mailer), clock, origin));
+                () -> new PasswordResetServiceImpl(dao, encoder, Optional.of(mailer), clock, origin, mock(org.springframework.transaction.PlatformTransactionManager.class)));
     }
 
     private void pending() {
@@ -184,6 +185,6 @@ class PasswordResetServiceTest {
     }
 
     private PasswordResetServiceImpl service() {
-        return new PasswordResetServiceImpl(dao, encoder, Optional.of(mailer), clock, "https://cicla.example/");
+        return new PasswordResetServiceImpl(dao, encoder, Optional.of(mailer), clock, "https://cicla.example/", mock(org.springframework.transaction.PlatformTransactionManager.class));
     }
 }
