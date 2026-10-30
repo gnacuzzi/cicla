@@ -560,6 +560,20 @@ class BloodAnalysisServiceTest {
     }
 
     @Test
+    void rejectsFutureConfirmationDateBeforeLoadingTheAnalysis() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysisServiceImpl service = service(dao, NO_EXTRACTION);
+
+        BloodAnalysisValidationException error = assertThrows(BloodAnalysisValidationException.class,
+                () -> service.confirm(7L, 11L, LocalDate.of(2026, 10, 30),
+                        List.of(result(0, "Glucosa"))));
+
+        assertEquals("La fecha del análisis no puede ser posterior a hoy.",
+                error.fieldErrors().get("analysisDate"));
+        verifyNoInteractions(dao);
+    }
+
+    @Test
     void updatesConfirmedAnalysisRecalculatingClassificationAndAssociations() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
         BiomarkerCatalogDao catalog = mock(BiomarkerCatalogDao.class);
@@ -678,10 +692,10 @@ class BloodAnalysisServiceTest {
     }
 
     @Test
-    void confirmsPendingAnalysisAssociatedWithPatient() {
+    void confirmsPendingAnalysisDatedTodayAssociatedWithPatient() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
         BloodAnalysis pending = persistedAnalysis(validRequest());
-        LocalDate date = LocalDate.of(2026, 10, 12);
+        LocalDate date = LocalDate.of(2026, 10, 29);
         List<NewAnalysisResult> results = List.of(result(0, "Glucosa"));
         BloodAnalysis confirmed = confirmedAnalysis(pending, date, results);
         when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending));

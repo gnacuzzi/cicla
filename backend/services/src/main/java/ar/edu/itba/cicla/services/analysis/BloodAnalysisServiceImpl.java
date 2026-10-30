@@ -153,9 +153,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         requirePositive(patientId, "patientId");
         requirePositive(analysisId, "analysisId");
         if (results == null) throw new IllegalArgumentException("results are required");
-        if (analysisDate != null && analysisDate.isAfter(LocalDate.now(clock))) {
-            throw validation("analysisDate", "La fecha del análisis no puede ser posterior a hoy.");
-        }
+        validateAnalysisDateNotFuture(analysisDate);
         validateUpdates(results);
 
         Optional<BloodAnalysis> current = dao.findById(patientId, analysisId);
@@ -474,8 +472,9 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
                 || hasText(update.referenceRange().originalText());
     }
 
-    private static void validateConfirmation(LocalDate analysisDate, List<NewAnalysisResult> results) {
+    private void validateConfirmation(LocalDate analysisDate, List<NewAnalysisResult> results) {
         if (analysisDate == null) throw validation("analysisDate", "Ingresá la fecha del análisis.");
+        validateAnalysisDateNotFuture(analysisDate);
         if (results == null || results.isEmpty()) {
             throw validation("results", "Agregá al menos un resultado.");
         }
@@ -493,13 +492,17 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     private void validateConfirmedUpdate(LocalDate analysisDate,
                                          List<PendingAnalysisResultUpdate> results) {
         if (analysisDate == null) throw validation("analysisDate", "Ingresá la fecha del análisis.");
-        if (analysisDate.isAfter(LocalDate.now(clock))) {
-            throw validation("analysisDate", "La fecha del análisis no puede ser posterior a hoy.");
-        }
+        validateAnalysisDateNotFuture(analysisDate);
         if (results == null || results.isEmpty()) {
             throw validation("results", "Agregá al menos un resultado.");
         }
         validateUpdates(results);
+    }
+
+    private void validateAnalysisDateNotFuture(LocalDate analysisDate) {
+        if (analysisDate != null && analysisDate.isAfter(LocalDate.now(clock))) {
+            throw validation("analysisDate", "La fecha del análisis no puede ser posterior a hoy.");
+        }
     }
 
     private static BloodAnalysis idempotentConfirmation(BloodAnalysis analysis, LocalDate analysisDate,
