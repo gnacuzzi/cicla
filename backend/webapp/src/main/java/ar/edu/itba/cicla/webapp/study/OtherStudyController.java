@@ -2,15 +2,11 @@ package ar.edu.itba.cicla.webapp.study;
 
 import ar.edu.itba.cicla.interfaces.study.OtherStudyService;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
-import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
-import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
 import ar.edu.itba.cicla.model.study.OtherStudy;
 import ar.edu.itba.cicla.model.study.StudyCategory;
-import ar.edu.itba.cicla.model.study.exception.DuplicateStudyNameException;
-import jakarta.validation.Valid;
-import java.util.Map;
-import ar.edu.itba.cicla.webapp.analysis.ApiError;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
+import ar.edu.itba.cicla.webapp.error.ApiError;
+import jakarta.validation.Valid;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -23,11 +19,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.util.StringUtils;
-import org.springframework.web.bind.MissingRequestHeaderException;
-import org.springframework.web.bind.MissingServletRequestParameterException;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -39,11 +31,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
-import org.springframework.web.multipart.MaxUploadSizeExceededException;
-import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 @RestController
 @RequestMapping("/api/other-studies")
@@ -101,42 +89,6 @@ public class OtherStudyController {
         // Un reintento devuelve la misma respuesta que la carga original.
         return ResponseEntity.created(URI.create("/api/other-studies/" + study.id()))
                 .body(OtherStudyResponse.from(study));
-    }
-
-    @ExceptionHandler(InvalidAnalysisDocumentException.class)
-    public ResponseEntity<ApiError> handleInvalidDocument(InvalidAnalysisDocumentException exception) {
-        HttpStatus status = switch (exception.reason()) {
-            case UNSUPPORTED_DOCUMENT_TYPE -> HttpStatus.UNSUPPORTED_MEDIA_TYPE;
-            case DOCUMENT_TOO_LARGE -> HttpStatus.PAYLOAD_TOO_LARGE;
-            case INVALID_PDF, PASSWORD_PROTECTED_PDF -> HttpStatus.UNPROCESSABLE_ENTITY;
-        };
-        return ResponseEntity.status(status).body(ApiError.of(exception.reason().name(), exception.getMessage()));
-    }
-
-    @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ResponseEntity<ApiError> handleTooLarge() {
-        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
-                .body(ApiError.of("DOCUMENT_TOO_LARGE", "El PDF no puede superar los 10 MB."));
-    }
-
-    @ExceptionHandler(DuplicateStudyNameException.class)
-    public ResponseEntity<ApiError> handleDuplicateName(DuplicateStudyNameException exception) {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiError(
-                "STUDY_NAME_ALREADY_EXISTS", exception.getMessage(), Map.of("name", exception.getMessage())));
-    }
-
-    @ExceptionHandler(IdempotencyKeyReusedException.class)
-    public ResponseEntity<ApiError> handleReusedKey() {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("IDEMPOTENCY_KEY_REUSED",
-                "Esta carga ya se usó con otros datos. Volvé a seleccionar el PDF."));
-    }
-
-    @ExceptionHandler({IllegalArgumentException.class, MissingRequestHeaderException.class,
-            MissingServletRequestPartException.class, MultipartException.class,
-            MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class,
-            HttpMessageNotReadableException.class})
-    public ResponseEntity<ApiError> handleInvalidRequest() {
-        return ResponseEntity.badRequest().body(ApiError.of("INVALID_REQUEST", "Revisá los datos enviados."));
     }
 
     private static UUID parseKey(String idempotencyKey) {

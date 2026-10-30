@@ -393,8 +393,10 @@ class CiclaApiClient {
     );
     if (response.statusCode == 409) throw const DuplicateSymptomException();
     if (response.statusCode != 201) {
-      throw CiclaApiException(
-        'Symptom registration failed with status ${response.statusCode}',
+      throw CiclaApiException.fromResponse(
+        response,
+        fallbackMessage:
+            'Symptom registration failed with status ${response.statusCode}',
       );
     }
     return SymptomRegistration.fromJson(
@@ -412,8 +414,10 @@ class CiclaApiClient {
     );
     if (response.statusCode == 409) throw const DuplicateSymptomException();
     if (response.statusCode != 200) {
-      throw CiclaApiException(
-        'Symptom update failed with status ${response.statusCode}',
+      throw CiclaApiException.fromResponse(
+        response,
+        fallbackMessage:
+            'Symptom update failed with status ${response.statusCode}',
       );
     }
     return SymptomRegistration.fromJson(
@@ -429,8 +433,10 @@ class CiclaApiClient {
       ),
     );
     if (response.statusCode != 204) {
-      throw CiclaApiException(
-        'Symptom deletion failed with status ${response.statusCode}',
+      throw CiclaApiException.fromResponse(
+        response,
+        fallbackMessage:
+            'Symptom deletion failed with status ${response.statusCode}',
       );
     }
   }
@@ -884,8 +890,10 @@ class CiclaApiClient {
     );
 
     if (response.statusCode != 201) {
-      throw CiclaApiException(
-        'Period registration failed with status ${response.statusCode}',
+      throw CiclaApiException.fromResponse(
+        response,
+        fallbackMessage:
+            'Period registration failed with status ${response.statusCode}',
       );
     }
 
@@ -914,8 +922,10 @@ class CiclaApiClient {
       ),
     );
     if (response.statusCode != 200) {
-      throw CiclaApiException(
-        'Period replacement failed with status ${response.statusCode}',
+      throw CiclaApiException.fromResponse(
+        response,
+        fallbackMessage:
+            'Period replacement failed with status ${response.statusCode}',
       );
     }
     return (jsonDecode(response.body) as List<dynamic>)
@@ -942,8 +952,10 @@ class CiclaApiClient {
       ),
     );
     if (response.statusCode != 200) {
-      throw CiclaApiException(
-        'Period update failed with status ${response.statusCode}',
+      throw CiclaApiException.fromResponse(
+        response,
+        fallbackMessage:
+            'Period update failed with status ${response.statusCode}',
       );
     }
     return PeriodRegistration.fromJson(
@@ -963,8 +975,10 @@ class CiclaApiClient {
       ),
     );
     if (response.statusCode != 200) {
-      throw CiclaApiException(
-        'Period update failed with status ${response.statusCode}',
+      throw CiclaApiException.fromResponse(
+        response,
+        fallbackMessage:
+            'Period update failed with status ${response.statusCode}',
       );
     }
     return PeriodRegistration.fromJson(
@@ -980,8 +994,10 @@ class CiclaApiClient {
       ),
     );
     if (response.statusCode != 204) {
-      throw CiclaApiException(
-        'Period deletion failed with status ${response.statusCode}',
+      throw CiclaApiException.fromResponse(
+        response,
+        fallbackMessage:
+            'Period deletion failed with status ${response.statusCode}',
       );
     }
   }
@@ -995,8 +1011,10 @@ class CiclaApiClient {
       ),
     );
     if (response.statusCode != 200) {
-      throw CiclaApiException(
-        'Period update failed with status ${response.statusCode}',
+      throw CiclaApiException.fromResponse(
+        response,
+        fallbackMessage:
+            'Period update failed with status ${response.statusCode}',
       );
     }
     return PeriodRegistration.fromJson(
@@ -1700,7 +1718,11 @@ class BloodAnalysisReferenceRange {
 
 class DuplicateStudyNameException extends CiclaApiException {
   const DuplicateStudyNameException()
-    : super('Ya tenés un estudio con ese nombre. Elegí otro nombre.');
+    : super(
+        'Ya tenés un estudio con ese nombre. Elegí otro nombre.',
+        errorCode: 'STUDY_NAME_ALREADY_EXISTS',
+        statusCode: 409,
+      );
 }
 
 class OtherStudyValidationException extends CiclaApiException {
@@ -1743,6 +1765,8 @@ class OtherStudyNotFoundException extends CiclaApiException {
   const OtherStudyNotFoundException()
     : super(
         'No se encontró el estudio. Volvé a tus estudios para actualizar la lista.',
+        errorCode: 'STUDY_NOT_FOUND',
+        statusCode: 404,
       );
 }
 
@@ -1767,13 +1791,31 @@ class AnalysisUploadException extends CiclaApiException {
 
 class DuplicateSymptomException extends CiclaApiException {
   const DuplicateSymptomException()
-    : super('Duplicate symptom for the same day');
+    : super(
+        'Este síntoma ya está registrado para ese día.',
+        errorCode: 'DUPLICATE_SYMPTOM',
+        statusCode: 409,
+      );
 }
 
 class CiclaApiException implements Exception {
-  const CiclaApiException(this.message);
+  const CiclaApiException(this.message, {this.errorCode, this.statusCode});
+
+  factory CiclaApiException.fromResponse(
+    http.Response response, {
+    required String fallbackMessage,
+  }) {
+    final error = CiclaApiClient._errorBody(response);
+    return CiclaApiException(
+      error?['message'] as String? ?? fallbackMessage,
+      errorCode: error?['code'] as String?,
+      statusCode: response.statusCode,
+    );
+  }
 
   final String message;
+  final String? errorCode;
+  final int? statusCode;
 
   @override
   String toString() => message;

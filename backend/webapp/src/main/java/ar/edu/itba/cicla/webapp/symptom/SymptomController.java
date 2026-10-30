@@ -1,16 +1,14 @@
 package ar.edu.itba.cicla.webapp.symptom;
 
 import ar.edu.itba.cicla.interfaces.symptom.SymptomService;
-import ar.edu.itba.cicla.model.symptom.DuplicateSymptomException;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
+import ar.edu.itba.cicla.webapp.error.ApiError;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -42,27 +40,19 @@ public class SymptomController {
     }
 
     @PatchMapping("/{id}")
-    public ResponseEntity<SymptomResponse> update(@PathVariable long id,
-                                                 @Valid @RequestBody UpdateSymptomRequest request) {
+    public ResponseEntity<?> update(@PathVariable long id,
+                                    @Valid @RequestBody UpdateSymptomRequest request) {
         return service.update(CurrentPatient.id(), id, request.symptom())
-                .map(SymptomResponse::from)
-                .map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.notFound().build());
+                .<ResponseEntity<?>>map(symptom -> ResponseEntity.ok(SymptomResponse.from(symptom)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(ApiError.of("SYMPTOM_NOT_FOUND", "No se encontró el síntoma.")));
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable long id) {
+    public ResponseEntity<?> delete(@PathVariable long id) {
         return service.delete(CurrentPatient.id(), id)
-                ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
-    }
-
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Void> handleBadRequest() {
-        return ResponseEntity.badRequest().build();
-    }
-
-    @ExceptionHandler(DuplicateSymptomException.class)
-    public ResponseEntity<Map<String, String>> handleDuplicate() {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("code", "DUPLICATE_SYMPTOM"));
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(ApiError.of("SYMPTOM_NOT_FOUND", "No se encontró el síntoma."));
     }
 }

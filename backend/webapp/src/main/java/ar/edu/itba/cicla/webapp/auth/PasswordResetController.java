@@ -3,14 +3,13 @@ package ar.edu.itba.cicla.webapp.auth;
 import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import ar.edu.itba.cicla.interfaces.auth.PasswordResetService;
 import ar.edu.itba.cicla.model.auth.PasswordResetResult;
-import ar.edu.itba.cicla.model.auth.RegistrationException;
+import ar.edu.itba.cicla.webapp.error.ApiError;
 import ar.edu.itba.cicla.webapp.config.validation.NormalizedEmail;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -56,20 +55,7 @@ public class PasswordResetController {
         int status = switch (result) { case INVALID -> 400; case EXPIRED, USED -> 410; default -> 200; };
         return ResponseEntity.status(status).header("Cache-Control", "no-store")
                 .header("Referrer-Policy", "no-referrer")
-                .body(new RegistrationController.RegistrationError(code, message, Map.of()));
-    }
-
-    @ExceptionHandler(RegistrationException.class)
-    public ResponseEntity<?> error(RegistrationException exception) {
-        int status = switch (exception.code()) { case "MAIL_SEND_FAILED", "MAIL_NOT_CONFIGURED" -> 503; default -> 400; };
-        return ResponseEntity.status(status).header("Cache-Control", "no-store").body(
-                new RegistrationController.RegistrationError(exception.code(), exception.getMessage(), exception.fieldErrors()));
-    }
-
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<?> invalidBody() {
-        return ResponseEntity.badRequest().header("Cache-Control", "no-store").body(
-                new RegistrationController.RegistrationError("INVALID_REQUEST", "Revisá los datos del formulario.", Map.of()));
+                .body(new ApiError(code, message, Map.of()));
     }
 
     public record RecoveryRequest(

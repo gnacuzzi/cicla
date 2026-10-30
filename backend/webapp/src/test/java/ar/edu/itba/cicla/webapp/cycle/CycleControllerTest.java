@@ -35,7 +35,9 @@ class CycleControllerTest {
         SecurityContextHolder.getContext().setAuthentication(
                 UsernamePasswordAuthenticationToken.authenticated(identity, null, List.of()));
         service = mock(CycleService.class);
-        mvc = MockMvcBuilders.standaloneSetup(new CycleController(service)).build();
+        mvc = MockMvcBuilders.standaloneSetup(new CycleController(service))
+                .setControllerAdvice(new ar.edu.itba.cicla.webapp.config.RequestValidationExceptionHandler())
+                .build();
     }
 
     @AfterEach
@@ -129,7 +131,10 @@ class CycleControllerTest {
                 .andExpect(jsonPath("$.endDate").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.symptoms").isEmpty())
                 .andExpect(jsonPath("$.frequencies").isEmpty());
-        mvc.perform(get("/api/cycles/2026-09-01/symptoms")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/cycles/2026-09-01/symptoms")).andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith("application/json"))
+                .andExpect(jsonPath("$.code").value("CYCLE_NOT_FOUND"))
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
     }
 
     @Test

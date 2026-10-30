@@ -144,7 +144,10 @@ class PeriodControllerTest {
     void returnsNotFoundForUnknownPeriod() throws Exception {
         when(dao.findById(1L, 99L)).thenReturn(Optional.empty());
         mvc.perform(patch("/api/periods/99").contentType("application/json").content("{\"endDate\":\"2027-01-03\"}"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith("application/json"))
+                .andExpect(jsonPath("$.code").value("PERIOD_NOT_FOUND"))
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
         verify(dao).findById(1L, 99L);
     }
 

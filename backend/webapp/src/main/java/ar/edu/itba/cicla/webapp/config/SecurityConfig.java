@@ -5,7 +5,7 @@ import ar.edu.itba.cicla.webapp.auth.LoginRateLimitFilter;
 import ar.edu.itba.cicla.webapp.auth.PasswordResetRateLimitFilter;
 import ar.edu.itba.cicla.webapp.auth.RegistrationRateLimitFilter;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
-import ar.edu.itba.cicla.webapp.auth.RegistrationController;
+import ar.edu.itba.cicla.webapp.error.ApiError;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
@@ -48,9 +48,9 @@ public class SecurityConfig {
                 .anyRequest().authenticated())
             .exceptionHandling(errors -> errors
                 .authenticationEntryPoint((request, response, exception) -> error(response, json, 401, "SESSION_EXPIRED",
-                        "Tu sesión venció. Volvé a iniciar sesión."))
+                        "Tu sesión venció. Volvé a iniciar sesión.", true))
                 .accessDeniedHandler((request, response, exception) -> error(response, json, 403, "ACCESS_DENIED",
-                        "No tenés permiso para acceder a esta información.")))
+                        "No tenés permiso para acceder a esta información.", false)))
             .addFilterBefore(loginLimiter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(registrationLimiter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(passwordResetLimiter, UsernamePasswordAuthenticationFilter.class)
@@ -88,15 +88,17 @@ public class SecurityConfig {
         config.setAllowedOriginPatterns(List.of("http://localhost:*", "http://127.0.0.1:*"));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Content-Type", "Authorization", "Idempotency-Key"));
-        config.setExposedHeaders(List.of("Retry-After"));
+        config.setExposedHeaders(List.of("Retry-After", "WWW-Authenticate"));
         var source = new UrlBasedCorsConfigurationSource(); source.registerCorsConfiguration("/api/**", config);
         return source;
     }
 
-    private static void error(HttpServletResponse response, ObjectMapper json, int status, String code, String message)
+    private static void error(HttpServletResponse response, ObjectMapper json, int status, String code, String message,
+                              boolean bearerChallenge)
             throws IOException {
         response.setStatus(status); response.setContentType("application/json"); response.setCharacterEncoding("UTF-8");
         response.setHeader("Cache-Control", "no-store");
-        json.writeValue(response.getWriter(), new RegistrationController.RegistrationError(code, message, Map.of()));
+        if (bearerChallenge) response.setHeader("WWW-Authenticate", "Bearer");
+        json.writeValue(response.getWriter(), new ApiError(code, message, Map.of()));
     }
 }

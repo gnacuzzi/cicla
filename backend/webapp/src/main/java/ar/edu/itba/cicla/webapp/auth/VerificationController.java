@@ -39,14 +39,9 @@ public class VerificationController {
 
     @PostMapping("/api/auth/resend-verification")
     public ResponseEntity<?> resendApi(@RequestBody ResendRequest request) {
-        try {
-            service.resend(request.email());
-            return ResponseEntity.accepted().header("Cache-Control", "no-store").body(Map.of(
-                    "code", "VERIFICATION_REQUESTED", "message", "Si tu cuenta está pendiente, recibirás un correo de verificación."));
-        } catch (RegistrationException exception) {
-            return ResponseEntity.status(503).header("Cache-Control", "no-store").body(
-                    new RegistrationController.RegistrationError(exception.code(), exception.getMessage(), exception.fieldErrors()));
-        }
+        service.resend(request.email());
+        return ResponseEntity.accepted().header("Cache-Control", "no-store").body(Map.of(
+                "code", "VERIFICATION_REQUESTED", "message", "Si tu cuenta está pendiente, recibirás un correo de verificación."));
     }
 
     private ResponseEntity<String> html(int status, String body) {

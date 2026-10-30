@@ -143,14 +143,33 @@ void main() {
     expect(updated.end, DateTime(2027, 1, 1));
   });
 
-  test('reports failed updates', () async {
+  test('preserves status and contract code from failed updates', () async {
     final client = CiclaApiClient(
       config: const AppConfig(apiBaseUrl: 'http://localhost:8080'),
-      httpClient: MockClient((_) async => http.Response('', 400)),
+      httpClient: MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'code': 'PERIOD_NOT_FOUND',
+            'message': 'No se encontró el período.',
+            'fieldErrors': <String, String>{},
+          }),
+          404,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        ),
+      ),
     );
-    expect(
+    await expectLater(
       client.updatePeriodEnd(12, DateTime(2026, 1, 1)),
-      throwsA(isA<CiclaApiException>()),
+      throwsA(
+        isA<CiclaApiException>()
+            .having((error) => error.errorCode, 'errorCode', 'PERIOD_NOT_FOUND')
+            .having((error) => error.statusCode, 'statusCode', 404)
+            .having(
+              (error) => error.message,
+              'message',
+              'No se encontró el período.',
+            ),
+      ),
     );
   });
 

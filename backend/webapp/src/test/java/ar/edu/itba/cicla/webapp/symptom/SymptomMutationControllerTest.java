@@ -60,7 +60,10 @@ class SymptomMutationControllerTest {
         when(service.update(1L, 7L, "Dolor")).thenReturn(Optional.empty());
         mvc.perform(patch("/api/symptoms/7").contentType("application/json")
                         .content("{\"symptom\":\"Dolor\"}"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith("application/json"))
+                .andExpect(jsonPath("$.code").value("SYMPTOM_NOT_FOUND"))
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
     }
 
     @Test
@@ -83,7 +86,8 @@ class SymptomMutationControllerTest {
         when(service.delete(1L, 7L)).thenReturn(true);
         mvc.perform(delete("/api/symptoms/7").param("patientId", "999"))
                 .andExpect(status().isNoContent()).andExpect(content().string(""));
-        mvc.perform(delete("/api/symptoms/8")).andExpect(status().isNotFound());
+        mvc.perform(delete("/api/symptoms/8")).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SYMPTOM_NOT_FOUND"));
         verify(service).delete(1L, 7L);
         verify(service).delete(1L, 8L);
         verifyNoMoreInteractions(service);

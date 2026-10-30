@@ -2,6 +2,7 @@ package ar.edu.itba.cicla.webapp.period;
 
 import ar.edu.itba.cicla.interfaces.period.PeriodService;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
+import ar.edu.itba.cicla.webapp.error.ApiError;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
 import java.util.List;
@@ -9,7 +10,6 @@ import org.springframework.format.annotation.DateTimeFormat;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -51,23 +51,20 @@ public class PeriodController {
                 .toList();
     }
 
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Void> handleBadRequest() {
-        return ResponseEntity.badRequest().build();
-    }
-
     @PatchMapping("/{id}")
-    public ResponseEntity<PeriodResponse> updatePeriod(@PathVariable long id,
-                                                      @Valid @RequestBody UpdatePeriodRequest request) {
+    public ResponseEntity<?> updatePeriod(@PathVariable long id,
+                                          @Valid @RequestBody UpdatePeriodRequest request) {
         return periodService.update(CurrentPatient.id(), id, request.startDate(), request.endDate())
-                .map(PeriodResponse::from)
-                .map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.notFound().build());
+                .<ResponseEntity<?>>map(period -> ResponseEntity.ok(PeriodResponse.from(period)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(ApiError.of("PERIOD_NOT_FOUND", "No se encontró el período.")));
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deletePeriod(@PathVariable long id) {
+    public ResponseEntity<?> deletePeriod(@PathVariable long id) {
         return periodService.delete(CurrentPatient.id(), id)
-                ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(ApiError.of("PERIOD_NOT_FOUND", "No se encontró el período."));
     }
 }

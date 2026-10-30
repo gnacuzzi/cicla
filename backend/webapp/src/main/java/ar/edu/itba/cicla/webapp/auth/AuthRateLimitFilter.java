@@ -1,6 +1,7 @@
 package ar.edu.itba.cicla.webapp.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import ar.edu.itba.cicla.webapp.error.ApiError;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -44,7 +45,7 @@ public abstract class AuthRateLimitFilter extends OncePerRequestFilter {
             response.setHeader("Retry-After", Long.toString(retryAfter));
             response.setContentType("application/json");
             response.setCharacterEncoding("UTF-8");
-            json.writeValue(response.getWriter(), new RegistrationController.RegistrationError(
+            json.writeValue(response.getWriter(), new ApiError(
                     "RATE_LIMITED", "Hiciste demasiados intentos. Esperá unos minutos y volvé a intentar.",
                     Map.of()));
             return;

@@ -56,7 +56,10 @@ class OtherStudySecurityTest {
                 .header("Idempotency-Key", UUID.randomUUID().toString()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("SESSION_EXPIRED"))
-                .andExpect(header().string("Cache-Control", "no-store"));
+                .andExpect(jsonPath("$.fieldErrors").isEmpty())
+                .andExpect(content().contentTypeCompatibleWith("application/json"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("WWW-Authenticate", "Bearer"));
         verifyNoInteractions(service);
     }
 

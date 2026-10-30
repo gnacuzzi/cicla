@@ -5,11 +5,8 @@ import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
-import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
-import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
-import ar.edu.itba.cicla.model.analysis.exception.StaleAnalysisVersionException;
-import ar.edu.itba.cicla.model.analysis.exception.BloodAnalysisValidationException;
 import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
+import ar.edu.itba.cicla.webapp.error.ApiError;
 import jakarta.validation.Valid;
 import java.io.IOException;
 import java.net.URI;
@@ -21,9 +18,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.util.StringUtils;
-import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -37,10 +32,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.multipart.MaxUploadSizeExceededException;
-import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 @RestController
 @RequestMapping("/api/analyses")
@@ -115,52 +107,11 @@ public class BloodAnalysisController {
                         .body(ApiError.of("ANALYSIS_NOT_FOUND", "No se encontró el análisis.")));
     }
 
-    @ExceptionHandler(BloodAnalysisValidationException.class)
-    public ResponseEntity<ApiError> handleValidation(BloodAnalysisValidationException exception) {
-        return ResponseEntity.badRequest().body(new ApiError(
-                "VALIDATION_ERROR", exception.getMessage(), exception.fieldErrors()));
-    }
-
-    @ExceptionHandler(InvalidAnalysisDocumentException.class)
-    public ResponseEntity<ApiError> handleInvalidDocument(InvalidAnalysisDocumentException exception) {
-        HttpStatus status = switch (exception.reason()) {
-            case UNSUPPORTED_DOCUMENT_TYPE -> HttpStatus.UNSUPPORTED_MEDIA_TYPE;
-            case DOCUMENT_TOO_LARGE -> HttpStatus.PAYLOAD_TOO_LARGE;
-            case INVALID_PDF, PASSWORD_PROTECTED_PDF -> HttpStatus.UNPROCESSABLE_ENTITY;
-        };
-        return ResponseEntity.status(status).body(ApiError.of(exception.reason().name(), exception.getMessage()));
-    }
-
-    @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ResponseEntity<ApiError> handleTooLarge() {
-        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
-                .body(ApiError.of("DOCUMENT_TOO_LARGE", "El PDF no puede superar los 10 MB."));
-    }
-
-    @ExceptionHandler(IdempotencyKeyReusedException.class)
-    public ResponseEntity<ApiError> handleReusedKey() {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("IDEMPOTENCY_KEY_REUSED",
-                "Esta carga ya se usó con otro archivo. Volvé a seleccionar el PDF."));
-    }
-
-    @ExceptionHandler({IllegalArgumentException.class, MissingRequestHeaderException.class,
-            MissingServletRequestPartException.class, MultipartException.class,
-            HttpMessageNotReadableException.class})
-    public ResponseEntity<ApiError> handleInvalidRequest() {
-        return ResponseEntity.badRequest().body(ApiError.of("INVALID_REQUEST", "Revisá los datos enviados."));
-    }
-
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ApiError> handleInvalidState() {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ApiError.of("INVALID_ANALYSIS_STATE",
                         "El análisis cambió de estado. Volvé a cargarlo e intentá nuevamente."));
-    }
-
-    @ExceptionHandler(StaleAnalysisVersionException.class)
-    public ResponseEntity<ApiError> handleStaleVersion(StaleAnalysisVersionException exception) {
-        return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(ApiError.of("STALE_ANALYSIS_VERSION", exception.getMessage()));
     }
 
     private static UUID parseKey(String idempotencyKey) {

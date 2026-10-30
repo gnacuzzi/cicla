@@ -7,8 +7,6 @@ import ar.edu.itba.cicla.webapp.auth.CurrentPatient;
 import java.time.LocalDate;
 import java.util.Set;
 import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -32,8 +30,4 @@ public class MedicalHistoryController {
                 new MedicalHistoryQuery(from, to, categories)));
     }
 
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Void> badRequest() {
-        return ResponseEntity.badRequest().build();
-    }
 }
