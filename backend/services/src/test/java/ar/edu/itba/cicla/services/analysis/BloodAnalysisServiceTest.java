@@ -710,6 +710,31 @@ class BloodAnalysisServiceTest {
     }
 
     @Test
+    void confirmationReclassifiesEqualityAgainstAStrictUpperBound() {
+        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+        BloodAnalysis pending = persistedAnalysis(validRequest());
+        LocalDate date = LocalDate.of(2026, 10, 12);
+        NewAnalysisResult requested = new NewAnalysisResult(0, "Resultado", "10", AnalysisValueType.NUMERIC,
+                "mg/dL", new ReferenceRange(null, null, "< 10"), ResultClassification.UNCLASSIFIED);
+        when(dao.findById(7L, 11L)).thenReturn(Optional.of(pending));
+        when(dao.confirmPending(eq(7L), eq(11L), eq(date), any())).thenAnswer(invocation -> {
+            @SuppressWarnings("unchecked")
+            List<NewAnalysisResult> classified = invocation.getArgument(3, List.class);
+            return Optional.of(confirmedAnalysis(pending, date, classified));
+        });
+
+        service(dao, NO_EXTRACTION).confirm(7L, 11L, date, List.of(requested));
+
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<NewAnalysisResult>> results = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(dao).confirmPending(eq(7L), eq(11L), eq(date), results.capture());
+        NewAnalysisResult classified = results.getValue().getFirst();
+        assertEquals(ResultClassification.ABOVE_RANGE, classified.classification());
+        assertEquals(ClassificationReason.VALUE_ABOVE_MAXIMUM, classified.classificationReason());
+        assertEquals(Boolean.FALSE, classified.referenceRange().maximumInclusive());
+    }
+
+    @Test
     void confirmingAssociatesResultsWithOneReliableBiomarkerMatch() {
         BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
         BiomarkerCatalogDao catalog = mock(BiomarkerCatalogDao.class);

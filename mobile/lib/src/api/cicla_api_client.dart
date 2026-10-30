@@ -1651,6 +1651,10 @@ class BloodAnalysisResultUpdate {
             'minimum': referenceRange!.minimum,
             'maximum': referenceRange!.maximum,
             'originalText': referenceRange!.originalText,
+            if (referenceRange!.minimumInclusive != null)
+              'minimumInclusive': referenceRange!.minimumInclusive,
+            if (referenceRange!.maximumInclusive != null)
+              'maximumInclusive': referenceRange!.maximumInclusive,
           },
     'classification': classification,
   };
@@ -1661,17 +1665,23 @@ class BloodAnalysisReferenceRange {
     required this.minimum,
     required this.maximum,
     required this.originalText,
+    this.minimumInclusive,
+    this.maximumInclusive,
   });
 
   final String? minimum;
   final String? maximum;
   final String? originalText;
+  final bool? minimumInclusive;
+  final bool? maximumInclusive;
 
   factory BloodAnalysisReferenceRange.fromJson(Map<String, dynamic> json) =>
       BloodAnalysisReferenceRange(
         minimum: json['minimum'] as String?,
         maximum: json['maximum'] as String?,
         originalText: json['originalText'] as String?,
+        minimumInclusive: json['minimumInclusive'] as bool?,
+        maximumInclusive: json['maximumInclusive'] as bool?,
       );
 }
 

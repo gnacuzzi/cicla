@@ -201,7 +201,9 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     public List<BiomarkerMeasurement> findMeasurementsByBiomarkerCode(long patientId, String biomarkerCode) {
         return jdbc.query("""
                 SELECT r.id, r.analysis_id, r.position, r.original_name, r.value_text, r.value_type, r.unit,
-                       r.reference_minimum, r.reference_maximum, r.reference_original_text, r.classification,
+                       r.reference_minimum, r.reference_minimum_inclusive,
+                       r.reference_maximum, r.reference_maximum_inclusive,
+                       r.reference_original_text, r.classification,
                        r.classification_reason, r.biomarker_code, r.association_status, r.association_reason,
                        a.analysis_date,
                        d.id AS document_id,
@@ -300,14 +302,16 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
         jdbc.update("""
                         INSERT INTO blood_analysis_results
                             (analysis_id, position, original_name, value_text, value_type, unit,
-                             reference_minimum, reference_maximum, reference_original_text, classification,
-                             classification_reason)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                             reference_minimum, reference_minimum_inclusive,
+                             reference_maximum, reference_maximum_inclusive,
+                             reference_original_text, classification, classification_reason)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                 analysisId, result.position(), result.originalName(), result.value(), result.valueType().name(),
-                result.unit(), range == null ? null : range.minimum(), range == null ? null : range.maximum(),
-                range == null ? null : range.originalText(), result.classification().name(),
-                result.classificationReason().name());
+                result.unit(), range == null ? null : range.minimum(),
+                range == null ? null : range.minimumInclusive(), range == null ? null : range.maximum(),
+                range == null ? null : range.maximumInclusive(), range == null ? null : range.originalText(),
+                result.classification().name(), result.classificationReason().name());
     }
 
     private void updateResult(long analysisId, long resultId, NewAnalysisResult result) {
@@ -316,14 +320,16 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
         int updated = jdbc.update("""
                         UPDATE blood_analysis_results
                         SET position = ?, original_name = ?, value_text = ?, value_type = ?, unit = ?,
-                            reference_minimum = ?, reference_maximum = ?, reference_original_text = ?,
+                            reference_minimum = ?, reference_minimum_inclusive = ?,
+                            reference_maximum = ?, reference_maximum_inclusive = ?, reference_original_text = ?,
                             classification = ?, classification_reason = ?, biomarker_code = NULL,
                             association_status = 'UNMATCHED', association_reason = 'NO_CATALOG_MATCH',
                             updated_at = CURRENT_TIMESTAMP
                         WHERE id = ? AND analysis_id = ?
                         """,
                 result.position(), result.originalName(), result.value(), result.valueType().name(), result.unit(),
-                range == null ? null : range.minimum(), range == null ? null : range.maximum(),
+                range == null ? null : range.minimum(), range == null ? null : range.minimumInclusive(),
+                range == null ? null : range.maximum(), range == null ? null : range.maximumInclusive(),
                 range == null ? null : range.originalText(), result.classification().name(),
                 result.classificationReason().name(), resultId, analysisId);
         if (updated != 1) throw new IllegalStateException("Analysis result is no longer available");
@@ -400,7 +406,9 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
     private List<AnalysisResult> findResults(long analysisId) {
         return jdbc.query("""
                 SELECT id, analysis_id, position, original_name, value_text, value_type, unit,
-                       reference_minimum, reference_maximum, reference_original_text, classification,
+                       reference_minimum, reference_minimum_inclusive,
+                       reference_maximum, reference_maximum_inclusive,
+                       reference_original_text, classification,
                        classification_reason,
                        biomarker_code, association_status, association_reason
                 FROM blood_analysis_results
@@ -432,7 +440,9 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
         String maximum = rs.getString("reference_maximum");
         String originalText = rs.getString("reference_original_text");
         ReferenceRange range = minimum == null && maximum == null && originalText == null
-                ? null : new ReferenceRange(minimum, maximum, originalText);
+                ? null : new ReferenceRange(minimum, maximum, originalText,
+                rs.getObject("reference_minimum_inclusive", Boolean.class),
+                rs.getObject("reference_maximum_inclusive", Boolean.class));
         return new AnalysisResult(rs.getLong("id"), rs.getLong("analysis_id"), rs.getInt("position"),
                 rs.getString("original_name"), rs.getString("value_text"),
                 AnalysisValueType.valueOf(rs.getString("value_type")), rs.getString("unit"), range,

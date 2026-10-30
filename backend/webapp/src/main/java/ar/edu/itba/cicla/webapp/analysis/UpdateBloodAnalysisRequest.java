@@ -72,9 +72,16 @@ public record UpdateBloodAnalysisRequest(
             String maximum,
             @Size(max = ValidationLimits.ANALYSIS_RANGE_TEXT_MAX_LENGTH,
                     message = "El rango de referencia no puede superar los 500 caracteres.")
-            String originalText) {
+            String originalText,
+            Boolean minimumInclusive,
+            Boolean maximumInclusive) {
+        public ReferenceRangeRequest(String minimum, String maximum, String originalText) {
+            this(minimum, maximum, originalText,
+                    minimum == null ? null : true, maximum == null ? null : true);
+        }
+
         private ReferenceRange toModel() {
-            return new ReferenceRange(minimum, maximum, originalText);
+            return new ReferenceRange(minimum, maximum, originalText, minimumInclusive, maximumInclusive);
         }
     }
 }

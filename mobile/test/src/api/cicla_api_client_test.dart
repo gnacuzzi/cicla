@@ -348,6 +348,8 @@ void main() {
                   'minimum': null,
                   'maximum': '5',
                   'originalText': '< 5',
+                  'minimumInclusive': null,
+                  'maximumInclusive': false,
                 },
                 'classification': 'UNCLASSIFIED',
               },
@@ -381,6 +383,7 @@ void main() {
 
     expect(updated.analysisDate, '2026-10-11');
     expect(updated.results.single.valueType, 'NUMERIC_BOUND');
+    expect(updated.results.single.referenceRange?.maximumInclusive, isFalse);
     expect(updated.extractionIssues, isEmpty);
   });
 

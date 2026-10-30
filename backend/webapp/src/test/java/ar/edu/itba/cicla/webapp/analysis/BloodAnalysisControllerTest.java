@@ -218,7 +218,9 @@ class BloodAnalysisControllerTest {
                 .andExpect(jsonPath("$.results[0].referenceRange.minimum").value("70,0"))
                 .andExpect(jsonPath("$.results[0].referenceRange.maximum").value("100,0"))
                 .andExpect(jsonPath("$.results[0].referenceRange.originalText")
-                        .value("70,0 - 100,0 mg/dl"));
+                        .value("70,0 - 100,0 mg/dl"))
+                .andExpect(jsonPath("$.results[0].referenceRange.minimumInclusive").value(true))
+                .andExpect(jsonPath("$.results[0].referenceRange.maximumInclusive").value(true));
 
         verify(service).findById(1L, 37L);
     }

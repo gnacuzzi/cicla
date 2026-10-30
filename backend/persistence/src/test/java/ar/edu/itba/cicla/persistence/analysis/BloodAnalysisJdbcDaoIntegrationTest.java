@@ -101,6 +101,27 @@ class BloodAnalysisJdbcDaoIntegrationTest {
     }
 
     @Test
+    void preservesReferenceRangeInclusivity() {
+        ReferenceRange strictUpperBound = new ReferenceRange(null, "10", "< 10", null, false);
+        var request = new NewBloodAnalysis(UUID.randomUUID(),
+                new NewAnalysisDocument("limite.pdf", "application/pdf",
+                        "%PDF".getBytes(StandardCharsets.UTF_8)),
+                LocalDate.of(2026, 10, 10), ExtractionStatus.COMPLETED,
+                List.of(new NewAnalysisResult(0, "Resultado", "10", AnalysisValueType.NUMERIC, "mg/dL",
+                        strictUpperBound, ResultClassification.ABOVE_RANGE,
+                        ClassificationReason.VALUE_ABOVE_MAXIMUM)));
+
+        var created = dao.createPending(1L, request);
+
+        assertEquals(strictUpperBound, created.results().getFirst().referenceRange());
+        assertFalse(jdbc.queryForObject("""
+                SELECT reference_maximum_inclusive
+                FROM blood_analysis_results
+                WHERE id = ?
+                """, Boolean.class, created.results().getFirst().id()));
+    }
+
+    @Test
     void storesAmbiguousReferenceRangeAsUnclassifiedWithItsReason() {
         var request = new NewBloodAnalysis(UUID.randomUUID(),
                 new NewAnalysisDocument("hormonas.pdf", "application/pdf",

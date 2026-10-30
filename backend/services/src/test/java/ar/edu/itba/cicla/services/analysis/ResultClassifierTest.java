@@ -44,15 +44,43 @@ class ResultClassifierTest {
     @Test
     void classifiesAgainstExplicitSingleBounds() {
         var belowMinimum = ResultClassifier.classify(numeric("89",
-                new ReferenceRange("90", null, "mayor a 90")));
+                ReferenceRangeParser.parse("mayor a 90")));
         var withinLowerBound = ResultClassifier.classify(numeric("90",
-                new ReferenceRange("90", null, "mayor o igual a 90")));
+                ReferenceRangeParser.parse("mayor o igual a 90")));
         var aboveMaximum = ResultClassifier.classify(numeric("201",
-                new ReferenceRange(null, "200", "menor a 200")));
+                ReferenceRangeParser.parse("menor a 200")));
 
         assertEquals(ResultClassification.BELOW_RANGE, belowMinimum.classification());
         assertEquals(ResultClassification.WITHIN_RANGE, withinLowerBound.classification());
         assertEquals(ResultClassification.ABOVE_RANGE, aboveMaximum.classification());
+    }
+
+    @ParameterizedTest(name = "{0} contra {1} queda {2}")
+    @CsvSource({
+            "9,< 10,WITHIN_RANGE", "10,< 10,ABOVE_RANGE", "11,< 10,ABOVE_RANGE",
+            "9,≤ 10,WITHIN_RANGE", "10,≤ 10,WITHIN_RANGE", "11,≤ 10,ABOVE_RANGE",
+            "9,menor a 10,WITHIN_RANGE", "10,menor a 10,ABOVE_RANGE",
+            "9,menor o igual a 10,WITHIN_RANGE", "10,menor o igual a 10,WITHIN_RANGE",
+            "9,> 10,BELOW_RANGE", "10,> 10,BELOW_RANGE", "11,> 10,WITHIN_RANGE",
+            "9,≥ 10,BELOW_RANGE", "10,≥ 10,WITHIN_RANGE", "11,≥ 10,WITHIN_RANGE",
+            "10,mayor a 10,BELOW_RANGE", "11,mayor a 10,WITHIN_RANGE",
+            "10,mayor o igual a 10,WITHIN_RANGE", "11,mayor o igual a 10,WITHIN_RANGE"
+    })
+    void respectsStrictAndInclusiveSingleBounds(String value, String rangeText,
+                                                 ResultClassification expected) {
+        var classified = ResultClassifier.classify(numeric(value, ReferenceRangeParser.parse(rangeText)));
+
+        assertEquals(expected, classified.classification());
+    }
+
+    @Test
+    void leavesABoundWithUnknownHistoricalInclusivityUnclassified() {
+        var range = new ReferenceRange(null, "10", "< 10", null, null);
+
+        var classified = ResultClassifier.classify(numeric("9", range));
+
+        assertEquals(ResultClassification.UNCLASSIFIED, classified.classification());
+        assertEquals(ClassificationReason.UNPARSABLE_REFERENCE_RANGE, classified.classificationReason());
     }
 
     @ParameterizedTest

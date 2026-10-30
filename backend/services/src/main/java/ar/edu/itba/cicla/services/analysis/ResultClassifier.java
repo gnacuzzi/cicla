@@ -58,17 +58,24 @@ final class ResultClassifier {
         }
         boolean invalidMinimum = hasText(range.minimum()) && minimum.isEmpty();
         boolean invalidMaximum = hasText(range.maximum()) && maximum.isEmpty();
+        boolean unknownMinimumComparator = minimum.isPresent() && range.minimumInclusive() == null;
+        boolean unknownMaximumComparator = maximum.isPresent() && range.maximumInclusive() == null;
         boolean reversedInterval = minimum.isPresent() && maximum.isPresent()
                 && minimum.orElseThrow().compareTo(maximum.orElseThrow()) > 0;
-        if (invalidMinimum || invalidMaximum || reversedInterval) {
+        if (invalidMinimum || invalidMaximum || unknownMinimumComparator || unknownMaximumComparator
+                || reversedInterval) {
             return unclassified(ClassificationReason.UNPARSABLE_REFERENCE_RANGE);
         }
 
-        if (minimum.isPresent() && value.orElseThrow().compareTo(minimum.orElseThrow()) < 0) {
+        int minimumComparison = minimum.isEmpty() ? 1 : value.orElseThrow().compareTo(minimum.orElseThrow());
+        if (minimum.isPresent() && (minimumComparison < 0
+                || (minimumComparison == 0 && Boolean.FALSE.equals(range.minimumInclusive())))) {
             return new Classification(ResultClassification.BELOW_RANGE,
                     ClassificationReason.VALUE_BELOW_MINIMUM);
         }
-        if (maximum.isPresent() && value.orElseThrow().compareTo(maximum.orElseThrow()) > 0) {
+        int maximumComparison = maximum.isEmpty() ? -1 : value.orElseThrow().compareTo(maximum.orElseThrow());
+        if (maximum.isPresent() && (maximumComparison > 0
+                || (maximumComparison == 0 && Boolean.FALSE.equals(range.maximumInclusive())))) {
             return new Classification(ResultClassification.ABOVE_RANGE,
                     ClassificationReason.VALUE_ABOVE_MAXIMUM);
         }
