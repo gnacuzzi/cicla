@@ -52,6 +52,8 @@ public interface BloodAnalysisDao {
     List<BloodAnalysis> findConfirmedByPatientId(long patientId);
     /** Filtra fechas antes de hidratar relaciones. Ignora categorías: también alimenta biomarcadores. */
     List<BloodAnalysis> findConfirmedForHistory(long patientId, MedicalHistoryQuery query);
+    /** Only MATCHED measurement projections required by canonical summaries, in date/analysis/position order. */
+    List<BiomarkerMeasurement> findHistoryMeasurements(long patientId, MedicalHistoryQuery query);
 
     /**
      * Devuelve las mediciones confirmadas asociadas inequívocamente al biomarcador para la paciente.

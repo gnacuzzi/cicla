@@ -39,6 +39,17 @@ public class BiomarkerServiceImpl implements BiomarkerService {
         return Optional.of(new BiomarkerEvolution(definition, measurements));
     }
 
+    @Override
+    public Optional<BiomarkerEvolution> findEvolution(long patientId, String code,
+            ar.edu.itba.cicla.model.history.MedicalHistoryQuery query) {
+        requirePositive(patientId, "patientId");
+        validateBiomarkerCode(code);
+        return catalogDao.findByCode(code).filter(BiomarkerDefinition::active).map(definition ->
+                new BiomarkerEvolution(definition, analysisDao.findMeasurementsByBiomarkerCode(patientId, code).stream()
+                        .filter(m -> query.includes(m.analysisDate()))
+                        .map(m -> BiomarkerMeasurementEvaluator.evaluate(definition, m)).toList()));
+    }
+
     private static void validateBiomarkerCode(String biomarkerCode) {
         if (biomarkerCode == null || biomarkerCode.isBlank()
                 || biomarkerCode.length() > MAX_BIOMARKER_CODE_LENGTH) {

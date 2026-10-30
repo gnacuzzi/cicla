@@ -53,7 +53,8 @@ class MedicalHistoryServiceTest {
     private final OtherStudyDao otherStudies = mock(OtherStudyDao.class);
     private final BiomarkerCatalogDao biomarkerCatalog = mock(BiomarkerCatalogDao.class);
     private final MedicalHistoryServiceImpl service = new MedicalHistoryServiceImpl(
-            contraceptives, periods, symptoms, analyses, otherStudies, biomarkerCatalog);
+            contraceptives, periods, symptoms, analyses, otherStudies, biomarkerCatalog,
+            mock(ar.edu.itba.cicla.interfaces.history.StudyPageService.class));
 
     @Test
     void assemblesFiltersAndOrdersTheReadModelOnTheBackend() {

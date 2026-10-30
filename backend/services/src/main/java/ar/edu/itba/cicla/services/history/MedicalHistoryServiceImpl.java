@@ -4,6 +4,7 @@ import ar.edu.itba.cicla.interfaces.analysis.BiomarkerCatalogDao;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisDao;
 import ar.edu.itba.cicla.interfaces.contraception.ContraceptiveService;
 import ar.edu.itba.cicla.interfaces.history.MedicalHistoryService;
+import ar.edu.itba.cicla.interfaces.history.StudyPageService;
 import ar.edu.itba.cicla.interfaces.period.PeriodDao;
 import ar.edu.itba.cicla.interfaces.study.OtherStudyDao;
 import ar.edu.itba.cicla.interfaces.symptom.SymptomDao;
@@ -14,6 +15,7 @@ import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.PlotEligibility;
 import ar.edu.itba.cicla.model.cycle.SymptomFrequency;
 import ar.edu.itba.cicla.model.history.MedicalHistory;
+import ar.edu.itba.cicla.model.history.MedicalHistoryOverview;
 import ar.edu.itba.cicla.model.history.MedicalHistoryCategory;
 import ar.edu.itba.cicla.model.history.MedicalHistoryQuery;
 import ar.edu.itba.cicla.model.symptom.SymptomRecord;
@@ -42,17 +44,33 @@ public class MedicalHistoryServiceImpl implements MedicalHistoryService {
     private final BloodAnalysisDao analyses;
     private final OtherStudyDao otherStudies;
     private final BiomarkerCatalogDao biomarkerCatalog;
+    private final StudyPageService studyPages;
 
     public MedicalHistoryServiceImpl(ContraceptiveService contraceptives, PeriodDao periods,
                                      SymptomDao symptoms, BloodAnalysisDao analyses,
                                      OtherStudyDao otherStudies,
-                                     BiomarkerCatalogDao biomarkerCatalog) {
+                                     BiomarkerCatalogDao biomarkerCatalog,
+                                     StudyPageService studyPages) {
         this.contraceptives = contraceptives;
         this.periods = periods;
         this.symptoms = symptoms;
         this.analyses = analyses;
         this.otherStudies = otherStudies;
         this.biomarkerCatalog = biomarkerCatalog;
+        this.studyPages = studyPages;
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public MedicalHistoryOverview overview(long patientId, MedicalHistoryQuery query) {
+        if (patientId <= 0) throw new IllegalArgumentException("patientId must be positive");
+        var recent = periods.findRecentForHistory(patientId, query, RECENT_MENSTRUATIONS);
+        var records = symptoms.findForPeriods(patientId, recent.stream().map(p -> p.id()).toList());
+        var page = studyPages.get(patientId, query, 3, null);
+        return new MedicalHistoryOverview(contraceptives.current(patientId).orElse(null),
+                recent.stream().map(p -> menstruation(p, records)).toList(),
+                measurementSummaries(analyses.findHistoryMeasurements(patientId, query)),
+                page.items(), page.total(), page.pendingCount());
     }
 
     @Override
@@ -104,27 +122,28 @@ public class MedicalHistoryServiceImpl implements MedicalHistoryService {
     }
 
     private List<MedicalHistory.Biomarker> biomarkers(List<BloodAnalysis> analyses) {
-        Map<String, List<BiomarkerMeasurement>> grouped = new LinkedHashMap<>();
-        for (var analysis : analyses.stream()
-                .sorted(Comparator.comparing(BloodAnalysis::analysisDate)
-                        .thenComparing(BloodAnalysis::id)).toList()) {
-            for (var result : analysis.results()) {
-                if (result.association().status() == AssociationStatus.MATCHED) {
-                    grouped.computeIfAbsent(result.biomarkerCode(), ignored -> new ArrayList<>())
-                            .add(new BiomarkerMeasurement(
-                                    analysis.analysisDate(), result, analysis.document()));
-                }
-            }
+        var measurements = new ArrayList<BiomarkerMeasurement>();
+        for (var analysis : analyses.stream().sorted(Comparator.comparing(BloodAnalysis::analysisDate)
+                .thenComparing(BloodAnalysis::id)).toList()) {
+            for (var result : analysis.results()) if (result.association().status() == AssociationStatus.MATCHED)
+                measurements.add(new BiomarkerMeasurement(analysis.analysisDate(), result, analysis.document()));
         }
+        return measurementSummaries(measurements);
+    }
+
+    private List<MedicalHistory.Biomarker> measurementSummaries(List<BiomarkerMeasurement> measurements) {
+        Map<String, List<BiomarkerMeasurement>> grouped = new LinkedHashMap<>();
+        for (var measurement : measurements) grouped.computeIfAbsent(measurement.result().biomarkerCode(),
+                ignored -> new ArrayList<>()).add(measurement);
         var definitions = biomarkerCatalog.findByCodes(grouped.keySet());
         return grouped.entrySet().stream().map(entry -> {
-            var measurements = entry.getValue();
-            var latest = measurements.getLast();
+            var values = entry.getValue();
+            var latest = values.getLast();
             String name = latest.result().originalName() == null || latest.result().originalName().isBlank()
                     ? entry.getKey() : latest.result().originalName().trim();
             Optional<BiomarkerDefinition> definition = Optional.ofNullable(definitions.get(entry.getKey()))
                     .filter(BiomarkerDefinition::active);
-            var evaluated = definition.map(value -> measurements.stream()
+            var evaluated = definition.map(value -> values.stream()
                     .map(measurement -> BiomarkerMeasurementEvaluator.evaluate(value, measurement))
                     .toList()).orElseGet(List::of);
             var latestSeries = evaluated.isEmpty() ? null : evaluated.getLast().plot().seriesKey();
@@ -133,7 +152,7 @@ public class MedicalHistoryServiceImpl implements MedicalHistoryService {
                     .filter(measurement -> latestSeries.equals(measurement.plot().seriesKey()))
                     .map(measurement -> measurement.numericValue().doubleValue())
                     .toList();
-            return new MedicalHistory.Biomarker(entry.getKey(), name, measurements.size(),
+            return new MedicalHistory.Biomarker(entry.getKey(), name, values.size(),
                     latest.analysisDate(), latest.result(), trend);
         }).sorted(Comparator.comparing(MedicalHistory.Biomarker::latestDate).reversed()
                 .thenComparing(biomarker -> biomarker.name().toLowerCase())
