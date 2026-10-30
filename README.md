@@ -358,8 +358,10 @@ python3 -m unittest discover -s scripts/tests
 Desde **Registrarme** en la pantalla de inicio de sesión, la paciente puede crear
 una cuenta con nombre, apellido, email, fecha de nacimiento y contraseña.
 La cuenta queda pendiente de verificación (`PENDING_VERIFICATION`), sin sesión.
-Con el perfil SMTP activo se envía un correo de verificación (HU01.2); al confirmarlo,
-la paciente puede iniciar sesión (HU01.3). Verificar el correo no inicia sesión automáticamente.
+Con el perfil SMTP activo se intenta enviar el correo de verificación después de
+confirmar el alta en la base. Si el envío falla, la cuenta sigue creada y la pantalla
+permite reenviar sin registrarse de nuevo (respetando el intervalo de un minuto).
+Al verificar el correo, la paciente puede iniciar sesión (HU01.3). Verificar el correo no inicia sesión automáticamente.
 Ver contratos y validaciones en `backend/README.md` y `mobile/README.md`.
 Las pruebas de integración requieren Docker activo.
 

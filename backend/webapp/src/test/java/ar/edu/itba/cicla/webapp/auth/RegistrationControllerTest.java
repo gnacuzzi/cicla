@@ -31,7 +31,8 @@ class RegistrationControllerTest {
         repository = mock(PatientAccountDao.class);
         when(repository.create(anyString(), anyString(), any(), anyString(), anyString())).thenReturn(2L);
         var service = new RegistrationServiceImpl(repository, new SpringPasswordHasher(encoder),
-                Clock.fixed(Instant.parse("2026-10-10T12:00:00Z"), ZoneOffset.UTC), mock(VerificationService.class));
+                Clock.fixed(Instant.parse("2026-10-10T12:00:00Z"), ZoneOffset.UTC), mock(VerificationService.class),
+                mock(org.springframework.transaction.PlatformTransactionManager.class));
         mvc = MockMvcBuilders.standaloneSetup(new RegistrationController(service))
                 .setControllerAdvice(new ar.edu.itba.cicla.webapp.config.RequestValidationExceptionHandler())
                 .build();

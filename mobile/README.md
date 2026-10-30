@@ -281,8 +281,9 @@ response was lost, a retry may report the already registered email.
 
 Success replaces the form with **Tu cuenta fue creada**, stating that the account
 is pending email verification and has no access to a personal space yet. With
-SMTP enabled, HU01.2 sends the verification email and offers resend as described
-below. **Ir a iniciar sesión** returns to login with the email prefilled and no
+SMTP enabled, HU01.2 attempts the initial email after persisting the account.
+If that attempt fails, the same confirmation remains visible and offers resend;
+the patient does not need to register again. **Ir a iniciar sesión** returns to login with the email prefilled and no
 password transferred. Verification itself does not sign the patient in.
 The calendar demo and its public navigation have been removed.
 
@@ -297,8 +298,13 @@ and offers **Reenviar correo de verificación**. Resend preserves the confirmati
 screen and disables the button while sending; structured rate-limit/send errors
 allow retry. The email opens a backend confirmation page in the browser. This
 version does not automatically log in or display private calendar data after
-verification. Without SMTP, the app explicitly reports that sending is unavailable
-in local development. Registration and resend use a 30-second network timeout.
+verification. When `verificationEmailSent` is false (SMTP failure or local mode
+without SMTP), the app keeps the account-created confirmation, explains that
+sending was not confirmed and offers the same resend button. Without SMTP,
+resend errors remain recoverable on that screen. The existing backend cooldown
+is 60 seconds after token preparation, including a failed initial attempt; an
+immediate resend may acknowledge the request without sending another email.
+Registration and resend use a 30-second network timeout.
 
 
 ## Login and session restoration (HU01.3)

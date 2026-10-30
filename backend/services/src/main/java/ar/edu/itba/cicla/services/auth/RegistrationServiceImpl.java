@@ -8,15 +8,20 @@ import ar.edu.itba.cicla.model.auth.DuplicateEmailException;
 import ar.edu.itba.cicla.model.auth.RegisteredPatient;
 import ar.edu.itba.cicla.model.auth.RegistrationData;
 import ar.edu.itba.cicla.model.auth.RegistrationException;
+import ar.edu.itba.cicla.model.auth.VerificationEmail;
 import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class RegistrationServiceImpl implements RegistrationService {
@@ -26,16 +31,19 @@ public class RegistrationServiceImpl implements RegistrationService {
     private final PasswordHasher encoder;
     private final Clock clock;
     private final VerificationService verification;
+    private final TransactionTemplate transactions;
 
     public RegistrationServiceImpl(PatientAccountDao repository, PasswordHasher encoder, Clock clock,
-                               VerificationService verification) {
+                               VerificationService verification, PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.encoder = encoder;
         this.clock = clock;
         this.verification = verification;
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
-    @Transactional
+    @Override
+    @Transactional(propagation = Propagation.NEVER)
     public RegisteredPatient register(RegistrationData request) {
         String firstName = clean(request.firstName());
         String lastName = clean(request.lastName());
@@ -79,17 +87,23 @@ public class RegistrationServiceImpl implements RegistrationService {
             throw new RegistrationException("VALIDATION_ERROR", "Revisá los datos del formulario.", errors);
 
         String hash = encoder.encode(password);
-        long id;
+        // La transacción devuelve únicamente datos en memoria y ya terminó antes del SMTP.
+        PendingRegistration pending;
         try {
-            id = repository.create(firstName, lastName, request.birthDate(), email, hash);
+            pending = transactions.execute(status -> {
+                long id = repository.create(firstName, lastName, request.birthDate(), email, hash);
+                return new PendingRegistration(id, verification.prepareInitial(id, firstName, email));
+            });
         } catch (DuplicateEmailException exception) {
             throw new RegistrationException("EMAIL_ALREADY_EXISTS", "Ese email ya está registrado.",
                     Map.of("email", "Ese email ya está registrado."));
         }
-        boolean emailSent = verification.sendInitial(id, firstName, email);
-        return new RegisteredPatient(id, firstName, lastName, email, request.birthDate(),
+        boolean emailSent = pending.email().map(verification::sendInitial).orElse(false);
+        return new RegisteredPatient(pending.id(), firstName, lastName, email, request.birthDate(),
                 "PENDING_VERIFICATION", emailSent);
     }
+
+    private record PendingRegistration(long id, Optional<VerificationEmail> email) {}
 
     private String clean(String value) { return value == null ? "" : value.strip(); }
 }

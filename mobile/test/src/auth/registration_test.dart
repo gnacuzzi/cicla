@@ -255,6 +255,61 @@ void main() {
     },
   );
 
+  testWidgets(
+    'unsent email keeps created account and allows recovery without registering again',
+    (tester) async {
+      var registrations = 0;
+      var resends = 0;
+      final api = CiclaApiClient(
+        config: config,
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('resend-verification')) {
+            resends++;
+            expect(jsonDecode(request.body), {'email': 'ana@example.com'});
+            if (resends == 1) {
+              return http.Response(
+                jsonEncode({
+                  'code': 'MAIL_NOT_CONFIGURED',
+                  'message': 'El envío de correos todavía no está disponible. Intentá más tarde.',
+                  'fieldErrors': {},
+                }),
+                503,
+              );
+            }
+            return http.Response('{}', 202);
+          }
+          registrations++;
+          final account = jsonDecode(response) as Map<String, dynamic>;
+          account['verificationEmailSent'] = false;
+          return http.Response(jsonEncode(account), 201);
+        }),
+      );
+      await showRegistration(tester, api);
+      await fill(tester);
+      await submit(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Tu cuenta fue creada'), findsOneWidget);
+      expect(find.textContaining('sin volver a registrarte'), findsOneWidget);
+      expect(find.textContaining('Te enviamos un correo'), findsNothing);
+      expect(find.byType(TextFormField), findsNothing);
+      final resend = find.text('Reenviar correo de verificación');
+      await tester.ensureVisible(resend);
+      await tester.tap(resend);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('El envío de correos todavía no está disponible'),
+        findsOneWidget,
+      );
+      expect(find.text('Tu cuenta fue creada'), findsOneWidget);
+      await tester.ensureVisible(resend);
+      await tester.tap(resend);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Revisá tu correo y spam'), findsOneWidget);
+      expect(registrations, 1);
+      expect(resends, 2);
+    },
+  );
+
   testWidgets('resend errors allow another attempt and preserve confirmation', (
     tester,
   ) async {

@@ -501,10 +501,14 @@ curl -X POST http://localhost:8080/api/auth/register \
 
 Returns `201` with `id`, `firstName`, `lastName`, `email`, `birthDate`, and
 `status: "PENDING_VERIFICATION"` and `verificationEmailSent`. No session or
-access token is issued. With `smtp` active, the server sends a verification email
-before returning success. Without SMTP, local development can still create pending
-accounts, but returns `verificationEmailSent: false` and the app does not claim
-that a message was sent.
+access token is issued. With `smtp` active, patient, account and verification-token
+digest commit together before the server attempts the initial email. The HTTP
+request still waits for that attempt. If SMTP fails, the account remains created:
+`201`, `PENDING_VERIFICATION`, `verificationEmailSent: false`. The patient can use
+resend instead of registering again. `true` means the transport returned
+successfully, not guaranteed inbox delivery. Without SMTP, local development
+still creates pending accounts with `verificationEmailSent: false`, without
+issuing an unsendable token; the app does not claim that a message was sent.
 Names are trimmed (1–100 characters); email is trimmed and lowercased (up to
 254 characters, with a conventional dotted domain). Birth date must be a real
 ISO date on or before today in Buenos Aires; no minimum age is required. Passwords
@@ -520,8 +524,8 @@ It is not a complete database of leaked passwords.
 Validation failures return `400` with `code`, `message` and `fieldErrors`, keyed
 by request field name. Invalid JSON/date formats use `INVALID_REQUEST`.
 Duplicate emails return `409` with `EMAIL_ALREADY_EXISTS` and an email field
-error. The unique database constraint handles concurrent requests; unsuccessful
-registrations roll back both inserts.
+error. The unique database constraint handles concurrent requests. Database
+failures roll back patient, account and token together; a later SMTP failure does not.
 
 Registration requests are limited to 5 per IP per 15 minutes and 100 globally
 per minute, including invalid requests. Rejections return `429`, code
@@ -599,26 +603,43 @@ before accessing clinical data.
 returns `202` with the same message whether the account is unknown, verified,
 cooling down or pending. Pending accounts may receive a new link after a
 60-second cooldown; new links invalidate old links. The registration confirmation
-screen offers resend when the initial mail was sent. Expired/invalid web pages
+screen offers resend whether or not the initial send succeeded. Expired/invalid web pages
 also offer an email form (`POST /verify-email/resend`). These routes share the
 existing IP/global registration rate limits. Unknown accounts are not emailed.
 Response bodies are generic, but synchronous SMTP work can still expose timing
 differences; stronger enumeration defenses and distributed limits remain production
 work.
 
-SMTP failures return a controlled `503` with `MAIL_SEND_FAILED`, with no raw
-provider details. Initial sends run within the creation transaction: a send failure
-rolls back patient, account and token, so the form can retry. A failed resend rolls
-back the token replacement, preserving the previous valid link. SMTP and PostgreSQL
-cannot commit atomically: a successful send followed by a DB commit failure can
-leave an unusable email. Durable queued delivery/outbox handling is future work.
+Initial SMTP failures are reported only through `verificationEmailSent: false`
+on the successful creation response, without provider details. Registration uses
+an explicit `TransactionTemplate` for account/token persistence; the outer
+registration method and initial delivery reject an ambient transaction with
+`Propagation.NEVER`. Token preparation requires the registration transaction
+(`MANDATORY`). Thus DB rollback or commit failure prevents delivery, and SMTP
+runs without a bound DB connection or account lock. The prepared email is held
+only in memory with a redacted `toString`, never in a response, log or outbox.
+
+The existing 60-second resend cooldown starts when the token is saved, including
+an initial failed send. Retry after that interval; a new link replaces the old
+one. A crash after DB commit and before sending can leave a pending account
+without an email; explicit resend recovers it, without guaranteed queued delivery.
+Without SMTP no token/cooldown is reserved.
+
+M-13 step 06 remains pending: resend still sends inside its transaction. Its
+SMTP failures return controlled `503 MAIL_SEND_FAILED` and roll back token
+replacement, preserving the previous valid link. Password-reset delivery also
+retains its existing transaction behavior. These flows do not yet share the
+initial-registration separation.
 Flutter allows 30 seconds for registration/resend to accommodate bounded SMTP
 operations. Without SMTP, resend returns `503 MAIL_NOT_CONFIGURED`.
 
 The verification integration tests use real PostgreSQL and a mocked mail transport;
 they cover token hashing, expiry, one-time and concurrent use, GET safety, resend
-cooldown/replacement (including concurrent resends) and full rollback on mail failures. Mailer tests check MIME
-HTML/text alternatives, escaping and sanitized errors.
+cooldown/replacement (including concurrent resends), committed registration after
+initial SMTP failure, subsequent recovery, local mode without SMTP, rollback at
+DB commit without sending, and a slow initial send that holds no DB transaction
+or account lock. Failed resend still rolls back its token change until step 06.
+Mailer tests check MIME HTML/text alternatives, escaping and sanitized errors.
 
 
 ## Patient login and persistent sessions (HU01.3)
@@ -728,7 +749,7 @@ atomic DAO operation. Results distinguish pending, reset, used, expired, and
 invalid tokens; invalid passwords produce `VALIDATION_ERROR` field errors.
 
 Request and reset run in service transactions. A mail adapter failure rolls
-back token replacement. As with verification, SMTP and the database cannot
+back token replacement. As with verification resends, SMTP and the database cannot
 commit atomically. `PasswordResetMailer` is a separate adapter contract; without
 an implementation requests return `MAIL_NOT_CONFIGURED`. The link origin is
 configured through `cicla.mail.password-reset-base-url`, falling back to the

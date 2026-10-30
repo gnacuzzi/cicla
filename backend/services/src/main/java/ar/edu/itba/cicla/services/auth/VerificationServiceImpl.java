@@ -6,6 +6,7 @@ import ar.edu.itba.cicla.interfaces.mail.VerificationMailer;
 import ar.edu.itba.cicla.model.auth.RegistrationException;
 import ar.edu.itba.cicla.model.auth.VerificationResult;
 import ar.edu.itba.cicla.model.auth.VerificationToken;
+import ar.edu.itba.cicla.model.auth.VerificationEmail;
 import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -21,6 +22,7 @@ import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 @Service
 public class VerificationServiceImpl implements VerificationService {
@@ -46,10 +48,24 @@ public class VerificationServiceImpl implements VerificationService {
         this.baseUrl = baseUrl.replaceAll("/$", "");
     }
 
-    public boolean sendInitial(long id, String firstName, String email) {
-        if (mailer.isEmpty()) return false; // Local development can register pending accounts without SMTP.
-        send(id, firstName, email);
-        return true;
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<VerificationEmail> prepareInitial(long id, String firstName, String email) {
+        if (mailer.isEmpty()) return Optional.empty();
+        return Optional.of(prepare(id, firstName, email));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.NEVER)
+    public boolean sendInitial(VerificationEmail email) {
+        if (mailer.isEmpty()) return false;
+        try {
+            mailer.get().send(email.email(), email.firstName(), email.link());
+            return true;
+        } catch (RuntimeException exception) {
+            // El alta ya fue confirmada. No propagar detalles SMTP ni pedir otro registro.
+            return false;
+        }
     }
 
     @Transactional
@@ -65,12 +81,17 @@ public class VerificationServiceImpl implements VerificationService {
     }
 
     private void send(long id, String firstName, String email) {
+        var prepared = prepare(id, firstName, email);
+        mailer.orElseThrow().send(prepared.email(), prepared.firstName(), prepared.link());
+    }
+
+    private VerificationEmail prepare(long id, String firstName, String email) {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         var now = clock.instant();
         repository.save(id, digest(token), now, now.plusSeconds(TOKEN_LIFETIME_SECONDS));
-        mailer.orElseThrow().send(email, firstName, baseUrl + "/verify-email?token=" + token);
+        return new VerificationEmail(email, firstName, baseUrl + "/verify-email?token=" + token);
     }
 
     public VerificationResult inspect(String token) { return result(find(token, false)); }

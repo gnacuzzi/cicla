@@ -3,6 +3,13 @@ package ar.edu.itba.cicla.webapp.auth;
 import ar.edu.itba.cicla.model.auth.RegistrationException;
 import ar.edu.itba.cicla.interfaces.auth.RegistrationService;
 import ar.edu.itba.cicla.interfaces.auth.VerificationService;
+import ar.edu.itba.cicla.interfaces.auth.PatientAccountDao;
+import ar.edu.itba.cicla.interfaces.auth.VerificationDao;
+import ar.edu.itba.cicla.interfaces.auth.PasswordHasher;
+import ar.edu.itba.cicla.services.auth.RegistrationServiceImpl;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ar.edu.itba.cicla.model.auth.RegistrationData;
 import ar.edu.itba.cicla.services.auth.VerificationServiceImpl;
 import ar.edu.itba.cicla.model.auth.VerificationResult;
@@ -46,6 +53,10 @@ class VerificationIntegrationTest {
     @Autowired VerificationService service;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
+    @Autowired PlatformTransactionManager transactionManager;
+    @Autowired PatientAccountDao accounts;
+    @Autowired VerificationDao verifications;
+    @Autowired PasswordHasher hasher;
     @MockitoBean VerificationMailer mailer;
     @MockitoBean Clock clock;
     private static final Instant NOW = Instant.parse("2026-10-10T12:00:00Z");
@@ -59,9 +70,13 @@ class VerificationIntegrationTest {
         when(clock.getZone()).thenReturn(ZoneOffset.UTC);
     }
 
+    private RegistrationData request() {
+        return new RegistrationData("Ana", "Pérez", "ana@example.com",
+                LocalDate.of(2000, 3, 15), "Luna sobre el rio 42!");
+    }
+
     private String register() {
-        var account = registration.register(new RegistrationData("Ana", "Pérez", "ana@example.com",
-                LocalDate.of(2000, 3, 15), "Luna sobre el rio 42!"));
+        var account = registration.register(request());
         assertTrue(account.verificationEmailSent());
         var link = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(mailer).send(eq("ana@example.com"), eq("Ana"), link.capture());
@@ -122,17 +137,126 @@ class VerificationIntegrationTest {
     }
 
     @Test
-    void failedSendRollsBackAccountAndTokenAndFailedResendPreservesOldLink() {
-        doThrow(new RegistrationException("MAIL_SEND_FAILED", "No pudimos enviar el correo.", java.util.Map.of()))
+    void failedInitialSendKeepsAccountAndTokenAndAllowsResendAfterCooldown() throws Exception {
+        doThrow(new RegistrationException("MAIL_SEND_FAILED", "Synthetic SMTP failure", java.util.Map.of()))
                 .when(mailer).send(anyString(), anyString(), anyString());
-        assertThrows(RegistrationException.class, this::register);
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM patients", Integer.class));
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM patient_accounts", Integer.class));
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM patient_email_verifications", Integer.class));
+        mvc.perform(post("/api/auth/register").contentType("application/json").content("""
+                {"firstName":"Ana","lastName":"Pérez","email":"ana@example.com",
+                 "birthDate":"2000-03-15","password":"Luna sobre el rio 42!"}
+                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING_VERIFICATION"))
+                .andExpect(jsonPath("$.verificationEmailSent").value(false))
+                .andExpect(jsonPath("$.token").doesNotExist())
+                .andExpect(jsonPath("$.link").doesNotExist())
+                .andExpect(jsonPath("$.passwordHash").doesNotExist());
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM patients", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM patient_accounts", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM patient_email_verifications", Integer.class));
+        assertNull(jdbc.queryForObject("SELECT email_verified_at FROM patient_accounts", java.time.OffsetDateTime.class));
+        // El intento fallido reserva el cooldown actual de 60 s; no exige otra alta.
         reset(mailer);
+        service.resend("ana@example.com");
+        verifyNoInteractions(mailer);
+        when(clock.instant()).thenReturn(NOW.plusSeconds(61));
+        service.resend("ana@example.com");
+        var link = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(mailer).send(eq("ana@example.com"), eq("Ana"), link.capture());
+        assertEquals(VerificationResult.VERIFIED, service.verify(link.getValue().split("token=")[1]));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM patient_accounts", Integer.class));
+    }
+
+    @Test
+    void slowInitialSmtpSeesCommittedDataAndDoesNotKeepAccountLocked() throws Exception {
+        var sending = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            assertFalse(TransactionSynchronizationManager.hasResource(jdbc.getDataSource()));
+            sending.countDown();
+            assertTrue(release.await(10, TimeUnit.SECONDS));
+            return null;
+        }).when(mailer).send(anyString(), anyString(), anyString());
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var registrationResult = pool.submit(() -> registration.register(request()));
+            try {
+                assertTrue(sending.await(10, TimeUnit.SECONDS));
+                assertFalse(registrationResult.isDone());
+                // Otra conexión ve ambas filas y puede tomar el lock durante el envío lento.
+                new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                    jdbc.execute("SET LOCAL lock_timeout = '1s'");
+                    assertEquals(1, jdbc.queryForList("""
+                            SELECT patient_id FROM patient_accounts
+                            WHERE email = 'ana@example.com' FOR UPDATE
+                            """, Long.class).size());
+                    assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM patient_email_verifications", Integer.class));
+                });
+            } finally {
+                release.countDown();
+            }
+            assertTrue(registrationResult.get(10, TimeUnit.SECONDS).verificationEmailSent());
+        }
+    }
+
+    @Test
+    void failureAtCommitRollsBackAccountAndTokenWithoutSending() {
+        jdbc.execute("""
+                CREATE FUNCTION reject_initial_token_commit() RETURNS trigger AS $$
+                BEGIN RAISE EXCEPTION 'Synthetic commit failure'; END;
+                $$ LANGUAGE plpgsql
+                """);
+        jdbc.execute("""
+                CREATE CONSTRAINT TRIGGER reject_initial_token_commit
+                AFTER INSERT ON patient_email_verifications DEFERRABLE INITIALLY DEFERRED
+                FOR EACH ROW EXECUTE FUNCTION reject_initial_token_commit()
+                """);
+        try {
+            assertThrows(RuntimeException.class,
+                    () -> registration.register(request()));
+            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM patients", Integer.class));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM patient_accounts", Integer.class));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM patient_email_verifications", Integer.class));
+            verifyNoInteractions(mailer);
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_initial_token_commit ON patient_email_verifications");
+            jdbc.execute("DROP FUNCTION reject_initial_token_commit()");
+        }
+    }
+
+    @Test
+    void localRegistrationWithoutSmtpStaysPendingAndCanLaterRequestVerification() {
+        var localVerification = new VerificationServiceImpl(verifications, java.util.Optional.empty(), clock,
+                "http://127.0.0.1:8080");
+        var localRegistration = new RegistrationServiceImpl(accounts, hasher, clock, localVerification, transactionManager);
+        var account = localRegistration.register(request());
+        assertEquals("PENDING_VERIFICATION", account.status());
+        assertFalse(account.verificationEmailSent());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM patient_accounts", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM patient_email_verifications", Integer.class));
+        verifyNoInteractions(mailer);
+        service.resend("ana@example.com");
+        verify(mailer).send(eq("ana@example.com"), eq("Ana"), anyString());
+    }
+
+    @Test
+    void registrationAndDeliveryRefuseAnAmbientTransaction() {
+        var transactions = new TransactionTemplate(transactionManager);
+        assertThrows(org.springframework.transaction.IllegalTransactionStateException.class,
+                () -> transactions.execute(status -> registration.register(request())));
+        assertThrows(org.springframework.transaction.IllegalTransactionStateException.class,
+                () -> service.prepareInitial(1L, "Ana", "ana@example.com"));
+        assertThrows(org.springframework.transaction.IllegalTransactionStateException.class,
+                () -> transactions.execute(status -> service.sendInitial(
+                        new ar.edu.itba.cicla.model.auth.VerificationEmail("ana@example.com", "Ana", "synthetic"))));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM patient_accounts", Integer.class));
+        verifyNoInteractions(mailer);
+    }
+
+    @Test
+    void failedResendStillPreservesOldLinkUntilStep06() {
         String old = register();
         when(clock.instant()).thenReturn(NOW.plusSeconds(61));
-        doThrow(new RegistrationException("MAIL_SEND_FAILED", "No pudimos enviar el correo.", java.util.Map.of()))
+        doThrow(new RegistrationException("MAIL_SEND_FAILED", "Synthetic SMTP failure", java.util.Map.of()))
                 .when(mailer).send(anyString(), anyString(), anyString());
         assertThrows(RegistrationException.class, () -> service.resend("ana@example.com"));
         assertEquals(VerificationResult.PENDING, service.inspect(old));

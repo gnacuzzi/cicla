@@ -345,7 +345,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   style: CiclaText.body.copyWith(color: CiclaColors.muted),
                 )
               : Text(
-                  'Tu cuenta está pendiente de verificación del correo electrónico. No pudimos enviar el correo desde este entorno.',
+                  'Tu cuenta está pendiente de verificación. No pudimos confirmar el envío del correo. Podés reintentar el envío sin volver a registrarte.',
                   textAlign: TextAlign.center,
                   style: CiclaText.body.copyWith(color: CiclaColors.muted),
                 ),
@@ -354,26 +354,24 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             onPressed: () => Navigator.of(context).pop(_registeredEmail),
             child: const Text('Ir a iniciar sesión'),
           ),
-          if (_verificationEmailSent) ...[
-            const SizedBox(height: CiclaSpace.xs),
-            Center(
-              child: TextButton(
-                onPressed: _resending ? null : _resendVerification,
-                child: Text(
-                  _resending ? 'Enviando…' : 'Reenviar correo de verificación',
-                ),
+          const SizedBox(height: CiclaSpace.xs),
+          Center(
+            child: TextButton(
+              onPressed: _resending ? null : _resendVerification,
+              child: Text(
+                _resending ? 'Enviando…' : 'Reenviar correo de verificación',
               ),
             ),
-            if (_mailNotice != null)
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  _mailNotice!,
-                  textAlign: TextAlign.center,
-                  style: CiclaText.secondary,
-                ),
+          ),
+          if (_mailNotice != null)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                _mailNotice!,
+                textAlign: TextAlign.center,
+                style: CiclaText.secondary,
               ),
-          ],
+            ),
         ],
       ),
     ),
