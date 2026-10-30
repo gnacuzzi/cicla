@@ -15,12 +15,10 @@ public interface BloodAnalysisService {
     /** Valida y almacena el PDF de la paciente y crea un análisis pendiente de revisión. */
     BloodAnalysis upload(long patientId, UUID idempotencyKey, NewAnalysisDocument document);
     BloodAnalysis createPending(long patientId, NewBloodAnalysis analysis);
-    Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
-                                          LocalDate analysisDate, List<PendingAnalysisResultUpdate> results);
 
-    /** Modifica un análisis confirmado y recalcula clasificación, asociación y datos derivados. */
-    Optional<BloodAnalysis> updateConfirmed(long patientId, long analysisId,
-                                            LocalDate analysisDate, List<PendingAnalysisResultUpdate> results);
+    /** Actualiza según el estado actual y recalcula los datos derivados cuando está confirmado. */
+    Optional<BloodAnalysis> update(long patientId, long analysisId,
+                                   LocalDate analysisDate, List<PendingAnalysisResultUpdate> results);
     Optional<BloodAnalysis> confirm(long patientId, long analysisId,
                                     LocalDate analysisDate, List<NewAnalysisResult> results);
     List<BloodAnalysis> listPending(long patientId);

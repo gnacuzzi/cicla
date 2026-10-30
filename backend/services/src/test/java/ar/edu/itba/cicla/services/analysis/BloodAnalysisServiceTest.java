@@ -364,11 +364,12 @@ class BloodAnalysisServiceTest {
                 .thenReturn(Optional.of(updated));
 
         Optional<BloodAnalysis> result = service(dao, NO_EXTRACTION)
-                .updatePending(7L, 11L, correctedDate, corrections);
+                .update(7L, 11L, correctedDate, corrections);
 
         assertEquals(Optional.of(updated), result);
-        verify(dao).findById(7L, 11L);
+        verify(dao, times(2)).findById(7L, 11L);
         verify(dao).updatePending(7L, 11L, correctedDate, correctedResults, List.of());
+        verify(dao, never()).updateConfirmed(anyLong(), anyLong(), any(), any());
     }
 
     @Test
@@ -377,7 +378,7 @@ class BloodAnalysisServiceTest {
         when(dao.findById(7L, 99L)).thenReturn(Optional.empty());
 
         Optional<BloodAnalysis> result = service(dao, NO_EXTRACTION)
-                .updatePending(7L, 99L, null, List.of());
+                .update(7L, 99L, null, List.of());
 
         assertEquals(Optional.empty(), result);
         verify(dao).findById(7L, 99L);
@@ -612,7 +613,7 @@ class BloodAnalysisServiceTest {
         when(catalog.updateResultAssociation(7L, 32L, tshAssociation)).thenReturn(true);
 
         BloodAnalysis updated = service(dao, NO_EXTRACTION, catalog)
-                .updateConfirmed(7L, 11L, LocalDate.of(2026, 10, 12), corrections)
+                .update(7L, 11L, LocalDate.of(2026, 10, 12), corrections)
                 .orElseThrow();
 
         assertEquals(ResultClassification.ABOVE_RANGE, updated.results().getFirst().classification());
@@ -621,6 +622,8 @@ class BloodAnalysisServiceTest {
         assertEquals(glucoseAssociation, updated.results().getFirst().association());
         assertEquals(tshAssociation, updated.results().get(1).association());
         verify(dao).updateConfirmed(7L, 11L, LocalDate.of(2026, 10, 12), replacements);
+        verify(dao, never()).updatePending(anyLong(), anyLong(), any(), any(), any());
+        verify(dao, times(2)).findById(7L, 11L);
         verify(catalog).updateResultAssociation(7L, 31L, glucoseAssociation);
         verify(catalog).updateResultAssociation(7L, 32L, tshAssociation);
     }

@@ -147,9 +147,23 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     }
 
     @Override
-    public Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
-                                                 LocalDate analysisDate,
-                                                 List<PendingAnalysisResultUpdate> results) {
+    @Transactional
+    public Optional<BloodAnalysis> update(long patientId, long analysisId,
+                                          LocalDate analysisDate,
+                                          List<PendingAnalysisResultUpdate> results) {
+        requirePositive(patientId, "patientId");
+        requirePositive(analysisId, "analysisId");
+
+        Optional<BloodAnalysis> current = dao.findById(patientId, analysisId);
+        if (current.isEmpty()) return Optional.empty();
+        return current.orElseThrow().status() == AnalysisStatus.CONFIRMED
+                ? updateConfirmed(patientId, analysisId, analysisDate, results)
+                : updatePending(patientId, analysisId, analysisDate, results);
+    }
+
+    Optional<BloodAnalysis> updatePending(long patientId, long analysisId,
+                                          LocalDate analysisDate,
+                                          List<PendingAnalysisResultUpdate> results) {
         requirePositive(patientId, "patientId");
         requirePositive(analysisId, "analysisId");
         if (results == null) throw new IllegalArgumentException("results are required");
@@ -178,11 +192,9 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         return updated;
     }
 
-    @Override
-    @Transactional
-    public Optional<BloodAnalysis> updateConfirmed(long patientId, long analysisId,
-                                                   LocalDate analysisDate,
-                                                   List<PendingAnalysisResultUpdate> results) {
+    Optional<BloodAnalysis> updateConfirmed(long patientId, long analysisId,
+                                            LocalDate analysisDate,
+                                            List<PendingAnalysisResultUpdate> results) {
         requirePositive(patientId, "patientId");
         requirePositive(analysisId, "analysisId");
         validateConfirmedUpdate(analysisDate, results);
