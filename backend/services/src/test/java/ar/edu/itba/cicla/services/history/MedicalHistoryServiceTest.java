@@ -1,5 +1,6 @@
 package ar.edu.itba.cicla.services.history;
 
+import ar.edu.itba.cicla.interfaces.analysis.BiomarkerCatalogDao;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisService;
 import ar.edu.itba.cicla.interfaces.contraception.ContraceptiveService;
 import ar.edu.itba.cicla.interfaces.period.PeriodService;
@@ -11,6 +12,8 @@ import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.AssociationReason;
 import ar.edu.itba.cicla.model.analysis.BiomarkerAssociation;
+import ar.edu.itba.cicla.model.analysis.BiomarkerDefinition;
+import ar.edu.itba.cicla.model.analysis.BiomarkerUnit;
 import ar.edu.itba.cicla.model.analysis.BloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
@@ -40,8 +43,9 @@ class MedicalHistoryServiceTest {
     private final SymptomService symptoms = mock(SymptomService.class);
     private final BloodAnalysisService analyses = mock(BloodAnalysisService.class);
     private final OtherStudyService otherStudies = mock(OtherStudyService.class);
+    private final BiomarkerCatalogDao biomarkerCatalog = mock(BiomarkerCatalogDao.class);
     private final MedicalHistoryServiceImpl service = new MedicalHistoryServiceImpl(
-            contraceptives, periods, symptoms, analyses, otherStudies);
+            contraceptives, periods, symptoms, analyses, otherStudies, biomarkerCatalog);
 
     @Test
     void assemblesFiltersAndOrdersTheReadModelOnTheBackend() {
@@ -59,6 +63,7 @@ class MedicalHistoryServiceTest {
                 analysis(1, "2026-08-31", "11", "g/dL"),
                 analysis(2, "2026-09-05", "11,5", "g/dL"),
                 analysis(3, "2026-09-25", "12", "g/dL")));
+        when(biomarkerCatalog.findByCode("HGB")).thenReturn(Optional.of(hemoglobin()));
         when(otherStudies.findByPatientId(42L)).thenReturn(List.of(
                 study(10, "2026-09-26", StudyCategory.ULTRASOUND),
                 study(11, "2026-09-27", StudyCategory.MAMMOGRAPHY)));
@@ -98,6 +103,7 @@ class MedicalHistoryServiceTest {
         when(analyses.listConfirmed(42L)).thenReturn(List.of(
                 analysis(1, "2026-08-31", "11", "g/dL"),
                 analysis(2, "2026-09-05", "12", "g/dL")));
+        when(biomarkerCatalog.findByCode("HGB")).thenReturn(Optional.of(hemoglobin()));
         when(otherStudies.findByPatientId(42L)).thenReturn(List.of(
                 study(10, "2026-09-26", StudyCategory.ULTRASOUND),
                 study(11, "2026-09-27", StudyCategory.MAMMOGRAPHY)));
@@ -111,6 +117,30 @@ class MedicalHistoryServiceTest {
         assertEquals(1, result.menstruations().size());
         assertEquals(1, result.biomarkers().getFirst().count());
         assertEquals(List.of(12.0), result.biomarkers().getFirst().trend());
+    }
+
+    @Test
+    void usesCanonicalNumbersUnitsAndEligibilityForBiomarkerTrends() {
+        when(contraceptives.current(42L)).thenReturn(Optional.empty());
+        when(periods.list(42L)).thenReturn(List.of());
+        when(symptoms.list(42L, null)).thenReturn(List.of());
+        when(analyses.listConfirmed(42L)).thenReturn(List.of(
+                analysis(1, "2026-09-01", "1.234,5", AnalysisValueType.NUMERIC, "mg/dL"),
+                analysis(2, "2026-09-02", "<2.000", AnalysisValueType.NUMERIC_BOUND, "mg/dL"),
+                analysis(3, "2026-09-03", "Negativo", AnalysisValueType.QUALITATIVE, "mg/dL"),
+                analysis(4, "2026-09-04", "5.1", AnalysisValueType.NUMERIC, "mmol/L"),
+                analysis(5, "2026-09-05", "4.500.000", AnalysisValueType.NUMERIC, "mg/dl")));
+        when(otherStudies.findByPatientId(42L)).thenReturn(List.of());
+        when(biomarkerCatalog.findByCode("HGB")).thenReturn(Optional.of(new BiomarkerDefinition(
+                "HGB", "Hemoglobina", "http://loinc.org", null, null, null,
+                null, null, null, null, true, List.of("Hemoglobina"), List.of(
+                new BiomarkerUnit("mg/dL", "mg/dL", "mg/dL"),
+                new BiomarkerUnit("mg/dl", "mg/dL", "mg/dL")))));
+
+        MedicalHistory result = service.get(42L, MedicalHistoryQuery.all());
+
+        assertEquals(5, result.biomarkers().getFirst().count());
+        assertEquals(List.of(1234.5, 4500000.0), result.biomarkers().getFirst().trend());
     }
 
     @Test
@@ -191,15 +221,26 @@ class MedicalHistoryServiceTest {
     }
 
     private static BloodAnalysis analysis(long id, String date, String value, String unit) {
+        return analysis(id, date, value, AnalysisValueType.NUMERIC, unit);
+    }
+
+    private static BloodAnalysis analysis(long id, String date, String value,
+                                          AnalysisValueType valueType, String unit) {
         Instant now = Instant.parse("2026-10-01T10:00:00Z");
         var document = new AnalysisDocumentMetadata(id, "analysis.pdf", "application/pdf",
                 100, "hash", now);
         var result = new AnalysisResult(id * 10, id, 0, "Hemoglobina", value,
-                AnalysisValueType.NUMERIC, unit, null, ResultClassification.UNCLASSIFIED,
+                valueType, unit, null, ResultClassification.UNCLASSIFIED,
                 BiomarkerAssociation.matched(AssociationReason.EXACT_ALIAS_AND_UNIT, "HGB"));
         return new BloodAnalysis(id, 42L, document, AnalysisStatus.CONFIRMED,
                 ExtractionStatus.COMPLETED, LocalDate.parse(date), List.of(result), List.of(),
                 now, now, now);
+    }
+
+    private static BiomarkerDefinition hemoglobin() {
+        return new BiomarkerDefinition("HGB", "Hemoglobina", "http://loinc.org",
+                null, null, null, null, null, null, null, true,
+                List.of("Hemoglobina"), List.of(new BiomarkerUnit("g/dL", "g/dL", "g/dL")));
     }
 
     private static OtherStudy study(long id, String date, StudyCategory category) {

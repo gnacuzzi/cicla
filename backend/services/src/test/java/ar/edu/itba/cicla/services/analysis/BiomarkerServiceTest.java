@@ -120,20 +120,26 @@ class BiomarkerServiceTest {
     void normalizesDecimalCommaAndUnitAliasesForComparableMeasurements() {
         BloodAnalysisDao analysisDao = mock(BloodAnalysisDao.class);
         BiomarkerCatalogDao catalogDao = mock(BiomarkerCatalogDao.class);
-        BiomarkerMeasurement measurement = measurement(31L, 11L, LocalDate.of(2026, 9, 1),
-                "92,5", AnalysisValueType.NUMERIC, " mg / dL ", ResultClassification.WITHIN_RANGE,
-                ClassificationReason.VALUE_WITHIN_RANGE);
+        BiomarkerMeasurement decimalComma = measurement(31L, 11L, LocalDate.of(2026, 9, 1),
+                "1.234,5", AnalysisValueType.NUMERIC, " mg / dL ",
+                ResultClassification.WITHIN_RANGE, ClassificationReason.VALUE_WITHIN_RANGE);
+        BiomarkerMeasurement thousands = measurement(32L, 12L, LocalDate.of(2026, 9, 2),
+                "4.500.000", AnalysisValueType.NUMERIC, "mg/dl",
+                ResultClassification.WITHIN_RANGE, ClassificationReason.VALUE_WITHIN_RANGE);
         when(catalogDao.findByCode("GLUCOSE_SERUM_PLASMA")).thenReturn(Optional.of(glucose(true)));
         when(analysisDao.findMeasurementsByBiomarkerCode(7L, "GLUCOSE_SERUM_PLASMA"))
-                .thenReturn(List.of(measurement));
+                .thenReturn(List.of(decimalComma, thousands));
 
-        BiomarkerMeasurement comparable = new BiomarkerServiceImpl(analysisDao, catalogDao)
-                .findEvolution(7L, "GLUCOSE_SERUM_PLASMA").orElseThrow().measurements().getFirst();
+        List<BiomarkerMeasurement> comparable = new BiomarkerServiceImpl(analysisDao, catalogDao)
+                .findEvolution(7L, "GLUCOSE_SERUM_PLASMA").orElseThrow().measurements();
 
-        assertEquals(new BigDecimal("92.5"), comparable.numericValue());
-        assertEquals("mg/dL", comparable.normalizedUnit());
-        assertEquals(PlotEligibility.ELIGIBLE, comparable.plot().eligibility());
-        assertEquals("GLUCOSE_SERUM_PLASMA|mg/dL", comparable.plot().seriesKey());
+        assertEquals(List.of(new BigDecimal("1234.5"), new BigDecimal("4500000")),
+                comparable.stream().map(BiomarkerMeasurement::numericValue).toList());
+        comparable.forEach(measurement -> {
+            assertEquals("mg/dL", measurement.normalizedUnit());
+            assertEquals(PlotEligibility.ELIGIBLE, measurement.plot().eligibility());
+            assertEquals("GLUCOSE_SERUM_PLASMA|mg/dL", measurement.plot().seriesKey());
+        });
     }
 
     @Test
@@ -185,6 +191,7 @@ class BiomarkerServiceTest {
                 "2345-7", "2.83", "Glucose [Mass/volume] in Serum or Plasma", "MCnc",
                 "Ser/Plas", "Qn", null, active, List.of("Glucemia", "Glucosa"),
                 List.of(new BiomarkerUnit("mg/dL", "mg/dL", "mg/dL"),
+                        new BiomarkerUnit("mg/dl", "mg/dL", "mg/dL"),
                         new BiomarkerUnit("mg / dL", "mg/dL", "mg/dL")));
     }
 
