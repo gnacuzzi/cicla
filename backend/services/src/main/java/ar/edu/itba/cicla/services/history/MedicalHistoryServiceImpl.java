@@ -1,12 +1,12 @@
 package ar.edu.itba.cicla.services.history;
 
 import ar.edu.itba.cicla.interfaces.analysis.BiomarkerCatalogDao;
-import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisService;
+import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisDao;
 import ar.edu.itba.cicla.interfaces.contraception.ContraceptiveService;
 import ar.edu.itba.cicla.interfaces.history.MedicalHistoryService;
-import ar.edu.itba.cicla.interfaces.period.PeriodService;
-import ar.edu.itba.cicla.interfaces.study.OtherStudyService;
-import ar.edu.itba.cicla.interfaces.symptom.SymptomService;
+import ar.edu.itba.cicla.interfaces.period.PeriodDao;
+import ar.edu.itba.cicla.interfaces.study.OtherStudyDao;
+import ar.edu.itba.cicla.interfaces.symptom.SymptomDao;
 import ar.edu.itba.cicla.model.analysis.AssociationStatus;
 import ar.edu.itba.cicla.model.analysis.BiomarkerDefinition;
 import ar.edu.itba.cicla.model.analysis.BiomarkerMeasurement;
@@ -16,7 +16,6 @@ import ar.edu.itba.cicla.model.cycle.SymptomFrequency;
 import ar.edu.itba.cicla.model.history.MedicalHistory;
 import ar.edu.itba.cicla.model.history.MedicalHistoryCategory;
 import ar.edu.itba.cicla.model.history.MedicalHistoryQuery;
-import ar.edu.itba.cicla.model.study.OtherStudy;
 import ar.edu.itba.cicla.model.symptom.SymptomRecord;
 import ar.edu.itba.cicla.model.symptom.SymptomText;
 import ar.edu.itba.cicla.services.analysis.BiomarkerMeasurementEvaluator;
@@ -38,15 +37,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class MedicalHistoryServiceImpl implements MedicalHistoryService {
     private static final int RECENT_MENSTRUATIONS = 3;
     private final ContraceptiveService contraceptives;
-    private final PeriodService periods;
-    private final SymptomService symptoms;
-    private final BloodAnalysisService analyses;
-    private final OtherStudyService otherStudies;
+    private final PeriodDao periods;
+    private final SymptomDao symptoms;
+    private final BloodAnalysisDao analyses;
+    private final OtherStudyDao otherStudies;
     private final BiomarkerCatalogDao biomarkerCatalog;
 
-    public MedicalHistoryServiceImpl(ContraceptiveService contraceptives, PeriodService periods,
-                                     SymptomService symptoms, BloodAnalysisService analyses,
-                                     OtherStudyService otherStudies,
+    public MedicalHistoryServiceImpl(ContraceptiveService contraceptives, PeriodDao periods,
+                                     SymptomDao symptoms, BloodAnalysisDao analyses,
+                                     OtherStudyDao otherStudies,
                                      BiomarkerCatalogDao biomarkerCatalog) {
         this.contraceptives = contraceptives;
         this.periods = periods;
@@ -59,30 +58,20 @@ public class MedicalHistoryServiceImpl implements MedicalHistoryService {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public MedicalHistory get(long patientId, MedicalHistoryQuery query) {
-        var symptomRecords = symptoms.list(patientId, null);
-        var menstruations = periods.list(patientId).stream()
-                .filter(period -> query.overlaps(period.startDate(), period.endDate()))
-                .sorted(Comparator.comparing(ar.edu.itba.cicla.model.period.MenstrualPeriod::startDate)
-                        .reversed().thenComparing(
-                                ar.edu.itba.cicla.model.period.MenstrualPeriod::id,
-                                Comparator.reverseOrder()))
-                .limit(RECENT_MENSTRUATIONS)
-                .map(period -> menstruation(period, symptomRecords))
-                .toList();
+        if (patientId <= 0) throw new IllegalArgumentException("patientId must be positive");
+        var recentPeriods = periods.findRecentForHistory(patientId, query, RECENT_MENSTRUATIONS);
+        var symptomRecords = symptoms.findForPeriods(patientId,
+                recentPeriods.stream().map(ar.edu.itba.cicla.model.period.MenstrualPeriod::id).toList());
+        var menstruations = recentPeriods.stream()
+                .map(period -> menstruation(period, symptomRecords)).toList();
 
-        var confirmed = analyses.listConfirmed(patientId).stream()
-                .filter(analysis -> query.includes(analysis.analysisDate()))
-                .toList();
+        var confirmed = analyses.findConfirmedForHistory(patientId, query);
         var studies = new ArrayList<MedicalHistory.Study>();
         confirmed.stream()
                 .filter(ignored -> query.includes(MedicalHistoryCategory.BLOOD_ANALYSIS))
                 .map(MedicalHistory.Study::bloodAnalysis).forEach(studies::add);
-        otherStudies.findByPatientId(patientId).stream()
-                .filter(study -> query.includes(study.studyDate()))
-                .filter(study -> query.categories().isEmpty()
-                        || category(study) != null && query.includes(category(study)))
-                .map(MedicalHistory.Study::otherStudy)
-                .forEach(studies::add);
+        otherStudies.findForHistory(patientId, query).stream()
+                .map(MedicalHistory.Study::otherStudy).forEach(studies::add);
         studies.sort(Comparator.comparing(MedicalHistory.Study::date,
                         Comparator.nullsLast(Comparator.reverseOrder()))
                 .thenComparing(MedicalHistory.Study::type)
@@ -151,10 +140,4 @@ public class MedicalHistoryServiceImpl implements MedicalHistoryService {
                 .thenComparing(MedicalHistory.Biomarker::code)).toList();
     }
 
-    private static MedicalHistoryCategory category(OtherStudy study) {
-        if (study.category() == null) return null;
-        return java.util.Arrays.stream(MedicalHistoryCategory.values())
-                .filter(category -> category.studyCategory() == study.category())
-                .findFirst().orElse(null);
-    }
 }

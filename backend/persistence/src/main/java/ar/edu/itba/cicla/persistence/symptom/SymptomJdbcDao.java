@@ -8,8 +8,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
@@ -48,6 +50,28 @@ public class SymptomJdbcDao implements SymptomDao {
                 WHERE patient_id = ? AND symptom_date >= ? AND symptom_date <= ?
                 ORDER BY symptom_date DESC, id DESC
                 """, this::map, patientId, Date.valueOf(startDate), Date.valueOf(endDate));
+    }
+
+    @Override
+    public List<SymptomRecord> findForPeriods(long patientId, List<Long> periodIds) {
+        if (periodIds.isEmpty()) return List.of();
+        return new NamedParameterJdbcTemplate(jdbcTemplate).query("""
+                WITH selected_periods AS (
+                    SELECT p.start_date, p.start_date + (p.duration_days - 1) AS end_date
+                    FROM menstrual_periods p
+                    WHERE p.patient_id = :patientId AND p.id IN (:periodIds)
+                )
+                SELECT s.id, s.patient_id, s.symptom_date, s.symptom
+                FROM symptoms s
+                WHERE s.patient_id = :patientId
+                  AND s.symptom_date >= (SELECT min(start_date) FROM selected_periods)
+                  AND s.symptom_date <= (SELECT max(end_date) FROM selected_periods)
+                  AND EXISTS (
+                    SELECT 1 FROM selected_periods p
+                    WHERE s.symptom_date >= p.start_date AND s.symptom_date <= p.end_date
+                )
+                ORDER BY s.symptom_date DESC, s.id DESC
+                """, Map.of("patientId", patientId, "periodIds", periodIds), this::map);
     }
 
     @Override

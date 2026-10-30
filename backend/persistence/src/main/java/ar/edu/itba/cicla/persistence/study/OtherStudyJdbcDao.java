@@ -8,11 +8,15 @@ import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyExcepti
 import ar.edu.itba.cicla.model.study.NewOtherStudy;
 import ar.edu.itba.cicla.model.study.OtherStudy;
 import ar.edu.itba.cicla.model.study.StudyCategory;
+import ar.edu.itba.cicla.model.history.MedicalHistoryQuery;
 import ar.edu.itba.cicla.model.study.exception.DuplicateStudyNameException;
 import java.sql.PreparedStatement;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.sql.Date;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -117,6 +121,28 @@ public class OtherStudyJdbcDao implements OtherStudyDao {
     @Override
     public List<OtherStudy> findByPatientId(long patientId) {
         return jdbc.query(STUDY_SELECT + " ORDER BY s.study_date DESC NULLS LAST, s.created_at DESC, s.id DESC", this::mapStudy, patientId);
+    }
+
+    @Override
+    public List<OtherStudy> findForHistory(long patientId, MedicalHistoryQuery query) {
+        String sql = STUDY_SELECT;
+        var args = new ArrayList<Object>();
+        args.add(patientId);
+        if (query.from() != null) {
+            sql += " AND s.study_date BETWEEN ? AND ?";
+            args.add(Date.valueOf(query.from()));
+            args.add(Date.valueOf(query.to()));
+        }
+        if (!query.categories().isEmpty()) {
+            var categories = query.categories().stream().map(category -> category.studyCategory())
+                    .filter(java.util.Objects::nonNull).map(Enum::name).toList();
+            if (categories.isEmpty()) return List.of(); // Only BLOOD_ANALYSIS was selected.
+            sql += " AND s.category IN (" + String.join(",", Collections.nCopies(categories.size(), "?")) + ")";
+            args.addAll(categories);
+        }
+        // History breaks ties by ID, independently of the other-studies screen's createdAt order.
+        sql += " ORDER BY s.study_date DESC NULLS LAST, s.id DESC";
+        return jdbc.query(sql, this::mapStudy, args.toArray());
     }
 
     @Override

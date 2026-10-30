@@ -1,11 +1,11 @@
 package ar.edu.itba.cicla.services.history;
 
 import ar.edu.itba.cicla.interfaces.analysis.BiomarkerCatalogDao;
-import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisService;
+import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisDao;
 import ar.edu.itba.cicla.interfaces.contraception.ContraceptiveService;
-import ar.edu.itba.cicla.interfaces.period.PeriodService;
-import ar.edu.itba.cicla.interfaces.study.OtherStudyService;
-import ar.edu.itba.cicla.interfaces.symptom.SymptomService;
+import ar.edu.itba.cicla.interfaces.period.PeriodDao;
+import ar.edu.itba.cicla.interfaces.study.OtherStudyDao;
+import ar.edu.itba.cicla.interfaces.symptom.SymptomDao;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
@@ -39,15 +39,18 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class MedicalHistoryServiceTest {
     private final ContraceptiveService contraceptives = mock(ContraceptiveService.class);
-    private final PeriodService periods = mock(PeriodService.class);
-    private final SymptomService symptoms = mock(SymptomService.class);
-    private final BloodAnalysisService analyses = mock(BloodAnalysisService.class);
-    private final OtherStudyService otherStudies = mock(OtherStudyService.class);
+    private final PeriodDao periods = mock(PeriodDao.class);
+    private final SymptomDao symptoms = mock(SymptomDao.class);
+    private final BloodAnalysisDao analyses = mock(BloodAnalysisDao.class);
+    private final OtherStudyDao otherStudies = mock(OtherStudyDao.class);
     private final BiomarkerCatalogDao biomarkerCatalog = mock(BiomarkerCatalogDao.class);
     private final MedicalHistoryServiceImpl service = new MedicalHistoryServiceImpl(
             contraceptives, periods, symptoms, analyses, otherStudies, biomarkerCatalog);
@@ -55,23 +58,19 @@ class MedicalHistoryServiceTest {
     @Test
     void assemblesFiltersAndOrdersTheReadModelOnTheBackend() {
         when(contraceptives.current(42L)).thenReturn(Optional.empty());
-        when(periods.list(42L)).thenReturn(List.of(
-                period(1, "2026-08-30"), period(2, "2026-09-10"),
-                period(3, "2026-09-15"), period(4, "2026-09-20"),
-                period(5, "2026-10-01")));
-        when(symptoms.list(42L, null)).thenReturn(List.of(
+        when(periods.findRecentForHistory(eq(42L), any(MedicalHistoryQuery.class), eq(3))).thenReturn(List.of(
+                period(4, "2026-09-20"), period(3, "2026-09-15"), period(2, "2026-09-10")));
+        when(symptoms.findForPeriods(eq(42L), anyList())).thenReturn(List.of(
                 symptom(1, "2026-09-20", " CANSANCIO "),
                 symptom(2, "2026-09-20", "cansancio"),
                 symptom(3, "2026-09-21", "Cansancio"),
                 symptom(4, "2026-09-21", "Dolor abdominal")));
-        when(analyses.listConfirmed(42L)).thenReturn(List.of(
-                analysis(1, "2026-08-31", "11", "g/dL"),
+        when(analyses.findConfirmedForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of(
                 analysis(2, "2026-09-05", "11,5", "g/dL"),
                 analysis(3, "2026-09-25", "12", "g/dL")));
         when(biomarkerCatalog.findByCodes(Set.of("HGB"))).thenReturn(Map.of("HGB", hemoglobin()));
-        when(otherStudies.findByPatientId(42L)).thenReturn(List.of(
-                study(10, "2026-09-26", StudyCategory.ULTRASOUND),
-                study(11, "2026-09-27", StudyCategory.MAMMOGRAPHY)));
+        when(otherStudies.findForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of(
+                study(10, "2026-09-26", StudyCategory.ULTRASOUND)));
 
         MedicalHistory result = service.get(42L, new MedicalHistoryQuery(
                 LocalDate.parse("2026-09-01"), LocalDate.parse("2026-09-30"),
@@ -97,7 +96,12 @@ class MedicalHistoryServiceTest {
         assertEquals("HGB", result.biomarkers().getFirst().code());
         assertEquals(2, result.biomarkers().getFirst().count());
         assertEquals(List.of(11.5, 12.0), result.biomarkers().getFirst().trend());
-        verify(symptoms).list(42L, null);
+        verify(symptoms).findForPeriods(42L, List.of(4L, 3L, 2L));
+        var query = new MedicalHistoryQuery(LocalDate.parse("2026-09-01"), LocalDate.parse("2026-09-30"),
+                Set.of(MedicalHistoryCategory.BLOOD_ANALYSIS, MedicalHistoryCategory.ULTRASOUND));
+        verify(periods).findRecentForHistory(42L, query, 3);
+        verify(analyses).findConfirmedForHistory(42L, query);
+        verify(otherStudies).findForHistory(42L, query);
         verify(biomarkerCatalog).findByCodes(Set.of("HGB"));
         verify(biomarkerCatalog, never()).findByCode(anyString());
     }
@@ -105,7 +109,7 @@ class MedicalHistoryServiceTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void keepsHistoricalMeasurementsWhenTheCatalogDefinitionIsMissingOrInactive(boolean missing) {
-        when(analyses.listConfirmed(42L)).thenReturn(List.of(analysis(1, "2026-09-05", "12", "g/dL")));
+        when(analyses.findConfirmedForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of(analysis(1, "2026-09-05", "12", "g/dL")));
         var d = hemoglobin();
         var inactive = new BiomarkerDefinition(d.code(), d.displayName(), d.terminologySystem(),
                 d.loincCode(), d.loincVersion(), d.loincName(), d.property(), d.system(), d.scale(),
@@ -124,15 +128,13 @@ class MedicalHistoryServiceTest {
     @Test
     void studyTypesDoNotFilterBiomarkersOrPeriods() {
         when(contraceptives.current(42L)).thenReturn(Optional.empty());
-        when(periods.list(42L)).thenReturn(List.of(period(1, "2026-09-10")));
-        when(symptoms.list(42L, null)).thenReturn(List.of());
-        when(analyses.listConfirmed(42L)).thenReturn(List.of(
-                analysis(1, "2026-08-31", "11", "g/dL"),
+        when(periods.findRecentForHistory(eq(42L), any(MedicalHistoryQuery.class), eq(3))).thenReturn(List.of(period(1, "2026-09-10")));
+        when(symptoms.findForPeriods(eq(42L), anyList())).thenReturn(List.of());
+        when(analyses.findConfirmedForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of(
                 analysis(2, "2026-09-05", "12", "g/dL")));
         when(biomarkerCatalog.findByCodes(Set.of("HGB"))).thenReturn(Map.of("HGB", hemoglobin()));
-        when(otherStudies.findByPatientId(42L)).thenReturn(List.of(
-                study(10, "2026-09-26", StudyCategory.ULTRASOUND),
-                study(11, "2026-09-27", StudyCategory.MAMMOGRAPHY)));
+        when(otherStudies.findForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of(
+                study(10, "2026-09-26", StudyCategory.ULTRASOUND)));
 
         var result = service.get(42L, new MedicalHistoryQuery(
                 LocalDate.parse("2026-09-01"), LocalDate.parse("2026-09-30"),
@@ -148,15 +150,15 @@ class MedicalHistoryServiceTest {
     @Test
     void usesCanonicalNumbersUnitsAndEligibilityForBiomarkerTrends() {
         when(contraceptives.current(42L)).thenReturn(Optional.empty());
-        when(periods.list(42L)).thenReturn(List.of());
-        when(symptoms.list(42L, null)).thenReturn(List.of());
-        when(analyses.listConfirmed(42L)).thenReturn(List.of(
+        when(periods.findRecentForHistory(eq(42L), any(MedicalHistoryQuery.class), eq(3))).thenReturn(List.of());
+        when(symptoms.findForPeriods(eq(42L), anyList())).thenReturn(List.of());
+        when(analyses.findConfirmedForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of(
                 analysis(1, "2026-09-01", "1.234,5", AnalysisValueType.NUMERIC, "mg/dL"),
                 analysis(2, "2026-09-02", "<2.000", AnalysisValueType.NUMERIC_BOUND, "mg/dL"),
                 analysis(3, "2026-09-03", "Negativo", AnalysisValueType.QUALITATIVE, "mg/dL"),
                 analysis(4, "2026-09-04", "5.1", AnalysisValueType.NUMERIC, "mmol/L"),
                 analysis(5, "2026-09-05", "4.500.000", AnalysisValueType.NUMERIC, "mg/dl")));
-        when(otherStudies.findByPatientId(42L)).thenReturn(List.of());
+        when(otherStudies.findForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of());
         when(biomarkerCatalog.findByCodes(Set.of("HGB"))).thenReturn(Map.of("HGB", new BiomarkerDefinition(
                 "HGB", "Hemoglobina", "http://loinc.org", null, null, null,
                 null, null, null, null, true, List.of("Hemoglobina"), List.of(
@@ -172,10 +174,10 @@ class MedicalHistoryServiceTest {
     @Test
     void includesPeriodsThatOverlapTheRequestedDate() {
         when(contraceptives.current(42L)).thenReturn(Optional.empty());
-        when(periods.list(42L)).thenReturn(List.of(period(1, "2026-08-30")));
-        when(symptoms.list(42L, null)).thenReturn(List.of());
-        when(analyses.listConfirmed(42L)).thenReturn(List.of());
-        when(otherStudies.findByPatientId(42L)).thenReturn(List.of());
+        when(periods.findRecentForHistory(eq(42L), any(MedicalHistoryQuery.class), eq(3))).thenReturn(List.of(period(1, "2026-08-30")));
+        when(symptoms.findForPeriods(eq(42L), anyList())).thenReturn(List.of());
+        when(analyses.findConfirmedForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of());
+        when(otherStudies.findForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of());
 
         var result = service.get(42L, new MedicalHistoryQuery(
                 LocalDate.parse("2026-09-01"), LocalDate.parse("2026-09-01"), Set.of()));
@@ -187,10 +189,10 @@ class MedicalHistoryServiceTest {
     @Test
     void includesUndatedLegacyStudiesLastWhenNoDateRangeIsRequested() {
         when(contraceptives.current(42L)).thenReturn(Optional.empty());
-        when(periods.list(42L)).thenReturn(List.of());
-        when(symptoms.list(42L, null)).thenReturn(List.of());
-        when(analyses.listConfirmed(42L)).thenReturn(List.of());
-        when(otherStudies.findByPatientId(42L)).thenReturn(List.of(
+        when(periods.findRecentForHistory(eq(42L), any(MedicalHistoryQuery.class), eq(3))).thenReturn(List.of());
+        when(symptoms.findForPeriods(eq(42L), anyList())).thenReturn(List.of());
+        when(analyses.findConfirmedForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of());
+        when(otherStudies.findForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of(
                 study(10, null, null),
                 study(11, "2026-09-27", StudyCategory.MAMMOGRAPHY),
                 study(12, null, StudyCategory.ULTRASOUND)));
@@ -207,11 +209,10 @@ class MedicalHistoryServiceTest {
     @Test
     void excludesUndatedLegacyStudiesWhenADateRangeIsRequested() {
         when(contraceptives.current(42L)).thenReturn(Optional.empty());
-        when(periods.list(42L)).thenReturn(List.of());
-        when(symptoms.list(42L, null)).thenReturn(List.of());
-        when(analyses.listConfirmed(42L)).thenReturn(List.of());
-        when(otherStudies.findByPatientId(42L)).thenReturn(List.of(
-                study(10, null, null),
+        when(periods.findRecentForHistory(eq(42L), any(MedicalHistoryQuery.class), eq(3))).thenReturn(List.of());
+        when(symptoms.findForPeriods(eq(42L), anyList())).thenReturn(List.of());
+        when(analyses.findConfirmedForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of());
+        when(otherStudies.findForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of(
                 study(11, "2026-09-27", StudyCategory.MAMMOGRAPHY)));
 
         var result = service.get(42L, new MedicalHistoryQuery(
@@ -224,11 +225,10 @@ class MedicalHistoryServiceTest {
     @Test
     void excludesStudiesWithUnknownCategoryWhenACategoryFilterIsRequested() {
         when(contraceptives.current(42L)).thenReturn(Optional.empty());
-        when(periods.list(42L)).thenReturn(List.of());
-        when(symptoms.list(42L, null)).thenReturn(List.of());
-        when(analyses.listConfirmed(42L)).thenReturn(List.of());
-        when(otherStudies.findByPatientId(42L)).thenReturn(List.of(
-                study(10, null, null),
+        when(periods.findRecentForHistory(eq(42L), any(MedicalHistoryQuery.class), eq(3))).thenReturn(List.of());
+        when(symptoms.findForPeriods(eq(42L), anyList())).thenReturn(List.of());
+        when(analyses.findConfirmedForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of());
+        when(otherStudies.findForHistory(eq(42L), any(MedicalHistoryQuery.class))).thenReturn(List.of(
                 study(11, "2026-09-27", StudyCategory.MAMMOGRAPHY)));
 
         var result = service.get(42L, new MedicalHistoryQuery(

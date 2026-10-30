@@ -7,6 +7,7 @@ import ar.edu.itba.cicla.model.analysis.ConfirmedAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
+import ar.edu.itba.cicla.model.history.MedicalHistoryQuery;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -49,6 +50,8 @@ public interface BloodAnalysisDao {
     List<BloodAnalysis> findPendingByPatientId(long patientId);
     /** Carga relaciones por lote, conserva su orden y no incluye el contenido binario del PDF. */
     List<BloodAnalysis> findConfirmedByPatientId(long patientId);
+    /** Filtra fechas antes de hidratar relaciones. Ignora categorías: también alimenta biomarcadores. */
+    List<BloodAnalysis> findConfirmedForHistory(long patientId, MedicalHistoryQuery query);
 
     /**
      * Devuelve las mediciones confirmadas asociadas inequívocamente al biomarcador para la paciente.

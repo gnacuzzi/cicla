@@ -4,6 +4,7 @@ import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.study.NewOtherStudy;
 import ar.edu.itba.cicla.model.study.OtherStudy;
 import ar.edu.itba.cicla.model.study.StudyCategory;
+import ar.edu.itba.cicla.model.history.MedicalHistoryQuery;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -22,6 +23,8 @@ public interface OtherStudyDao {
     /** Elimina el estudio y su PDF original únicamente si pertenecen a la paciente. */
     boolean deleteById(long patientId, long studyId);
     List<OtherStudy> findByPatientId(long patientId);
+    /** Fechas/categorías filtradas en SQL; desconocidos solo sin su filtro, fecha DESC/ID DESC. */
+    List<OtherStudy> findForHistory(long patientId, MedicalHistoryQuery query);
     Optional<AnalysisDocument> findDocumentByStudyId(long patientId, long studyId);
     /** Modifica únicamente los datos visibles; conserva documento e identidad de la carga. */
     Optional<OtherStudy> update(long patientId, long studyId, String name, LocalDate studyDate, StudyCategory category);

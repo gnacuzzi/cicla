@@ -111,6 +111,9 @@ class SymptomControllerTest {
                 .build();
     }
     private static class StubSymptomDao implements SymptomDao {
+        @Override public List<SymptomRecord> findForPeriods(long patientId, List<Long> periodIds) {
+            throw new UnsupportedOperationException();
+        }
         @Override public List<SymptomRecord> findInRange(long patientId, LocalDate startDate, LocalDate endDate) {
             return List.of();
         }

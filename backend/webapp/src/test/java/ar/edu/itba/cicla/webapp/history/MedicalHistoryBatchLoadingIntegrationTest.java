@@ -298,7 +298,8 @@ class MedicalHistoryBatchLoadingIntegrationTest {
         }
     }
 
-    record Select(String sql, int isolation) {}
+    record Select(String sql, String executableSql, int isolation, List<Object> parameters,
+                  java.util.concurrent.atomic.AtomicInteger rows) {}
 
     /** Test-only JDBC instrumentation: records SQL shape/isolation, never parameter values. */
     static class CountingDataSource extends DriverManagerDataSource {
@@ -323,14 +324,28 @@ class MedicalHistoryBatchLoadingIntegrationTest {
                         Object result = invoke(connection, method, args);
                         if (result instanceof Statement statement) {
                             String preparedSql = args != null && args.length > 0 && args[0] instanceof String sql ? sql : null;
+                            var parameters = new java.util.TreeMap<Integer, Object>();
                             return Proxy.newProxyInstance(getClass().getClassLoader(),
                                     new Class<?>[]{statement instanceof PreparedStatement ? PreparedStatement.class : Statement.class},
                                     (statementProxy, statementMethod, statementArgs) -> {
+                                        if (statementMethod.getName().startsWith("set") && statementArgs != null
+                                                && statementArgs.length >= 2 && statementArgs[0] instanceof Integer index) {
+                                            parameters.put(index, statementMethod.getName().equals("setNull") ? null : statementArgs[1]);
+                                        }
+                                        Object value = invoke(statement, statementMethod, statementArgs);
                                         if (statementMethod.getName().equals("executeQuery") && selects.get() != null) {
                                             String sql = preparedSql != null ? preparedSql : (String) statementArgs[0];
-                                            selects.get().add(new Select(sql.toLowerCase(java.util.Locale.ROOT), connection.getTransactionIsolation()));
+                                            var select = new Select(sql.toLowerCase(java.util.Locale.ROOT), sql, connection.getTransactionIsolation(),
+                                                    parameters.values().stream().toList(), new java.util.concurrent.atomic.AtomicInteger());
+                                            selects.get().add(select);
+                                            return Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{java.sql.ResultSet.class},
+                                                    (resultProxy, resultMethod, resultArgs) -> {
+                                                        Object resultValue = invoke(value, resultMethod, resultArgs);
+                                                        if (resultMethod.getName().equals("next") && Boolean.TRUE.equals(resultValue)) select.rows().incrementAndGet();
+                                                        return resultValue;
+                                                    });
                                         }
-                                        return invoke(statement, statementMethod, statementArgs);
+                                        return value;
                                     });
                         }
                         return result;

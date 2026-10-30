@@ -1,6 +1,7 @@
 package ar.edu.itba.cicla.persistence.analysis;
 
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisDao;
+import ar.edu.itba.cicla.model.history.MedicalHistoryQuery;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
@@ -198,11 +199,22 @@ public class BloodAnalysisJdbcDao implements BloodAnalysisDao {
 
     @Override
     public List<BloodAnalysis> findConfirmedByPatientId(long patientId) {
-        String sql = ANALYSIS_SELECT + """
-                AND a.status = 'CONFIRMED'
-                ORDER BY a.analysis_date DESC NULLS LAST, a.id DESC
-                """;
-        return withResults(patientId, jdbc.query(sql, this::mapAnalysis, patientId));
+        return findConfirmedForHistory(patientId, MedicalHistoryQuery.all());
+    }
+
+    @Override
+    public List<BloodAnalysis> findConfirmedForHistory(long patientId, MedicalHistoryQuery query) {
+        String sql = ANALYSIS_SELECT + " AND a.status = 'CONFIRMED'";
+        var args = new ArrayList<Object>();
+        args.add(patientId);
+        // Category selects study cards, never the measurements used by the biomarker summary.
+        if (query.from() != null) {
+            sql += " AND a.analysis_date BETWEEN ? AND ?";
+            args.add(Date.valueOf(query.from()));
+            args.add(Date.valueOf(query.to()));
+        }
+        sql += " ORDER BY a.analysis_date DESC NULLS LAST, a.id DESC";
+        return withResults(patientId, jdbc.query(sql, this::mapAnalysis, args.toArray()));
     }
 
     @Override
