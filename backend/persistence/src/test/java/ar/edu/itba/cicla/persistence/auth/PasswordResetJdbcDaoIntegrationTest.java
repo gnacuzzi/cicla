@@ -142,6 +142,66 @@ class PasswordResetJdbcDaoIntegrationTest {
         }
     }
 
+    @Test
+    void passwordResetCommittedAfterCredentialReadRejectsTheStaleSession() throws Exception {
+        save(HASH);
+        var credentialsRead = new CountDownLatch(1);
+        var resetCommitted = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var login = executor.submit(() -> transaction.execute(status -> {
+                var stale = new SessionJdbcDao(jdbc).findAccount("ana@example.com").orElseThrow();
+                credentialsRead.countDown();
+                await(resetCommitted);
+                return new SessionJdbcDao(jdbc).createIfCredentialsMatch(
+                        "c".repeat(64), patientId, stale.hash(), NOW, NOW.plusSeconds(3600));
+            }));
+            var reset = executor.submit(() -> {
+                await(credentialsRead);
+                try {
+                    return reset(HASH, "new-hash", NOW);
+                } finally {
+                    resetCommitted.countDown();
+                }
+            });
+
+            assertTrue(reset.get(10, TimeUnit.SECONDS));
+            assertFalse(login.get(10, TimeUnit.SECONDS));
+        }
+        assertEquals("new-hash", password(patientId));
+        assertEquals(0, sessionCount(patientId));
+    }
+
+    @Test
+    void passwordResetRevokesASessionCreatedByAnEarlierConcurrentLogin() throws Exception {
+        save(HASH);
+        var sessionCreated = new CountDownLatch(1);
+        var resetStarted = new CountDownLatch(1);
+        var allowLoginCommit = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var login = executor.submit(() -> transaction.execute(status -> {
+                var sessions = new SessionJdbcDao(jdbc);
+                var credentials = sessions.findAccount("ana@example.com").orElseThrow();
+                boolean created = sessions.createIfCredentialsMatch(
+                        "c".repeat(64), patientId, credentials.hash(), NOW, NOW.plusSeconds(3600));
+                sessionCreated.countDown();
+                await(allowLoginCommit);
+                return created;
+            }));
+            var reset = executor.submit(() -> {
+                await(sessionCreated);
+                resetStarted.countDown();
+                return reset(HASH, "new-hash", NOW);
+            });
+
+            assertTrue(resetStarted.await(10, TimeUnit.SECONDS));
+            allowLoginCommit.countDown();
+            assertTrue(login.get(10, TimeUnit.SECONDS));
+            assertTrue(reset.get(10, TimeUnit.SECONDS));
+        }
+        assertEquals("new-hash", password(patientId));
+        assertEquals(0, sessionCount(patientId));
+    }
+
     private void save(String hash) {
         transaction.executeWithoutResult(status -> {
             dao.lockAccount("ana@example.com").orElseThrow();
@@ -163,8 +223,22 @@ class PasswordResetJdbcDaoIntegrationTest {
 
     private void createSessions() {
         var sessions = new SessionJdbcDao(jdbc);
-        sessions.create("c".repeat(64), patientId, NOW, NOW.plusSeconds(3600));
-        sessions.create("d".repeat(64), patientId, NOW, NOW.plusSeconds(3600));
-        sessions.create("e".repeat(64), otherPatientId, NOW, NOW.plusSeconds(3600));
+        assertEquals(Boolean.TRUE, transaction.execute(status -> sessions.createIfCredentialsMatch(
+                "c".repeat(64), patientId, password(patientId), NOW, NOW.plusSeconds(3600))));
+        assertEquals(Boolean.TRUE, transaction.execute(status -> sessions.createIfCredentialsMatch(
+                "d".repeat(64), patientId, password(patientId), NOW, NOW.plusSeconds(3600))));
+        assertEquals(Boolean.TRUE, transaction.execute(status -> sessions.createIfCredentialsMatch(
+                "e".repeat(64), otherPatientId, password(otherPatientId), NOW, NOW.plusSeconds(3600))));
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(10, TimeUnit.SECONDS)) {
+                throw new AssertionError("Timed out waiting for test barrier");
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while waiting for test barrier", exception);
+        }
     }
 }

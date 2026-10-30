@@ -63,17 +63,17 @@ public class LoginServiceImpl implements LoginService {
         if (!errors.isEmpty()) throw new RegistrationException("VALIDATION_ERROR", "Revisá los datos del formulario.", errors);
         var account = repository.findAccount(email);
         boolean matches = encoder.matches(password, account.map(AccountCredentials::hash).orElse(dummyHash));
-        if (!matches || account.isEmpty()) throw new RegistrationException("INVALID_CREDENTIALS",
-                "El email o la contraseña son incorrectos.", Map.of());
+        if (!matches || account.isEmpty()) throw invalidCredentials();
         var saved = account.orElseThrow();
         if (!"VERIFIED".equals(saved.patient().status())) throw new RegistrationException("EMAIL_NOT_VERIFIED",
                 "Verificá tu email para iniciar sesión.", Map.of());
-        if (encoder.upgradeEncoding(saved.hash()))
-            repository.upgradeHash(saved.patient().id(), saved.hash(), encoder.encode(password));
         byte[] bytes = new byte[32]; random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         Instant now = clock.instant(), expiresAt = now.plus(duration);
-        repository.create(hash(token), saved.patient().id(), now, expiresAt);
+        if (!repository.createIfCredentialsMatch(hash(token), saved.patient().id(), saved.hash(),
+                now, expiresAt)) throw invalidCredentials();
+        if (encoder.upgradeEncoding(saved.hash()))
+            repository.upgradeHash(saved.patient().id(), saved.hash(), encoder.encode(password));
         return new LoginResult(token, "Bearer", expiresAt, saved.patient());
     }
 
@@ -90,6 +90,11 @@ public class LoginServiceImpl implements LoginService {
     public static String hash(String token) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8))); }
         catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    private static RegistrationException invalidCredentials() {
+        return new RegistrationException("INVALID_CREDENTIALS",
+                "El email o la contraseña son incorrectos.", Map.of());
     }
 
 }

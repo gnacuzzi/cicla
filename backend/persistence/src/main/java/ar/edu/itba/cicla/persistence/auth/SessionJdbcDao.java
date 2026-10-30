@@ -32,9 +32,17 @@ public class SessionJdbcDao implements SessionDao {
                 upgraded, id, previous);
     }
 
-    public void create(String hash, long id, Instant now, Instant expiresAt) {
-        jdbc.update("INSERT INTO patient_sessions (token_hash, patient_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-                hash, id, Timestamp.from(now), Timestamp.from(expiresAt));
+    public boolean createIfCredentialsMatch(String hash, long id, String expectedPasswordHash,
+                                            Instant now, Instant expiresAt) {
+        return jdbc.update("""
+                WITH account AS (
+                    SELECT patient_id FROM patient_accounts
+                    WHERE patient_id = ? AND password_hash = ?
+                    FOR UPDATE
+                )
+                INSERT INTO patient_sessions (token_hash, patient_id, created_at, expires_at)
+                SELECT ?, patient_id, ?, ? FROM account
+                """, id, expectedPasswordHash, hash, Timestamp.from(now), Timestamp.from(expiresAt)) == 1;
     }
 
     public void revoke(String hash) {
