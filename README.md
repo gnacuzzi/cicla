@@ -8,6 +8,24 @@ Proyecto final Cicla.
 - Backend Java/Spring Boot en `backend/`.
 - Aplicacion mobile Flutter en `mobile/`.
 
+## Lecturas de historial y estudios
+
+La app obtiene el resumen mediante `GET /api/medical-history/summary`: conserva
+las agregaciones clínicas completas y muestra tres estudios con su cantidad total.
+Las listas de Estudios e Historia → Ver todos usan
+`GET /api/medical-history/studies?limit=20&cursor=...` y cargan más al desplazarse,
+con reintento y filtros conservados. El máximo es 100; `nextCursor: null` indica
+el final. Orden: fecha clínica DESC, null al final, tipo e ID DESC dentro del tipo.
+Los parámetros `from`/`to` y `categories` se aplican antes del límite.
+
+Los endpoints anteriores conservan su contrato. Los gráficos no se calculan con
+la página visible: `/api/biomarkers/{code}/evolution` conserva la serie completa y
+acepta un intervalo `from`/`to`. El cursor de estudios fija los IDs máximos del
+inicio del recorrido; altas posteriores con IDs mayores aparecen al actualizar.
+No mantiene un snapshot entre requests: ediciones, bajas, confirmaciones y commits
+retrasados de IDs previos pueden cambiar el recorrido. Después de editar/eliminar,
+la app reinicia la consulta conservando filtros y recupera la posición disponible.
+
 ## Arranque automatico (recomendado)
 
 Desde la raiz del repositorio, en macOS:
