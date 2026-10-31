@@ -113,6 +113,18 @@ cd backend
 ./mvnw test
 ```
 
+## API errors and concurrent analysis edits
+
+JSON errors use the single `ApiError(code, message, fieldErrors)` envelope.
+Validation, binding and domain failures preserve stable codes; protected `401`
+responses include `WWW-Authenticate: Bearer`. Clients should branch on status and
+code rather than matching translated messages.
+
+Blood-analysis update and confirmation requests must include the `version` returned
+by the latest read. Each successful write increments it atomically. If another
+write already changed the record, the stale request returns
+`409 STALE_ANALYSIS_VERSION` and does not overwrite the newer state.
+
 ## Outgoing email configuration (HU01.2)
 
 The optional `smtp` profile configures Spring's `JavaMailSender` for Gmail SMTP
@@ -182,6 +194,23 @@ for each registration. HU03.2 assigns five days automatically when creating a pe
 the end date includes the start date (October 8 through October 12, for example).
 The request still only needs `startDate`; duration is assigned by the backend.
 
+The current mobile editor reconciles the complete history atomically with
+`PUT /api/periods`:
+
+```bash
+curl -X PUT http://localhost:8080/api/periods \
+  -H "Authorization: Bearer $CICLA_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"periods":[{"startDate":"2026-10-07","endDate":"2026-10-11"}]}'
+```
+
+The body contains the final non-overlapping ranges for the authenticated patient.
+The service locks that patient, validates every range and applies creates, updates,
+merges and deletions in one transaction. The response is the complete saved list.
+Empty lists are valid; null entries, overlaps, reversed ranges and future starts
+return `400`. Individual POST, PATCH and DELETE routes remain available for
+compatible clients and apply the same future/overlap rules.
+
 Migration V3 adds the persisted duration and gives existing registrations five days.
 
 HU03.3 updates the last day of an existing period:
@@ -206,11 +235,10 @@ Empty requests and reversed ranges return `400`. Single-day periods are valid.
 HU03.5 deletes a period with `DELETE /api/periods/{id}` (Bearer session required),
 returning `204`, or `404` for a missing period or one owned by another patient.
 
-Corrections remove symptoms only on dates removed from the old range; deletion
-considers the whole old range. Symptoms on dates still covered by another period
-are always preserved, as are all other patients' symptoms. Period changes and
-symptom cleanup run in one transaction. The mobile app confirms deletion and
-warns before saving corrections that remove days; cancellation changes nothing.
+Symptoms are registered by date independently of periods. Replacing, correcting,
+merging or deleting periods therefore preserves every symptom, including symptoms
+on dates removed from a period. Period changes remain transactional and isolated
+to the authenticated patient.
 
 ## Recent completed cycles (HU05.1 / SCRUM-29)
 
@@ -561,8 +589,9 @@ new IDs above all existing patient IDs, adds birth dates and a separate
 `patient_accounts` table. `email_verified_at` remains null for new accounts.
 Email verification (HU01.2) is described below. Login (HU01.3) protects clinical
 endpoints and isolates each patient's data, following RNF01/RNF02. Recovery
-(HU01.4) remains a separate increment of RF01; logout (HU01.5) revokes the current session. Existing demo
-records are preserved in PostgreSQL but have no public application access.
+(HU01.4) uses expiring single-use links without disclosing whether an account
+exists; logout (HU01.5) revokes the current session. Existing demo records are
+preserved in PostgreSQL but have no public application access.
 
 The registration PostgreSQL integration tests use Testcontainers and require
 Docker to be running. They test persistence, transaction rollback, concurrent
@@ -749,9 +778,9 @@ per 15 minutes and 100 globally per minute, including rejected credentials.
 Configure `cicla.login.per-ip-limit` and `cicla.login.global-limit`; `429 RATE_LIMITED`
 includes `Retry-After`. Limits run after CORS so Flutter web can read their errors.
 Distributed deployments still require gateway limits/trusted client IP handling.
-Password recovery remains HU01.4. Closing the app does
-not revoke the server credential, which remains valid until expiry. Expired rows
-are retained; operational pruning can remove rows whose `expires_at` is in the past.
+Password recovery is described below. Closing the app does not revoke the server
+credential, which remains valid until expiry. Expired rows are retained;
+operational pruning can remove rows whose `expires_at` is in the past.
 
 ### Password recovery persistence (HU01.4)
 
@@ -977,6 +1006,9 @@ Errors follow the existing `{code, message, fieldErrors}` contract:
 `GET /api/other-studies` returns only the session patient's studies, ordered by
 study date descending (legacy undated studies last), then upload timestamp and
 id descending. No PDF bytes are included.
+`GET /api/other-studies/{id}` returns one owned study with the same metadata and
+document summary, without PDF bytes. Missing and foreign studies both return
+`404 STUDY_NOT_FOUND`.
 `GET /api/other-studies/{id}/document` returns the original `application/pdf`
 with its filename, or `404 STUDY_NOT_FOUND` for missing or foreign studies.
 Migration V21 preserves existing PDFs without inventing their study date or

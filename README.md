@@ -26,6 +26,16 @@ No mantiene un snapshot entre requests: ediciones, bajas, confirmaciones y commi
 retrasados de IDs previos pueden cambiar el recorrido. Después de editar/eliminar,
 la app reinicia la consulta conservando filtros y recupera la posición disponible.
 
+El resumen y la evolución de biomarcadores comparten la misma evaluación canónica
+de mediciones: asociación, normalización de unidad, clasificación y aptitud para
+graficar no se recalculan de manera distinta en cada pantalla. Las ediciones y la
+confirmación de análisis envían su `version`; una escritura sobre una versión
+anterior se rechaza con `409 STALE_ANALYSIS_VERSION` en vez de sobrescribir cambios.
+
+Los errores JSON de la API usan `{code, message, fieldErrors}`. Flutter conserva
+el código, el estado HTTP y los errores por campo para mostrar una recuperación
+acorde sin convertir conflictos, validaciones y sesiones vencidas en el mismo caso.
+
 ## Arranque automatico (recomendado)
 
 Desde la raiz del repositorio, en macOS:
@@ -323,7 +333,9 @@ volver a ingresar. No se guarda la contraseña. El ícono de perfil, arriba a la
 abre una pantalla con nombre, apellido, email y fecha de nacimiento de la paciente,
 en modo consulta. Allí está **Cerrar sesión** (HU01.5): revoca la sesión actual,
 borra la credencial local y vuelve al login. Los registros de la paciente se conservan.
-Si falla la conexión, permite reintentar. Recuperación queda para HU01.4.
+Si falla la conexión, permite reintentar. **Olvidé mi contraseña** inicia la
+recuperación por correo sin revelar si la cuenta existe; el enlace permite elegir
+una nueva contraseña y vence a los 30 minutos.
 
 ## Checks
 

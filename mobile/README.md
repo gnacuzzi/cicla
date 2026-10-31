@@ -13,6 +13,12 @@ Empty/error panels share `CiclaFeedbackPanel`, while personal-information screen
 use `CiclaPageBody` to preserve readable widths on larger displays. Forms dismiss
 the keyboard when scrolled, and validation messages may wrap across lines.
 
+API failures retain their HTTP status, stable `code`, message and `fieldErrors`
+when the backend provides them. Forms can therefore attach validation to the
+correct controls and distinguish conflicts or expired sessions from connection
+failures. Blood-analysis edits and confirmation send the last loaded `version`;
+a `STALE_ANALYSIS_VERSION` conflict is shown without overwriting the newer record.
+
 ## Requirements
 
 - Flutter 3.47.7 (pinned in the repository's `.flutter-version`)
@@ -131,9 +137,10 @@ cd ../backend
 
 The app opens at **Iniciar sesión**, or restores a saved mobile session after server
 validation. After verified login, navigate calendar months with the arrows or a horizontal
-swipe, then tap a day to confirm a period start. The assigned menstruation days are
-highlighted and loaded from `GET /api/periods` when the app opens. The outlined day is
-today. This screen does not display predicted cycle phases.
+swipe. **Registrar período** or **Editar período** opens the full period editor;
+the calendar itself selects days for consultation. Saved menstruation days are
+highlighted and loaded from `GET /api/periods` when the app opens. The outlined
+day is today. This screen does not display predicted cycle phases.
 
 ## Recent completed cycles (HU05.1 / SCRUM-29)
 
@@ -191,31 +198,20 @@ response uses HTTP `503`.
 
 ## Period registration
 
-The calendar includes the first periods feature:
+**Registrar período** or **Editar período** opens a scrolling calendar containing
+the complete saved history. Tap dates to mark or unmark menstruation days, then
+press **Guardar** once. A lone date starts a five-day range; a nearby date extends
+the closest range and fills the gap. Unmarking an edge shortens a range, while
+unmarking a middle day ends that range on the previous day so it never splits.
+Future dates are disabled and ranges cannot overlap.
 
-```text
-HU03.1: register that a period started on a selected date.
-```
-
-It stores the date for the authenticated patient. A newly registered account has no periods or symptoms.
-HU03.2 assigns an initial duration of five days, including the start date. The calendar
-marks all assigned days, including when a period crosses a month or year boundary.
-Tapping any day in that range shows its saved start, duration, and inclusive end date
-rather than offering another daily registration.
-
-**Registrar período** opens a date picker for a new start, independently of the
-last selected calendar day. Days already belonging to a saved period cannot be
-selected. Tapping either of the two days immediately after a period ends also
-prioritizes **Agregar día**, which saves the tapped date as the inclusive end
-without opening another picker. The sheet shows that date before saving and
-allows retrying failures. This sheet does not offer a new period; the main
-**Registrar período** button remains available for creating a new start.
-
-HU03.3 adds **Modificar finalización** to registered calendar days and the period
-detail in history. Choose the last real day, review the inclusive duration, and
-save. Dates before the start cannot be selected. Canceling preserves the record;
-failed saves can be retried. The calendar and history reflect the saved duration,
-and symptoms outside the updated range remain available on their calendar dates.
+Saving sends the final set of contiguous ranges in one `PUT /api/periods` request.
+The backend reconciles creates, edits, merges and deletions atomically; Flutter
+does not coordinate a sequence of POST, PATCH and DELETE requests. Failed loads
+and saves can be retried. Closing with unsaved changes asks before discarding them.
+Period changes never delete symptoms because symptoms belong to their calendar
+date independently of a period. A newly registered account starts with both
+histories empty.
 
 ## Checks
 
@@ -226,32 +222,31 @@ flutter test
 
 ## Register symptoms (HU04.1)
 
-From the calendar, choose **Registrar síntoma**. The form starts with the selected
-calendar date; tap the date to change it. Choose a predefined symptom and save.
-Choose **Otro** to enter a symptom not in the list (up to 100 characters). The screen lists saved symptoms for that date and allows retrying a
-failed load or save. A failed save preserves the entered text. Successful saves
-use the palette's baby pink confirmation.
+From the calendar, choose **Registrar síntoma** or **Administrar síntomas**. The
+screen starts on the selected date and provides a weekly strip for changing days.
+Mark one or more predefined symptoms and save them together. Marking a symptom
+adds it; unmarking one already saved for that date deletes it. Loading and saving
+failures can be retried, and leaving or changing the day with unsaved selections
+requires confirmation.
 
-Registration and editing reject the same symptom on the same date, ignoring
-case and whitespace differences, with `Ya registraste este síntoma para ese día.`
-Editing excludes the current record from that check. Backend conflicts (`409`)
-show the same message, preserve input and keep the session active. Recording
-the same symptom on another date remains allowed.
+The backend rejects the same symptom on the same date, ignoring case and
+whitespace differences. A concurrent duplicate is resolved by reloading the
+saved history, while ordinary failures keep the pending selection and the active
+session. Recording the same symptom on another date remains allowed.
 
 ## Predefined symptoms (HU04.2)
 
 The symptom selector offers headache, abdominal pain, back pain, fatigue,
 bloating, nausea, breast tenderness, and mood changes. Its Spanish labels are
-maintained in `lib/src/symptoms/symptom_options.dart`. It saves one choice per
-registration through the existing symptoms API. Failed saves keep the selection;
-a successful save clears it for the next entry. Existing free-text records remain
-visible in the daily history.
+maintained in `lib/src/symptoms/symptom_options.dart`. New records can only use
+these predefined options.
+Existing free-text records remain visible on their saved day and can be unmarked
+to delete them, but the app does not offer them for new registrations.
 
 The selector orders symptoms by the number of successful registrations across
 all dates, using the saved backend history. Ties keep the original list order.
-Previously entered custom symptoms are offered again; **Otro** always stays
-last. The order updates after saving and is reconstructed when reopening the
-screen, so it does not depend on local device preferences.
+The order updates after saving and is reconstructed when reopening the screen,
+so it does not depend on local device preferences.
 
 ## Symptoms in period history (HU04.3)
 
@@ -426,10 +421,10 @@ This runs the history scenarios with synthetic API responses and PDFs,
 using the native document viewer. It checks the four sections, combined date/type
 filters, measurement and study navigation, source PDF contents and rendering,
 filter persistence, and the exclusion of drafts. The combined scenario saves a
-contraceptive change, edits a menstrual symptom and a biomarker's source analysis,
+contraceptive change, adjusts a day's symptoms and a biomarker's source analysis,
 and edits/deletes another study, checking the refreshed history and filters on return.
-It also checks editing and deleting
-periods, symptoms and confirmed analyses through their existing screens, including
+It also checks reconciling periods, adding/removing symptoms and editing/deleting
+confirmed analyses through their existing screens, including
 cancellation, failed requests and retry. Delayed history reloads also verify that
 active filters and scroll position survive updates and a failed reload followed
 by retry. Deletion scenarios cover the measurement table and chart, the last
@@ -442,36 +437,33 @@ History reuses each record's existing actions:
 | Record | Available actions |
 | --- | --- |
 | Current contraceptive | Choose or change through the existing editor. Previous selections are read-only in Anticonceptivos. |
-| Period | Edit dates or delete from its detail, with confirmation before deleting. Symptoms of its days are kept. |
-| Symptom | Edit from the daily summary; edit or delete in that day's registration screen. |
+| Period | Open the complete period editor and reconcile marked ranges. Symptoms of removed days are kept. |
+| Symptom | Open its day from the daily summary; add or remove selections in **Administrar síntomas**. |
 | Measurement | Consult its value and source analysis/PDF; changes belong to the source analysis. |
 | Confirmed blood analysis | Edit or delete from Detalle del estudio. Its PDF viewer only consults the original document. |
 | Other study | Edit metadata from its card; delete with confirmation from the original PDF viewer. |
 
 ## Editing periods
 
-The pencil beside the duration opens a single editor for the start date, end date,
-and calculated duration in days. Duration cannot be edited; changing either date
-recalculates it inclusively. Both date pickers show the draft period in pale pink,
-with the selected start or end date highlighted in dark pink. The highlighted
-range updates as the selected date changes.
-Changes are submitted together only when saving. Removing days from a period
-keeps the symptoms registered on them.
-The centered trash action deletes the period after confirmation.
+Period actions open the same complete-history calendar described above. Marked
+days are grouped into inclusive contiguous ranges, and **Guardar** submits their
+final state atomically. This single operation can create, shorten, extend, merge
+or remove ranges. Closing with changes requires confirmation; a failed save keeps
+the selection for retry. Removing period days keeps symptoms registered on those
+dates.
 
 ## Editing and deleting symptoms
 
-The symptom list and calendar day sheets provide pencil and trash actions for each
-saved symptom. The shared editor prefills the selected symptom, uses the same
-frequency-ranked options as registration, and opens custom descriptions under
-`Otro`. The original date is shown without an editing control.
+The calendar day sheet and period detail show saved symptoms as pills. Tapping a
+pill, **Registrar síntoma** or **Administrar síntomas** opens the same screen for
+that date. There are no per-record pencil or trash actions in the current mobile
+interface: saving compares the final selection with the stored records, sends
+`POST /api/symptoms` for newly marked options and `DELETE /api/symptoms/{id}` for
+unmarked ones, then reloads the history. Controls are disabled while saving.
 
-Saving sends only the symptom text to `PATCH /api/symptoms/{id}`. Deletion requires
-confirmation and sends `DELETE /api/symptoms/{id}`. Successful changes update the
-visible list and symptom option order; closing a day sheet refreshes the period
-detail. Cancel does not change saved data. Errors preserve input and allow retry,
-and controls are disabled while a request is pending. The dialogs share the
-period confirmation style, with outlined Cancel and filled action buttons in one row.
+The backend and API client retain `PATCH /api/symptoms/{id}` support, but the
+current productive screen does not invoke it. Canceling or discarding pending
+changes leaves saved data unchanged; errors preserve the selections for retry.
 
 ## Period day summary
 
@@ -479,10 +471,10 @@ The period detail shows a horizontal summary, ordered from the inclusive start
 to the end date. Swipe left to move forward through its daily cards; each card
 shows the date and symptoms for that day, with an explicit empty state when none
 were registered. Dates outside that period are not included. The first and last
-days are marked. Each card offers `Agregar síntoma`, opening symptom registration
-with that day's date selected and refreshing the summary on return. Each symptom
-also has a pencil to open the shared editor directly, preserving the date and
-the horizontal position after saving.
+days are marked. Each card offers `Administrar síntomas`, opening the
+multi-selection screen with that day's date selected and refreshing the summary
+on return. Tapping a symptom pill opens that same screen; the horizontal position
+is preserved after saving.
 Changing the period dates resets the summary to its new first day.
 
 
