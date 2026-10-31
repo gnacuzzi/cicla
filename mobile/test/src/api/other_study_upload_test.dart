@@ -316,6 +316,50 @@ void main() {
     );
   }
 
+  for (final blood in [true, false]) {
+    for (final code in [
+      'PDF_PROCESSING_BUSY',
+      'PDF_PROCESSING_TIMEOUT',
+      'PDF_PROCESSING_UNAVAILABLE',
+    ]) {
+      test('$code preserves retryable response for blood=$blood', () async {
+        final api = client(
+          (_) async => http.Response(
+            jsonEncode({
+              'code': code,
+              'message': 'Reintentá esta carga.',
+              'fieldErrors': {},
+            }),
+            code == 'PDF_PROCESSING_TIMEOUT' ? 504 : 503,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          ),
+        );
+        final request = blood
+            ? api.uploadBloodAnalysis(
+                bytes: pdf,
+                fileName: 'synthetic.pdf',
+                idempotencyKey: 'same-key',
+              )
+            : api.uploadOtherStudy(
+                bytes: pdf,
+                fileName: 'synthetic.pdf',
+                idempotencyKey: 'same-key',
+                studyDate: DateTime(2026, 10, 10),
+                category: OtherStudyCategory.ultrasound,
+              );
+        await expectLater(
+          request,
+          throwsA(
+            isA<AnalysisUploadException>()
+                .having((e) => e.code, 'code', code)
+                .having((e) => e.message, 'message', 'Reintentá esta carga.')
+                .having((e) => e.retryable, 'retryable', true),
+          ),
+        );
+      });
+    }
+  }
+
   test('other study upload expires session on HTTP 401', () async {
     final api = client((_) async => http.Response('', 401));
     await expectLater(

@@ -1,9 +1,9 @@
 package ar.edu.itba.cicla.services.analysis;
 
-import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisDao;
 import ar.edu.itba.cicla.interfaces.analysis.BiomarkerCatalogDao;
 import ar.edu.itba.cicla.interfaces.analysis.LabReportExtractor;
+import ar.edu.itba.cicla.interfaces.analysis.PdfDocumentProcessor;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
@@ -80,18 +80,22 @@ class BloodAnalysisServiceTest {
     }
 
     @Test
-    void extractorErrorsDoNotRejectTheDocument() {
-        BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
-        LabReportExtractor broken = pdf -> {
-            throw new IllegalStateException("texto del informe");
-        };
-        NewAnalysisDocument document = new NewAnalysisDocument("analysis.pdf", "application/pdf", TestPdfs.onePage());
-        when(dao.createPending(eq(7L), any())).thenReturn(persistedAnalysis(validRequest()));
+    void processingFailureBeforeValidationNeverReachesPersistence() {
+        for (RuntimeException failure : List.of(new IllegalStateException("Synthetic processor failure"),
+                new IllegalArgumentException("Synthetic processor failure"))) {
+            BloodAnalysisDao dao = mock(BloodAnalysisDao.class);
+            BiomarkerCatalogDao catalog = mock(BiomarkerCatalogDao.class);
+            PdfDocumentProcessor unavailable = (document, extract) -> { throw failure; };
+            var service = new BloodAnalysisServiceImpl(dao, unavailable, new BiomarkerMatcher(catalog), catalog, CLOCK);
+            var corrupt = new NewAnalysisDocument("synthetic.pdf", "application/pdf",
+                    "%PDF-1.7 synthetic invalid document".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
 
-        service(dao, broken).upload(7L, UUID.randomUUID(), document);
+            assertSame(failure, assertThrows(RuntimeException.class,
+                    () -> service.upload(7L, UUID.randomUUID(), corrupt)));
 
-        verify(dao).createPending(eq(7L), argThat(request -> request.extractionStatus() == ExtractionStatus.FAILED
-                && request.results().isEmpty()));
+            verify(dao, never()).createPending(anyLong(), any());
+            verifyNoInteractions(catalog);
+        }
     }
 
     @Test
@@ -134,7 +138,8 @@ class BloodAnalysisServiceTest {
         assertThrows(InvalidAnalysisDocumentException.class,
                 () -> service(dao, extractor).upload(7L, UUID.randomUUID(), corrupt));
 
-        verifyNoInteractions(extractor, dao);
+        verifyNoInteractions(extractor);
+        verify(dao, never()).createPending(anyLong(), any());
     }
 
     @Test
@@ -959,7 +964,10 @@ class BloodAnalysisServiceTest {
     private static BloodAnalysisServiceImpl service(BloodAnalysisDao dao, LabReportExtractor extractor,
                                                      BiomarkerCatalogDao catalog) {
         when(catalog.updateResultAssociation(anyLong(), anyLong(), any())).thenReturn(true);
-        return new BloodAnalysisServiceImpl(dao, extractor, new BiomarkerMatcher(catalog), catalog, CLOCK, PdfProcessingLimits.DEFAULT);
+        return new BloodAnalysisServiceImpl(dao, (document, extract) -> {
+            PdfDocumentValidator.validate(document);
+            return extract ? extractor.extract(document.content()) : ExtractedAnalysis.failed();
+        }, new BiomarkerMatcher(catalog), catalog, CLOCK);
     }
 
     private static NewBloodAnalysis requestWith(UUID idempotencyKey, byte[] pdf) {

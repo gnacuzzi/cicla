@@ -834,7 +834,7 @@ unaltered password whitespace, generic credential failures, pending accounts,
 hash upgrades, absolute expiry, CORS and clinical isolation between two accounts.
 
 
-## PDF processing budgets (M-14, step 07)
+## PDF processing budgets (M-14, steps 07/08)
 
 Uploads keep the existing 10 MiB byte limit, extension/MIME/signature checks and
 password policy. The page limit applies to both blood analyses and other studies;
@@ -875,9 +875,79 @@ the server message and allows another document, rather than retrying the rejecte
 bytes indefinitely. Specific API/widget regressions cover this code for both
 upload types. Uncertain network retries retain their existing key/payload rules.
 
-M-14 remains partial: step 08 still needs processing time and concurrency bounds.
-These counters bound application text/collection accumulation; they do not claim
-to cap all memory or CPU spent internally by PDFBox while parsing a compressed PDF.
+### Time, capacity and isolation
+
+`PdfDocumentProcessor` is the service port for both upload types. Cheap byte/header
+checks run in the parent; every new document is opened/validated in a disposable
+Java process, with extraction enabled only for blood analyses. The deadline covers
+queue wait, JVM startup, full PDF validation/opening, extraction and response reading.
+Elapsed time uses an injectable monotonic source (`System.nanoTime`), independently
+of the clinical `Clock`. The child receives a snapshot of that clock and its zone.
+
+| Spring property | Default | Valid range |
+|---|---:|---|
+| `cicla.pdf.workers` | 2 | 1–16 simultaneous jobs/JVMs per backend instance |
+| `cicla.pdf.queue` | 2 | 0–64 waiting jobs; zero rejects when all workers are busy |
+| `cicla.pdf.timeout-ms` | 15000 | 1–60000 ms, including queue wait |
+| `cicla.pdf.worker-heap-mib` | 256 | 64–1024 MiB of Java heap per child |
+
+`PdfProcessingCapacity.DEFAULT` is the single source of defaults. Two workers and
+two queue slots admit at most four processing jobs; additional jobs are rejected
+immediately. A fixed executor has a bounded queue. A single supervisor checks the
+admitted jobs every 10 ms; waiting HTTP threads also enforce their remaining deadline.
+An expired job gets no result and its child is forcibly terminated. The worker slot
+is reused only after `waitFor` confirms process exit; `Future` cancellation alone
+never releases capacity. The request allows up to 2 additional seconds for cleanup.
+OS scheduling/termination latency is not an exact millisecond guarantee. A child
+that the OS has not reaped keeps its slot; no replacement increases the configured
+concurrency. These limits cover application processing, not HTTP body transfer,
+database commit latency, aggregate server RSS or OS failure.
+
+The worker is an internal synchronous implementation detail, not a REST jobs API.
+PDFs/results travel over binary pipes with bounded sizes (10 MiB input, 8 MiB text
+response budget); no document temporary files or Java object deserialization are
+used. Child stderr/log output is discarded and stdout is reserved for the protocol.
+The worker receives no account/token or inherited DB/SMTP environment; it has no
+persistence code path. The Java runtime must support launching/terminating child
+JVMs. Maven/exploded classpaths and the executable Boot JAR are supported; the latter
+uses `PropertiesLauncher` with the worker main class, without starting Spring.
+`-Xmx` limits Java heap, not total native memory or a security sandbox.
+
+| HTTP | ApiError code | Recovery |
+|---|---|---|
+| 503 | `PDF_PROCESSING_BUSY` | Explicit retry with the same UUID, original bytes and metadata. |
+| 504 | `PDF_PROCESSING_TIMEOUT` | Same retry contract; a timed-out attempt cannot persist a late result. |
+| 503 | `PDF_PROCESSING_UNAVAILABLE` | Worker startup/crash or shutdown; retry the unchanged upload. |
+| 422 | `PDF_PROCESSING_LIMIT_EXCEEDED` | Structural rejection from step 07; choose another PDF. |
+
+Every processor failure propagates from the service and never creates a draft;
+the ordinary extraction-failure fallback exists only inside the worker, after full
+PDF validation. The service separately handles inconsistent result positions from
+an otherwise completed processor call. New failures consume no idempotency key;
+already-persisted retries are recovered before requesting capacity. For other studies,
+the optimistic lookup is rechecked under the patient lock in a short transaction
+before comparing original metadata. A deletion that wins the lock leaves the key
+available for a fully validated new upload, preserving the baseline behavior; it
+must not become a false metadata-reuse conflict. Other-study
+processing runs outside a write transaction. A short `TransactionTemplate` then
+covers patient lock, a second idempotency check, name choice and insert. Existing
+edit transactions/locks and blood-analysis atomic JDBC writes are preserved.
+Spring shutdown stops admission, cancels queued jobs and terminates active children.
+Finalization is centralized and remains separate from result availability.
+Cancellation publishes its reason before terminating the child, so an EOF caused
+by termination cannot replace a timeout with an unrelated unavailable response.
+Unexpected operational failures log only stage, exception class and available exit
+code; exception messages, documents and stderr are excluded. Tests enforce both the
+log boundary and an occupied queue before Spring shutdown.
+
+Synthetic evidence for both steps: 751 backend unit tests, 48 PostgreSQL/Testcontainers
+integrations, 417 Flutter tests and clean Flutter analysis. With a 2000 ms processing
+budget, HTTP rejection and verified child exit took 2033 ms (blood) and 2029 ms
+(other studies), with zero document/clinical rows. Tests exercise CPU spin, blocked
+output/input, queue saturation/deadline, crash, Spring shutdown, following requests
+and all fields of the five existing synthetic reports. A Boot-JAR smoke check
+round trip plus local comparison passed in 550 ms for the thyroid fixture.
+These are local observations, not throughput or worst-case latency benchmarks.
 
 ## Other study PDF uploads (HU15.1 / SCRUM-63)
 

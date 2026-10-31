@@ -1,6 +1,8 @@
 package ar.edu.itba.cicla.webapp.config;
 
 import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
+import ar.edu.itba.cicla.model.analysis.PdfProcessingCapacity;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -29,5 +31,19 @@ class PdfProcessingConfigurationTest {
     @Test void nonNumericConfigurationFailsStartup() {
         runner.withPropertyValues("cicla.pdf.max-pages=invalid")
                 .run(context -> assertNotNull(context.getStartupFailure()));
+    }
+    @Test void capacityDefaultsAndOverridesUseTheValidatedModelPolicy() {
+        runner.run(context -> assertEquals(PdfProcessingCapacity.DEFAULT, context.getBean(PdfProcessingCapacity.class)));
+        runner.withPropertyValues("cicla.pdf.workers=1", "cicla.pdf.queue=0",
+                "cicla.pdf.timeout-ms=2500", "cicla.pdf.worker-heap-mib=128")
+                .run(context -> assertEquals(new PdfProcessingCapacity(1, 0, Duration.ofMillis(2500), 128),
+                        context.getBean(PdfProcessingCapacity.class)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"workers=0", "workers=17", "queue=-1", "queue=65",
+            "timeout-ms=0", "timeout-ms=60001", "worker-heap-mib=63", "worker-heap-mib=1025"})
+    void invalidCapacityFailsStartup(String property) {
+        runner.withPropertyValues("cicla.pdf." + property).run(context -> assertNotNull(context.getStartupFailure()));
     }
 }

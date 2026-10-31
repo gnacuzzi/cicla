@@ -3,6 +3,7 @@ package ar.edu.itba.cicla.webapp.config;
 import ar.edu.itba.cicla.model.analysis.exception.BloodAnalysisValidationException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
+import ar.edu.itba.cicla.model.analysis.exception.PdfProcessingException;
 import ar.edu.itba.cicla.model.analysis.exception.StaleAnalysisVersionException;
 import ar.edu.itba.cicla.model.auth.RegistrationException;
 import ar.edu.itba.cicla.model.contraception.ContraceptiveValidationException;
@@ -74,6 +75,13 @@ public class RequestValidationExceptionHandler {
             case DOCUMENT_TOO_LARGE -> HttpStatus.PAYLOAD_TOO_LARGE;
             case INVALID_PDF, PASSWORD_PROTECTED_PDF, PDF_PROCESSING_LIMIT_EXCEEDED -> HttpStatus.UNPROCESSABLE_ENTITY;
         };
+        return ResponseEntity.status(status).body(ApiError.of(exception.reason().name(), exception.getMessage()));
+    }
+
+    @ExceptionHandler(PdfProcessingException.class)
+    public ResponseEntity<ApiError> handlePdfProcessing(PdfProcessingException exception) {
+        var status = exception.reason() == PdfProcessingException.Reason.PDF_PROCESSING_TIMEOUT
+                ? HttpStatus.GATEWAY_TIMEOUT : HttpStatus.SERVICE_UNAVAILABLE;
         return ResponseEntity.status(status).body(ApiError.of(exception.reason().name(), exception.getMessage()));
     }
 

@@ -15,10 +15,8 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import org.springframework.stereotype.Component;
 
 /** Extractor de informes con texto seleccionable; no aplica OCR (contrato, sección 9.1). */
-@Component
 public class PdfLabReportExtractor implements LabReportExtractor {
     private final Clock clock;
     private final PdfProcessingLimits limits;

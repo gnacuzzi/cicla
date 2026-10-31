@@ -442,6 +442,35 @@ void main() {
     expect(api.uploads.map((upload) => upload.key), ['key-1', 'key-1']);
   });
 
+  for (final code in [
+    'PDF_PROCESSING_BUSY',
+    'PDF_PROCESSING_TIMEOUT',
+    'PDF_PROCESSING_UNAVAILABLE',
+  ]) {
+    testWidgets('$code keeps the PDF and its key for explicit retry', (
+      tester,
+    ) async {
+      final api = _UploadApi()
+        ..failures = [
+          AnalysisUploadException(
+            'Reintentá esta carga.',
+            code: code,
+            retryable: true,
+          ),
+        ];
+      await _showUpload(tester, api, [_pdf('sintetico.pdf')]);
+      await _choose(tester);
+      await _submit(tester);
+      expect(find.text('Reintentá esta carga.'), findsOneWidget);
+      expect(find.text('Reintentar'), findsOneWidget);
+      expect(find.text('sintetico.pdf'), findsOneWidget);
+      await _submit(tester);
+      expect(find.text('Guardamos tu estudio'), findsOneWidget);
+      expect(api.uploads.map((upload) => upload.key), ['key-1', 'key-1']);
+      expect(api.uploads.first.bytes, orderedEquals(api.uploads.last.bytes));
+    });
+  }
+
   testWidgets('choosing another file uses a new key', (tester) async {
     final api = _UploadApi()
       ..failures = [const AnalysisUploadException.connection()];

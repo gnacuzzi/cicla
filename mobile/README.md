@@ -577,3 +577,14 @@ existing upload UI already implements that behavior, with specific API/widget
 regressions added. Original PDFs remain unchanged. Page limits apply to both
 types; text/result budgets apply only to blood-analysis extraction. Thresholds
 are configured on the backend and are not duplicated as mobile clinical rules.
+
+### Recoverable PDF processing failures (M-14, step 08)
+
+Both multipart upload types preserve the backend code/message for 503
+`PDF_PROCESSING_BUSY`, 504 `PDF_PROCESSING_TIMEOUT` and 503
+`PDF_PROCESSING_UNAVAILABLE`. They are retryable: the existing screen keeps the PDF,
+UUID and original metadata and shows the explicit retry action. No automatic retry
+loop or asynchronous jobs protocol is introduced. A retry can recover an upload
+already saved before a lost response. Structural 422 remains definitive and asks for
+another PDF. API/widget regressions cover the three operational codes, unchanged
+bytes/key on retry and the existing 422 behavior.

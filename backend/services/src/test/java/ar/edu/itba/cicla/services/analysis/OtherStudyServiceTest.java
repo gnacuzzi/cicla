@@ -1,6 +1,6 @@
 package ar.edu.itba.cicla.services.analysis;
 
-import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
+import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
 import ar.edu.itba.cicla.interfaces.study.OtherStudyDao;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
@@ -32,7 +32,10 @@ class OtherStudyServiceTest {
     private static final StudyCategory CATEGORY = StudyCategory.ULTRASOUND;
 
     private final OtherStudyDao dao = mock(OtherStudyDao.class);
-    private final OtherStudyServiceImpl service = new OtherStudyServiceImpl(dao, CLOCK, PdfProcessingLimits.DEFAULT);
+    private final OtherStudyServiceImpl service = new OtherStudyServiceImpl(dao, CLOCK, (document, extract) -> {
+        PdfDocumentValidator.validate(document);
+        return ExtractedAnalysis.failed();
+    }, mock(org.springframework.transaction.PlatformTransactionManager.class));
     private final UUID key = UUID.randomUUID();
     private final NewAnalysisDocument document = new NewAnalysisDocument("ecografia.pdf", "application/pdf", TestPdfs.onePage());
 
@@ -65,6 +68,22 @@ class OtherStudyServiceTest {
         assertSame(saved, service.upload(1L, key, document, STUDY_DATE, CATEGORY));
         verify(dao, never()).create(anyLong(), any(), anyString());
         verify(dao, never()).nameExists(anyLong(), anyString(), anyLong());
+    }
+
+    @Test
+    void retryRechecksAStudyDeletedAfterTheOptimisticLookup() {
+        var original = saved(document.sha256());
+        var recreated = new OtherStudy(6L, 1L, document.fileName(), original.document(),
+                original.createdAt(), STUDY_DATE, CATEGORY);
+        when(dao.findByIdempotencyKey(1L, key)).thenReturn(Optional.of(original), Optional.empty(), Optional.empty());
+        when(dao.create(1L, new NewOtherStudy(key, document, STUDY_DATE, CATEGORY), document.fileName()))
+                .thenReturn(recreated);
+
+        assertSame(recreated, service.upload(1L, key, document, STUDY_DATE, CATEGORY));
+
+        verify(dao, times(2)).lockPatient(1L);
+        verify(dao, never()).matchesUploadMetadata(anyLong(), any(), any(), any());
+        verify(dao).create(1L, new NewOtherStudy(key, document, STUDY_DATE, CATEGORY), document.fileName());
     }
 
     @Test
@@ -112,7 +131,8 @@ class OtherStudyServiceTest {
     @MethodSource("invalidDocuments")
     void rejectsInvalidDocumentsBeforePersistence(NewAnalysisDocument invalid) {
         assertThrows(InvalidAnalysisDocumentException.class, () -> service.upload(1L, key, invalid, STUDY_DATE, CATEGORY));
-        verifyNoInteractions(dao);
+        verify(dao, never()).create(anyLong(), any(), anyString());
+        verify(dao, never()).lockPatient(anyLong());
     }
 
     static Stream<NewAnalysisDocument> invalidDocuments() {

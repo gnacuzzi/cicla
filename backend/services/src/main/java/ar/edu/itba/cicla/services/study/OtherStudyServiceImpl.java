@@ -1,10 +1,10 @@
 package ar.edu.itba.cicla.services.study;
 
+import ar.edu.itba.cicla.interfaces.analysis.PdfDocumentProcessor;
 import ar.edu.itba.cicla.interfaces.study.OtherStudyDao;
 import ar.edu.itba.cicla.interfaces.study.OtherStudyService;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
-import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.study.NewOtherStudy;
 import ar.edu.itba.cicla.model.study.OtherStudy;
@@ -18,23 +18,28 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class OtherStudyServiceImpl implements OtherStudyService {
     private final OtherStudyDao dao;
     private final Clock clock;
-    private final PdfProcessingLimits pdfLimits;
+    private final PdfDocumentProcessor processor;
+    private final TransactionTemplate transactions;
 
     public OtherStudyServiceImpl(OtherStudyDao dao, Clock clock,
-                                 PdfProcessingLimits pdfLimits) {
+                                 PdfDocumentProcessor processor, PlatformTransactionManager transactionManager) {
         this.dao = dao;
         this.clock = clock;
-        this.pdfLimits = pdfLimits;
+        this.processor = processor;
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public OtherStudy upload(long patientId, UUID idempotencyKey, NewAnalysisDocument document,
                              LocalDate studyDate, StudyCategory category) {
         if (patientId <= 0) throw new IllegalArgumentException("patientId must be positive");
@@ -45,14 +50,28 @@ public class OtherStudyServiceImpl implements OtherStudyService {
             throw new IllegalArgumentException("document fileName must have between 1 and 255 characters");
         }
         validateMetadata(studyDate, category);
-        PdfDocumentValidator.validate(document, pdfLimits);
-        // Serializa reintentos y elección del nombre con creaciones, ediciones y borrados.
-        dao.lockPatient(patientId);
-        var previous = dao.findByIdempotencyKey(patientId, idempotencyKey);
-        if (previous.isPresent()) return retried(patientId, idempotencyKey, previous.get(), document, studyDate, category);
-        String name = StudyNamePolicy.availableInitialName(document.fileName(),
-                candidate -> dao.nameExists(patientId, candidate, 0L));
-        return dao.create(patientId, new NewOtherStudy(idempotencyKey, document, studyDate, category), name);
+        PdfDocumentValidator.validateHeaders(document);
+        var existing = dao.findByIdempotencyKey(patientId, idempotencyKey);
+        if (existing.isPresent()) {
+            // La lectura inicial es solo una pista: un borrado puede haber liberado la clave.
+            var recovered = transactions.execute(status -> {
+                dao.lockPatient(patientId);
+                return dao.findByIdempotencyKey(patientId, idempotencyKey)
+                        .map(previous -> retried(patientId, idempotencyKey, previous, document, studyDate, category))
+                        .orElse(null);
+            });
+            if (recovered != null) return recovered;
+        }
+        processor.process(document, false);
+        return transactions.execute(status -> {
+            // Serializa reintentos y elección del nombre con creaciones, ediciones y borrados.
+            dao.lockPatient(patientId);
+            var previous = dao.findByIdempotencyKey(patientId, idempotencyKey);
+            if (previous.isPresent()) return retried(patientId, idempotencyKey, previous.get(), document, studyDate, category);
+            String name = StudyNamePolicy.availableInitialName(document.fileName(),
+                    candidate -> dao.nameExists(patientId, candidate, 0L));
+            return dao.create(patientId, new NewOtherStudy(idempotencyKey, document, studyDate, category), name);
+        });
     }
 
     @Override

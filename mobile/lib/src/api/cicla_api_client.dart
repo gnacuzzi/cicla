@@ -923,6 +923,21 @@ class CiclaApiClient {
       return jsonDecode(utf8.decode(response.bodyBytes))
           as Map<String, dynamic>;
     }
+    if ([503, 504].contains(response.statusCode)) {
+      final error = _errorBody(response);
+      if (const {
+        'PDF_PROCESSING_BUSY',
+        'PDF_PROCESSING_TIMEOUT',
+        'PDF_PROCESSING_UNAVAILABLE',
+      }.contains(error?['code'])) {
+        throw AnalysisUploadException(
+          error?['message'] as String? ??
+              'No pudimos procesar el PDF. Reintentá esta carga.',
+          code: error?['code'] as String?,
+          retryable: true,
+        );
+      }
+    }
     if ([400, 409, 413, 415, 422].contains(response.statusCode)) {
       final error = _errorBody(response);
       throw AnalysisUploadException(

@@ -1,6 +1,5 @@
 package ar.edu.itba.cicla.webapp.study;
 
-import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import ar.edu.itba.cicla.interfaces.study.OtherStudyDao;
 import ar.edu.itba.cicla.interfaces.study.OtherStudyService;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
@@ -52,6 +51,7 @@ class OtherStudyNamePolicyIntegrationTest {
     private static final StudyCategory CATEGORY = StudyCategory.ULTRASOUND;
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-10-30T12:00:00Z"), ZoneOffset.UTC);
     private final AtomicReference<LockGate> nextLock = new AtomicReference<>();
+    private final AtomicReference<LockGate> nextUploadRead = new AtomicReference<>();
     private JdbcTemplate jdbc;
     private OtherStudyDao dao;
     private OtherStudyService service;
@@ -68,16 +68,23 @@ class OtherStudyNamePolicyIntegrationTest {
         var daoProxy = new ProxyFactory(new OtherStudyJdbcDao(jdbc));
         daoProxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
         daoProxy.addAdvice((MethodInterceptor) invocation -> {
-            var gate = invocation.getMethod().getName().equals("lockPatient") ? nextLock.getAndSet(null) : null;
+            var gate = switch (invocation.getMethod().getName()) {
+                case "lockPatient" -> nextLock.getAndSet(null);
+                case "findByIdempotencyKey" -> nextUploadRead.getAndSet(null);
+                default -> null;
+            };
             var result = invocation.proceed();
             if (gate != null) {
                 gate.acquired.countDown();
-                if (!gate.release.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Lock gate timed out");
+                if (!gate.release.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Operation gate timed out");
             }
             return result;
         });
         dao = (OtherStudyDao) daoProxy.getProxy();
-        var serviceProxy = new ProxyFactory(new OtherStudyServiceImpl(dao, CLOCK, PdfProcessingLimits.DEFAULT));
+        var serviceProxy = new ProxyFactory(new OtherStudyServiceImpl(dao, CLOCK, (document, extract) -> {
+            ar.edu.itba.cicla.services.analysis.PdfDocumentValidator.validate(document);
+            return ar.edu.itba.cicla.model.analysis.ExtractedAnalysis.failed();
+        }, manager));
         serviceProxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
         service = (OtherStudyService) serviceProxy.getProxy();
         try (var document = new PDDocument(); var output = new ByteArrayOutputStream()) {
@@ -151,6 +158,33 @@ class OtherStudyNamePolicyIntegrationTest {
                 () -> service.upload(1L, key, document, edited.studyDate(), edited.category()));
         assertEquals(1L, count("other_studies"));
         assertEquals(1L, count("analysis_documents"));
+    }
+
+    @Test
+    void retryAfterAConcurrentDeletionRechecksTheKeyInsteadOfReportingDifferentMetadata() throws Exception {
+        var key = UUID.randomUUID();
+        var document = document("Original.pdf");
+        var original = service.upload(1L, key, document, DATE, CATEGORY);
+        var read = new LockGate();
+        nextUploadRead.set(read);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var retry = executor.submit(() -> service.upload(1L, key, document, DATE, CATEGORY));
+            try {
+                assertTrue(read.acquired.await(5, TimeUnit.SECONDS));
+                assertTrue(service.deleteById(1L, original.id()));
+                read.release.countDown();
+
+                var recreated = retry.get(10, TimeUnit.SECONDS);
+                assertNotEquals(original.id(), recreated.id());
+                assertEquals(original.name(), recreated.name());
+                assertArrayEquals(pdf, service.findDocumentByStudyId(1L, recreated.id()).orElseThrow().content());
+                assertEquals(1L, count("other_studies"));
+                assertEquals(1L, count("analysis_documents"));
+            } finally {
+                read.release.countDown();
+                nextUploadRead.set(null);
+            }
+        }
     }
 
     @Test

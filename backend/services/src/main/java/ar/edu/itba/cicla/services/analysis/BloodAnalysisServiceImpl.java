@@ -3,7 +3,7 @@ package ar.edu.itba.cicla.services.analysis;
 import ar.edu.itba.cicla.interfaces.analysis.BiomarkerCatalogDao;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisDao;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisService;
-import ar.edu.itba.cicla.interfaces.analysis.LabReportExtractor;
+import ar.edu.itba.cicla.interfaces.analysis.PdfDocumentProcessor;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
 import ar.edu.itba.cicla.model.analysis.AnalysisStatus;
@@ -17,13 +17,11 @@ import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
-import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.ReferenceRange;
 import ar.edu.itba.cicla.model.analysis.exception.BloodAnalysisValidationException;
 import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
-import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
 import ar.edu.itba.cicla.model.analysis.exception.StaleAnalysisVersionException;
 import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import java.time.Clock;
@@ -40,6 +38,7 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -50,25 +49,24 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     private final BloodAnalysisDao dao;
-    private final LabReportExtractor extractor;
+    private final PdfDocumentProcessor processor;
     private final BiomarkerMatcher biomarkerMatcher;
     private final BiomarkerCatalogDao biomarkerCatalog;
     private final Clock clock;
-    private final PdfProcessingLimits pdfLimits;
 
-    public BloodAnalysisServiceImpl(BloodAnalysisDao dao, LabReportExtractor extractor,
+    public BloodAnalysisServiceImpl(BloodAnalysisDao dao, PdfDocumentProcessor processor,
                                     BiomarkerMatcher biomarkerMatcher, BiomarkerCatalogDao biomarkerCatalog,
-                                    Clock clock, PdfProcessingLimits pdfLimits) {
+                                    Clock clock) {
         this.dao = dao;
-        this.extractor = extractor;
+        this.processor = processor;
         this.biomarkerMatcher = biomarkerMatcher;
         this.biomarkerCatalog = biomarkerCatalog;
         this.clock = clock;
-        this.pdfLimits = pdfLimits;
     }
 
     // La clave se consulta antes de extraer para que un reintento no vuelva a procesar el PDF.
     @Override
+    @Transactional(propagation = Propagation.NEVER)
     public BloodAnalysis upload(long patientId, UUID idempotencyKey, NewAnalysisDocument document) {
         if (idempotencyKey == null) throw new IllegalArgumentException("idempotencyKey is required");
         if (document == null) throw new IllegalArgumentException("document is required");
@@ -83,6 +81,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     }
 
     @Override
+    @Transactional(propagation = Propagation.NEVER)
     public BloodAnalysis createPending(long patientId, NewBloodAnalysis analysis) {
         requirePositive(patientId, "patientId");
         if (analysis == null) throw new IllegalArgumentException("analysis is required");
@@ -90,7 +89,9 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         validateResultPositions(analysis.results());
 
         Optional<BloodAnalysis> previous = previousUpload(patientId, analysis.idempotencyKey(), analysis.document());
-        return previous.orElseGet(() -> insert(patientId, analysis));
+        if (previous.isPresent()) return previous.get();
+        processor.process(analysis.document(), false);
+        return insert(patientId, analysis);
     }
 
     private void validateDocument(NewAnalysisDocument document) {
@@ -98,7 +99,7 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         if (fileName.isBlank() || fileName.length() > ValidationLimits.DOCUMENT_FILE_NAME_MAX_LENGTH) {
             throw new IllegalArgumentException("document fileName must have between 1 and 255 characters");
         }
-        PdfDocumentValidator.validate(document, pdfLimits);
+        PdfDocumentValidator.validateHeaders(document);
     }
 
     private Optional<BloodAnalysis> previousUpload(long patientId, UUID idempotencyKey,
@@ -107,19 +108,16 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
                 .map(previous -> retried(previous, document.sha256()));
     }
 
-    // Un fallo ordinario permite revisión manual; un rechazo de presupuesto no se guarda como borrador.
     private ExtractedAnalysis extract(NewAnalysisDocument document) {
+        // El procesador debe terminar la validación: sus fallos nunca se convierten en un borrador.
+        ExtractedAnalysis extraction = processor.process(document, true);
         try {
-            ExtractedAnalysis extraction = extractor.extract(document.content());
             validateResultPositions(extraction.results());
-            return extraction;
-        } catch (InvalidAnalysisDocumentException exception) {
-            throw exception;
-        } catch (RuntimeException exception) {
-            // Solo el tipo de error: el mensaje podría incluir texto del informe, que es un dato de salud.
-            LOGGER.warn("Blood analysis extraction failed: {}", exception.getClass().getName());
+        } catch (IllegalArgumentException inconsistentPositions) {
+            LOGGER.warn("Blood analysis extraction returned inconsistent result positions");
             return ExtractedAnalysis.failed();
         }
+        return extraction;
     }
 
     private BloodAnalysis insert(long patientId, NewBloodAnalysis analysis) {

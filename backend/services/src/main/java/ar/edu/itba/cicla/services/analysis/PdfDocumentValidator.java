@@ -25,6 +25,12 @@ public final class PdfDocumentValidator {
     }
 
     public static void validate(NewAnalysisDocument document, PdfProcessingLimits limits) {
+        validateHeaders(document);
+        requireReadable(document.content(), limits);
+    }
+
+    /** Comprobaciones baratas, sin abrir PDFBox en la JVM del backend. */
+    public static void validateHeaders(NewAnalysisDocument document) {
         if (!document.fileName().toLowerCase(Locale.ROOT).endsWith(".pdf")
                 || !PDF_CONTENT_TYPE.equalsIgnoreCase(document.contentType())) {
             throw rejection(DocumentRejectionReason.UNSUPPORTED_DOCUMENT_TYPE, "El archivo debe ser un PDF.");
@@ -39,7 +45,6 @@ public final class PdfDocumentValidator {
         if (!hasPdfSignature(content)) {
             throw rejection(DocumentRejectionReason.UNSUPPORTED_DOCUMENT_TYPE, "El archivo debe ser un PDF.");
         }
-        requireReadable(content, limits);
     }
 
     private static boolean hasPdfSignature(byte[] content) {
