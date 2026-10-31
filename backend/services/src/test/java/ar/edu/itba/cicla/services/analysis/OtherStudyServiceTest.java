@@ -1,5 +1,6 @@
 package ar.edu.itba.cicla.services.analysis;
 
+import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import ar.edu.itba.cicla.interfaces.study.OtherStudyDao;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocumentMetadata;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
@@ -31,7 +32,7 @@ class OtherStudyServiceTest {
     private static final StudyCategory CATEGORY = StudyCategory.ULTRASOUND;
 
     private final OtherStudyDao dao = mock(OtherStudyDao.class);
-    private final OtherStudyServiceImpl service = new OtherStudyServiceImpl(dao, CLOCK);
+    private final OtherStudyServiceImpl service = new OtherStudyServiceImpl(dao, CLOCK, PdfProcessingLimits.DEFAULT);
     private final UUID key = UUID.randomUUID();
     private final NewAnalysisDocument document = new NewAnalysisDocument("ecografia.pdf", "application/pdf", TestPdfs.onePage());
 

@@ -1,6 +1,7 @@
 package ar.edu.itba.cicla.services.analysis;
 
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
+import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import ar.edu.itba.cicla.model.analysis.exception.DocumentRejectionReason;
 import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
 import ar.edu.itba.cicla.model.validation.ValidationLimits;
@@ -20,6 +21,10 @@ public final class PdfDocumentValidator {
     private PdfDocumentValidator() {}
 
     public static void validate(NewAnalysisDocument document) {
+        validate(document, PdfProcessingLimits.DEFAULT);
+    }
+
+    public static void validate(NewAnalysisDocument document, PdfProcessingLimits limits) {
         if (!document.fileName().toLowerCase(Locale.ROOT).endsWith(".pdf")
                 || !PDF_CONTENT_TYPE.equalsIgnoreCase(document.contentType())) {
             throw rejection(DocumentRejectionReason.UNSUPPORTED_DOCUMENT_TYPE, "El archivo debe ser un PDF.");
@@ -34,7 +39,7 @@ public final class PdfDocumentValidator {
         if (!hasPdfSignature(content)) {
             throw rejection(DocumentRejectionReason.UNSUPPORTED_DOCUMENT_TYPE, "El archivo debe ser un PDF.");
         }
-        requireReadable(content);
+        requireReadable(content, limits);
     }
 
     private static boolean hasPdfSignature(byte[] content) {
@@ -43,9 +48,13 @@ public final class PdfDocumentValidator {
     }
 
     // Los PDFs con contraseña solo de propietario se abren sin pedirla, por lo que se aceptan.
-    private static void requireReadable(byte[] content) {
+    private static void requireReadable(byte[] content, PdfProcessingLimits limits) {
         try (PDDocument pdf = Loader.loadPDF(content)) {
-            if (pdf.getNumberOfPages() == 0) {
+            int pages = 0;
+            for (var page : pdf.getPages()) {
+                PdfProcessingLimits.requireWithin(++pages, limits.maxPages());
+            }
+            if (pages == 0) {
                 throw rejection(DocumentRejectionReason.INVALID_PDF, "El PDF no tiene páginas.");
             }
         } catch (InvalidPasswordException exception) {

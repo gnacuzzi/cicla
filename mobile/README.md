@@ -566,3 +566,14 @@ La app usa `DELETE /api/other-studies/{id}`. Al terminar vuelve al historial,
 actualiza la lista y muestra **Eliminamos el estudio.** Si falla la conexión,
 conserva la pantalla y permite volver a intentarlo; un `404` al reintentar se
 considera resuelto porque el estudio ya no está disponible.
+
+### PDF processing rejection (M-14, step 07)
+
+The backend may reject a PDF with HTTP 422 and code
+`PDF_PROCESSING_LIMIT_EXCEEDED`. Both upload types preserve the server message
+and treat it as a definitive rejection: choose a shorter/different document;
+this is not a connection failure to retry with the same rejected bytes. The
+existing upload UI already implements that behavior, with specific API/widget
+regressions added. Original PDFs remain unchanged. Page limits apply to both
+types; text/result budgets apply only to blood-analysis extraction. Thresholds
+are configured on the backend and are not duplicated as mobile clinical rules.

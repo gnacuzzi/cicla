@@ -1,12 +1,15 @@
 package ar.edu.itba.cicla.services.analysis;
 
+import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import java.io.IOException;
+import java.io.Writer;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
@@ -46,18 +49,38 @@ final class PositionedTextReader {
     }
 
     static List<Fragment> read(byte[] pdf) throws IOException {
-        try (PDDocument document = Loader.loadPDF(pdf)) {
-            FragmentCollector collector = new FragmentCollector();
-            collector.getText(document);
+        return read(pdf, new PdfProcessingBudget(PdfProcessingLimits.DEFAULT));
+    }
+
+    static List<Fragment> read(byte[] pdf, PdfProcessingBudget budget) throws IOException {
+        try (PDDocument document = Loader.loadPDF(pdf); Writer output = Writer.nullWriter()) {
+            PdfProcessingLimits.requireWithin(document.getNumberOfPages(), budget.limits.maxPages());
+            FragmentCollector collector = new FragmentCollector(budget);
+            collector.writeText(document, output);
             return List.copyOf(collector.fragments);
         }
     }
 
     private static final class FragmentCollector extends PDFTextStripper {
         private final List<Fragment> fragments = new ArrayList<>();
+        private final PdfProcessingBudget budget;
 
-        private FragmentCollector() {
+        private FragmentCollector(PdfProcessingBudget budget) {
+            this.budget = budget;
             setSortByPosition(true);
+        }
+
+        @Override
+        protected void startPage(PDPage page) throws IOException {
+            budget.page();
+            super.startPage(page);
+        }
+
+        @Override
+        protected void processTextPosition(TextPosition position) {
+            String unicode = position.getUnicode();
+            budget.decodedCharacters(Math.max(1, unicode == null ? 0 : unicode.length()));
+            super.processTextPosition(position);
         }
 
         // PDFTextStripper agrupa el texto de una línea, a veces incluso a través de columnas. Se corta
@@ -85,9 +108,10 @@ final class PositionedTextReader {
         private void addFragment(List<TextPosition> run) {
             List<TextPosition> visible = trim(run);
             if (visible.isEmpty()) return;
+            budget.fragment();
             TextPosition first = visible.getFirst();
             TextPosition last = visible.getLast();
-            PositionedText text = text(visible);
+            PositionedText text = text(visible, budget);
             fragments.add(new Fragment(getCurrentPageNo(), text.text(), first.getXDirAdj(),
                     last.getXDirAdj() + last.getWidthDirAdj(), first.getYDirAdj(), first.getFontSizeInPt(),
                     isBold(first.getFont()), text.starts(), text.ends()));
@@ -114,7 +138,7 @@ final class PositionedTextReader {
      * separado, sin un carácter de espacio entre ellas: ahí se agrega un espacio. Los espacios seguidos,
      * incluidos los no separables, se reducen a uno.
      */
-    private static PositionedText text(List<TextPosition> positions) {
+    private static PositionedText text(List<TextPosition> positions, PdfProcessingBudget budget) {
         StringBuilder text = new StringBuilder();
         List<Float> starts = new ArrayList<>();
         List<Float> ends = new ArrayList<>();
@@ -123,13 +147,13 @@ final class PositionedTextReader {
             float start = position.getXDirAdj();
             float end = start + position.getWidthDirAdj();
             if (isBlank(position)) {
-                append(text, starts, ends, " ", start, end);
+                append(text, starts, ends, " ", start, end, budget);
             } else {
                 if (previous != null && !isBlank(previous)
                         && start - (previous.getXDirAdj() + previous.getWidthDirAdj()) > previous.getWidthOfSpace() / 2) {
-                    append(text, starts, ends, " ", start, start);
+                    append(text, starts, ends, " ", start, start, budget);
                 }
-                append(text, starts, ends, normalize(position.getUnicode()), start, end);
+                append(text, starts, ends, normalize(position.getUnicode()), start, end, budget);
             }
             previous = position;
         }
@@ -143,9 +167,10 @@ final class PositionedTextReader {
     }
 
     private static void append(StringBuilder text, List<Float> starts, List<Float> ends, String characters,
-                               float start, float end) {
+                               float start, float end, PdfProcessingBudget budget) {
         for (char character : characters.toCharArray()) {
             if (character == ' ' && (text.isEmpty() || text.charAt(text.length() - 1) == ' ')) continue;
+            budget.positionedCharacter();
             text.append(character);
             starts.add(start);
             ends.add(end);

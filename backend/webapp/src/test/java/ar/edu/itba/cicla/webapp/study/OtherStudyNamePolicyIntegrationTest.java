@@ -1,5 +1,6 @@
 package ar.edu.itba.cicla.webapp.study;
 
+import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import ar.edu.itba.cicla.interfaces.study.OtherStudyDao;
 import ar.edu.itba.cicla.interfaces.study.OtherStudyService;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
@@ -76,7 +77,7 @@ class OtherStudyNamePolicyIntegrationTest {
             return result;
         });
         dao = (OtherStudyDao) daoProxy.getProxy();
-        var serviceProxy = new ProxyFactory(new OtherStudyServiceImpl(dao, CLOCK));
+        var serviceProxy = new ProxyFactory(new OtherStudyServiceImpl(dao, CLOCK, PdfProcessingLimits.DEFAULT));
         serviceProxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
         service = (OtherStudyService) serviceProxy.getProxy();
         try (var document = new PDDocument(); var output = new ByteArrayOutputStream()) {

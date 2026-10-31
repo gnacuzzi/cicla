@@ -1,5 +1,6 @@
 package ar.edu.itba.cicla.services.analysis;
 
+import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
 import ar.edu.itba.cicla.model.analysis.ExtractionIssue;
@@ -32,7 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PdfLabReportExtractorTest {
     private final PdfLabReportExtractor extractor =
-            new PdfLabReportExtractor(Clock.fixed(Instant.parse("2026-10-14T12:00:00Z"), ZoneOffset.UTC));
+            new PdfLabReportExtractor(Clock.fixed(Instant.parse("2026-10-14T12:00:00Z"), ZoneOffset.UTC),
+                    PdfProcessingLimits.DEFAULT);
 
     static Stream<LabReportFixture> reports() {
         return LabReportFixtures.all().stream();

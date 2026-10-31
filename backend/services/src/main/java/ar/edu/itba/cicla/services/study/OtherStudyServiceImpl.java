@@ -4,6 +4,7 @@ import ar.edu.itba.cicla.interfaces.study.OtherStudyDao;
 import ar.edu.itba.cicla.interfaces.study.OtherStudyService;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
+import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
 import ar.edu.itba.cicla.model.study.NewOtherStudy;
 import ar.edu.itba.cicla.model.study.OtherStudy;
@@ -23,10 +24,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class OtherStudyServiceImpl implements OtherStudyService {
     private final OtherStudyDao dao;
     private final Clock clock;
+    private final PdfProcessingLimits pdfLimits;
 
-    public OtherStudyServiceImpl(OtherStudyDao dao, Clock clock) {
+    public OtherStudyServiceImpl(OtherStudyDao dao, Clock clock,
+                                 PdfProcessingLimits pdfLimits) {
         this.dao = dao;
         this.clock = clock;
+        this.pdfLimits = pdfLimits;
     }
 
     @Override
@@ -41,7 +45,7 @@ public class OtherStudyServiceImpl implements OtherStudyService {
             throw new IllegalArgumentException("document fileName must have between 1 and 255 characters");
         }
         validateMetadata(studyDate, category);
-        PdfDocumentValidator.validate(document);
+        PdfDocumentValidator.validate(document, pdfLimits);
         // Serializa reintentos y elección del nombre con creaciones, ediciones y borrados.
         dao.lockPatient(patientId);
         var previous = dao.findByIdempotencyKey(patientId, idempotencyKey);

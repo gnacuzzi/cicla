@@ -834,6 +834,51 @@ unaltered password whitespace, generic credential failures, pending accounts,
 hash upgrades, absolute expiry, CORS and clinical isolation between two accounts.
 
 
+## PDF processing budgets (M-14, step 07)
+
+Uploads keep the existing 10 MiB byte limit, extension/MIME/signature checks and
+password policy. The page limit applies to both blood analyses and other studies;
+other studies do not extract text and do not consume extraction budgets.
+
+Configure the following positive integers with Spring properties (for example,
+`--cicla.pdf.max-pages=50`). Zero, negatives and nonnumeric values fail startup.
+The policy is a framework-free `PdfProcessingLimits` in model, wired by webapp's
+`PdfProcessingConfiguration`, which reads property overrides and takes absent values
+from `PdfProcessingLimits.DEFAULT`; per-extraction counters live in services.
+
+| Property | Default per document | Enforcement |
+|---|---:|---|
+| `cicla.pdf.max-pages` | 50 | Page-tree iteration in validation and page visits in extraction. |
+| `cicla.pdf.max-characters` | 250000 | Decoded UTF-16 units before PDFBox buffers positions; minimum one per glyph even without Unicode. Independently caps normalized/positioned output, including inserted spaces. |
+| `cicla.pdf.max-fragments` | 20000 | Before accumulating each positioned text run. |
+| `cicla.pdf.max-cells` | 40000 | Before appending each classified cell, including splits. |
+| `cicla.pdf.max-rows` | 10000 | Before accumulating lines, independently in the input/header and assembly passes; non-result lines also count. |
+| `cicla.pdf.max-results` | 2000 | Before appending each candidate result, including a second absolute value. Final conversion is one result per row. |
+
+Initial values are intentionally above the existing synthetic fixture set: its
+maximum is 5 pages, 8525 decoded units, 440 fragments/cells and 44 results. This
+leaves 10x the observed page maximum and roughly 29x the decoded-text maximum;
+these are operational defaults, not clinical constraints or a performance claim.
+Fixture measurements and generation notes live in the synthetic reports README.
+
+Exceeding a processing limit returns **422** with the existing
+`ApiError(code,message,fieldErrors)` envelope and code
+`PDF_PROCESSING_LIMIT_EXCEEDED`. The service propagates that rejection instead
+of turning it into a FAILED/PARTIAL draft. A rejected new upload saves neither
+PDF nor results and does not consume its idempotency key; a later valid upload
+can use the key. Accepted uploads/retries preserve original bytes and metadata.
+PDDocument/owned outputs close on success and rejection. No PDF is rewritten or
+truncated to fit a budget.
+
+Flutter already treats HTTP 422 as a definitive upload rejection: it displays
+the server message and allows another document, rather than retrying the rejected
+bytes indefinitely. Specific API/widget regressions cover this code for both
+upload types. Uncertain network retries retain their existing key/payload rules.
+
+M-14 remains partial: step 08 still needs processing time and concurrency bounds.
+These counters bound application text/collection accumulation; they do not claim
+to cap all memory or CPU spent internally by PDFBox while parsing a compressed PDF.
+
 ## Other study PDF uploads (HU15.1 / SCRUM-63)
 
 `POST /api/other-studies` requires the patient's Bearer session, an
@@ -856,8 +901,8 @@ the saved study with its current metadata and the same status; changing any of t
 
 Errors follow the existing `{code, message, fieldErrors}` contract:
 `400 INVALID_REQUEST`, `401 SESSION_EXPIRED`, `413 DOCUMENT_TOO_LARGE`,
-`415 UNSUPPORTED_DOCUMENT_TYPE`, and `422 INVALID_PDF` or
-`PASSWORD_PROTECTED_PDF`.
+`415 UNSUPPORTED_DOCUMENT_TYPE`, and `422 INVALID_PDF`,
+`PASSWORD_PROTECTED_PDF` or `PDF_PROCESSING_LIMIT_EXCEEDED` (page budget).
 
 `GET /api/other-studies` returns only the session patient's studies, ordered by
 study date descending (legacy undated studies last), then upload timestamp and

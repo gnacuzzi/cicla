@@ -1,5 +1,6 @@
 package ar.edu.itba.cicla.services.analysis;
 
+import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import ar.edu.itba.cicla.services.analysis.PositionedTextReader.Fragment;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,8 +52,18 @@ final class FragmentClassifier {
     private FragmentClassifier() {}
 
     static List<Cell> classify(List<Fragment> fragments) {
+        return classify(fragments, new PdfProcessingBudget(PdfProcessingLimits.DEFAULT));
+    }
+
+    static List<Cell> classify(List<Fragment> fragments, PdfProcessingBudget budget) {
+        PdfProcessingLimits.requireWithin(fragments.size(), budget.limits.maxFragments());
         List<Cell> cells = new ArrayList<>();
-        for (Fragment fragment : fragments) cells.addAll(classify(fragment));
+        for (Fragment fragment : fragments) {
+            for (Cell cell : classify(fragment)) {
+                budget.cell();
+                cells.add(cell);
+            }
+        }
         return cells;
     }
 

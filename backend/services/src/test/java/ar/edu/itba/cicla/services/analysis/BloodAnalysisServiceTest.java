@@ -1,5 +1,6 @@
 package ar.edu.itba.cicla.services.analysis;
 
+import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisDao;
 import ar.edu.itba.cicla.interfaces.analysis.BiomarkerCatalogDao;
 import ar.edu.itba.cicla.interfaces.analysis.LabReportExtractor;
@@ -958,7 +959,7 @@ class BloodAnalysisServiceTest {
     private static BloodAnalysisServiceImpl service(BloodAnalysisDao dao, LabReportExtractor extractor,
                                                      BiomarkerCatalogDao catalog) {
         when(catalog.updateResultAssociation(anyLong(), anyLong(), any())).thenReturn(true);
-        return new BloodAnalysisServiceImpl(dao, extractor, new BiomarkerMatcher(catalog), catalog, CLOCK);
+        return new BloodAnalysisServiceImpl(dao, extractor, new BiomarkerMatcher(catalog), catalog, CLOCK, PdfProcessingLimits.DEFAULT);
     }
 
     private static NewBloodAnalysis requestWith(UUID idempotencyKey, byte[] pdf) {

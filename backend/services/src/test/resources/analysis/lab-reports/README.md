@@ -41,3 +41,25 @@ etiquetas genéricas y las filas que no son resultados.
 Al agregar un informe, usar siempre datos inventados y registrar sus resultados esperados en esa
 clase. **No agregar informes reales**, ni siquiera anonimizados: tachar un dato en un PDF no lo
 elimina del texto y git conserva el historial aunque el archivo se borre después.
+
+## Medición para M-14, paso 07
+
+Medición exploratoria realizada el 30 de octubre de 2026 sobre estos fixtures
+sintéticos, conservada como referencia para elegir los límites. No se repite
+como estadística en cada ejecución de la suite. `PdfLabReportExtractorTest` usa
+los límites por defecto y verifica nombres, valores, unidades y rangos esperados:
+
+| Archivo | Páginas | Unidades UTF-16 decodificadas | Texto posicionado | Fragmentos | Celdas | Resultados |
+|---|---:|---:|---:|---:|---:|---:|
+| panel-tiroideo.pdf | 1 | 1234 | 1228 | 57 | 57 | 4 |
+| chequeo-completo.pdf | 5 | 8525 | 8495 | 440 | 440 | 44 |
+| informe-mayusculas-con-marcas.pdf | 2 | 2252 | 2252 | 110 | 110 | 16 |
+| informe-con-resultado-anterior.pdf | 2 | 2047 | 2017 | 119 | 119 | 13 |
+| informe-formula-relativa-y-absoluta.pdf | 2 | 1457 | 1453 | 110 | 115 | 23 |
+
+Los valores iniciales por documento son 50 páginas, 250000 unidades/caracteres,
+20000 fragmentos, 40000 celdas, 10000 filas por pasada y 2000 resultados. Las
+filas se limitan antes de construirlas, incluidas notas y cabeceras; cada pasada
+usa su contador para no sumar dos veces el mismo informe. No se infieren reglas
+clínicas ni latencia desde esta muestra. La fórmula relativa/absoluta ejemplifica
+la expansión de fragmentos a celdas y de una fila a más de un resultado.

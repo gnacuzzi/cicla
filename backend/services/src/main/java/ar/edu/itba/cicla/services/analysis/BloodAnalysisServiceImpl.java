@@ -1,8 +1,8 @@
 package ar.edu.itba.cicla.services.analysis;
 
+import ar.edu.itba.cicla.interfaces.analysis.BiomarkerCatalogDao;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisDao;
 import ar.edu.itba.cicla.interfaces.analysis.BloodAnalysisService;
-import ar.edu.itba.cicla.interfaces.analysis.BiomarkerCatalogDao;
 import ar.edu.itba.cicla.interfaces.analysis.LabReportExtractor;
 import ar.edu.itba.cicla.model.analysis.AnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.AnalysisResult;
@@ -17,17 +17,19 @@ import ar.edu.itba.cicla.model.analysis.ExtractionStatus;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisDocument;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.NewBloodAnalysis;
+import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import ar.edu.itba.cicla.model.analysis.PendingAnalysisResultUpdate;
 import ar.edu.itba.cicla.model.analysis.ReferenceRange;
-import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.analysis.exception.BloodAnalysisValidationException;
+import ar.edu.itba.cicla.model.analysis.exception.DuplicateIdempotencyKeyException;
 import ar.edu.itba.cicla.model.analysis.exception.IdempotencyKeyReusedException;
+import ar.edu.itba.cicla.model.analysis.exception.InvalidAnalysisDocumentException;
 import ar.edu.itba.cicla.model.analysis.exception.StaleAnalysisVersionException;
 import ar.edu.itba.cicla.model.validation.ValidationLimits;
 import java.time.Clock;
 import java.time.LocalDate;
-import java.util.HashSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -52,15 +54,17 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
     private final BiomarkerMatcher biomarkerMatcher;
     private final BiomarkerCatalogDao biomarkerCatalog;
     private final Clock clock;
+    private final PdfProcessingLimits pdfLimits;
 
     public BloodAnalysisServiceImpl(BloodAnalysisDao dao, LabReportExtractor extractor,
                                     BiomarkerMatcher biomarkerMatcher, BiomarkerCatalogDao biomarkerCatalog,
-                                    Clock clock) {
+                                    Clock clock, PdfProcessingLimits pdfLimits) {
         this.dao = dao;
         this.extractor = extractor;
         this.biomarkerMatcher = biomarkerMatcher;
         this.biomarkerCatalog = biomarkerCatalog;
         this.clock = clock;
+        this.pdfLimits = pdfLimits;
     }
 
     // La clave se consulta antes de extraer para que un reintento no vuelva a procesar el PDF.
@@ -89,12 +93,12 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
         return previous.orElseGet(() -> insert(patientId, analysis));
     }
 
-    private static void validateDocument(NewAnalysisDocument document) {
+    private void validateDocument(NewAnalysisDocument document) {
         String fileName = document.fileName();
         if (fileName.isBlank() || fileName.length() > ValidationLimits.DOCUMENT_FILE_NAME_MAX_LENGTH) {
             throw new IllegalArgumentException("document fileName must have between 1 and 255 characters");
         }
-        PdfDocumentValidator.validate(document);
+        PdfDocumentValidator.validate(document, pdfLimits);
     }
 
     private Optional<BloodAnalysis> previousUpload(long patientId, UUID idempotencyKey,
@@ -103,12 +107,14 @@ public class BloodAnalysisServiceImpl implements BloodAnalysisService {
                 .map(previous -> retried(previous, document.sha256()));
     }
 
-    // Una extracción que falla no rechaza el documento: la paciente completa los datos en la revisión.
+    // Un fallo ordinario permite revisión manual; un rechazo de presupuesto no se guarda como borrador.
     private ExtractedAnalysis extract(NewAnalysisDocument document) {
         try {
             ExtractedAnalysis extraction = extractor.extract(document.content());
             validateResultPositions(extraction.results());
             return extraction;
+        } catch (InvalidAnalysisDocumentException exception) {
+            throw exception;
         } catch (RuntimeException exception) {
             // Solo el tipo de error: el mensaje podría incluir texto del informe, que es un dato de salud.
             LOGGER.warn("Blood analysis extraction failed: {}", exception.getClass().getName());

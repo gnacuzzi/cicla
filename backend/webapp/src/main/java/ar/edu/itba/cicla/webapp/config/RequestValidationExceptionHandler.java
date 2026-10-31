@@ -72,7 +72,7 @@ public class RequestValidationExceptionHandler {
         HttpStatus status = switch (exception.reason()) {
             case UNSUPPORTED_DOCUMENT_TYPE -> HttpStatus.UNSUPPORTED_MEDIA_TYPE;
             case DOCUMENT_TOO_LARGE -> HttpStatus.PAYLOAD_TOO_LARGE;
-            case INVALID_PDF, PASSWORD_PROTECTED_PDF -> HttpStatus.UNPROCESSABLE_ENTITY;
+            case INVALID_PDF, PASSWORD_PROTECTED_PDF, PDF_PROCESSING_LIMIT_EXCEEDED -> HttpStatus.UNPROCESSABLE_ENTITY;
         };
         return ResponseEntity.status(status).body(ApiError.of(exception.reason().name(), exception.getMessage()));
     }

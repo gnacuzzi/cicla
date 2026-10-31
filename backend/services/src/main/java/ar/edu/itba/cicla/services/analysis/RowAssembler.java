@@ -1,5 +1,6 @@
 package ar.edu.itba.cicla.services.analysis;
 
+import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import ar.edu.itba.cicla.services.analysis.FragmentClassifier.Cell;
 import ar.edu.itba.cicla.services.analysis.FragmentClassifier.Kind;
 import java.text.Normalizer;
@@ -69,8 +70,13 @@ final class RowAssembler {
     private RowAssembler() {}
 
     static List<Row> assemble(List<Cell> cells) {
-        DocumentState document = new DocumentState();
-        Map<Integer, List<Cell>> byPage = withoutRepeatedHeaderAndFooter(cells).stream()
+        return assemble(cells, new PdfProcessingBudget(PdfProcessingLimits.DEFAULT));
+    }
+
+    static List<Row> assemble(List<Cell> cells, PdfProcessingBudget budget) {
+        PdfProcessingLimits.requireWithin(cells.size(), budget.limits.maxCells());
+        DocumentState document = new DocumentState(budget);
+        Map<Integer, List<Cell>> byPage = withoutRepeatedHeaderAndFooter(cells, budget).stream()
                 .collect(Collectors.groupingBy(Cell::page, TreeMap::new, Collectors.toList()));
         for (List<Cell> page : byPage.values()) new PageAssembler(page, document).assemble();
         return document.rows;
@@ -85,10 +91,10 @@ final class RowAssembler {
      * como "Resultado:" puede caer en la misma posición en varias páginas por casualidad. No se exigen
      * todas las páginas porque algunas (por ejemplo, una de notas) omiten la cabecera.
      */
-    private static List<Cell> withoutRepeatedHeaderAndFooter(List<Cell> cells) {
+    private static List<Cell> withoutRepeatedHeaderAndFooter(List<Cell> cells, PdfProcessingBudget budget) {
         Map<Integer, List<Line>> linesByPage = new TreeMap<>();
         cells.stream().collect(Collectors.groupingBy(Cell::page))
-                .forEach((page, pageCells) -> linesByPage.put(page, lines(pageCells)));
+                .forEach((page, pageCells) -> linesByPage.put(page, lines(pageCells, budget::inputRow)));
         if (linesByPage.size() < 2) return cells;
         int repeated = Math.max(2, (int) Math.ceil(linesByPage.size() * REPEATED_PAGES_RATIO));
         Map<String, Set<Integer>> pagesByKey = new HashMap<>();
@@ -166,6 +172,9 @@ final class RowAssembler {
         private final UrineSection urine = new UrineSection();
         private Column lastColumn;
         private boolean numericRowSeen;
+        private final PdfProcessingBudget budget;
+
+        DocumentState(PdfProcessingBudget budget) { this.budget = budget; }
     }
 
     private static final class PageAssembler {
@@ -183,7 +192,7 @@ final class RowAssembler {
                     .filter(cell -> cell.kind() != Kind.FLAG && cell.kind() != Kind.NOISE && cell.kind() != Kind.DATE)
                     .toList();
             Column own = valueColumn(useful);
-            this.lines = lines(useful);
+            this.lines = lines(useful, document.budget::assembledRow);
             this.column = own != null ? own : document.lastColumn;
             if (own != null) document.lastColumn = own;
             this.document = document;
@@ -242,10 +251,12 @@ final class RowAssembler {
             if (finalName.isEmpty()) return;
             String unit = unitAfter(line.cells(), valueIndex);
             String range = rangeAfter(index, unit == null ? valueIndex : valueIndex + 1, true);
+            document.budget.result();
             rows.add(new Row(value.page(), finalName, value.text(), value.kind(), unit, range));
             Measurement absolute = absoluteValue(index, line, valueIndex);
             if (absolute != null) {
                 String absoluteRange = rangeAfter(index, line.cells().indexOf(absolute.unit()), false);
+                document.budget.result();
                 rows.add(new Row(value.page(), finalName + ABSOLUTE_SUFFIX, absolute.value().text(),
                         absolute.value().kind(), absolute.unitText(), absoluteRange));
             }
@@ -450,7 +461,7 @@ final class RowAssembler {
     // Líneas y columnas
 
     /** Agrupa celdas cuyas líneas base están a menos de media altura de fuente. */
-    private static List<Line> lines(List<Cell> cells) {
+    private static List<Line> lines(List<Cell> cells, Runnable beforeRow) {
         List<Cell> sorted = cells.stream().sorted(Comparator.comparingDouble(Cell::baseline)).toList();
         List<Line> lines = new ArrayList<>();
         List<Cell> current = new ArrayList<>();
@@ -458,6 +469,7 @@ final class RowAssembler {
         float font = 0;
         for (Cell cell : sorted) {
             if (!current.isEmpty() && cell.baseline() - start > 0.5f * Math.max(font, cell.fontSize())) {
+                beforeRow.run();
                 lines.add(line(current));
                 current = new ArrayList<>();
             }
@@ -468,7 +480,10 @@ final class RowAssembler {
             current.add(cell);
             font = Math.max(font, cell.fontSize());
         }
-        if (!current.isEmpty()) lines.add(line(current));
+        if (!current.isEmpty()) {
+            beforeRow.run();
+            lines.add(line(current));
+        }
         return lines;
     }
 

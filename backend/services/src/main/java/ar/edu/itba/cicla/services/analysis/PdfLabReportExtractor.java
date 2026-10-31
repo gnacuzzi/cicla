@@ -5,6 +5,7 @@ import ar.edu.itba.cicla.model.analysis.AnalysisValueType;
 import ar.edu.itba.cicla.model.analysis.ExtractedAnalysis;
 import ar.edu.itba.cicla.model.analysis.NewAnalysisResult;
 import ar.edu.itba.cicla.model.analysis.ResultClassification;
+import ar.edu.itba.cicla.model.analysis.PdfProcessingLimits;
 import ar.edu.itba.cicla.services.analysis.AnalysisDateFinder.FoundDate;
 import ar.edu.itba.cicla.services.analysis.FragmentClassifier.Cell;
 import ar.edu.itba.cicla.services.analysis.RowAssembler.Row;
@@ -20,23 +21,28 @@ import org.springframework.stereotype.Component;
 @Component
 public class PdfLabReportExtractor implements LabReportExtractor {
     private final Clock clock;
+    private final PdfProcessingLimits limits;
 
     /** @param clock define "hoy", para descartar fechas futuras. */
-    public PdfLabReportExtractor(Clock clock) {
+    public PdfLabReportExtractor(Clock clock, PdfProcessingLimits limits) {
         this.clock = clock;
+        this.limits = limits;
     }
 
     @Override
     public ExtractedAnalysis extract(byte[] pdf) {
+        var budget = new PdfProcessingBudget(limits);
         List<Cell> cells;
         try {
-            cells = FragmentClassifier.classify(PositionedTextReader.read(pdf));
+            cells = FragmentClassifier.classify(PositionedTextReader.read(pdf, budget), budget);
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
-        List<Row> rows = RowAssembler.assemble(cells);
+        List<Row> rows = RowAssembler.assemble(cells, budget);
         List<NewAnalysisResult> results = new ArrayList<>(rows.size());
-        for (Row row : rows) results.add(result(results.size(), row));
+        for (Row row : rows) {
+            results.add(result(results.size(), row));
+        }
         FoundDate date = AnalysisDateFinder.find(cells, LocalDate.now(clock));
         return date == null ? ExtractedAnalysis.of(null, false, results)
                 : ExtractedAnalysis.of(date.date(), date.needsReview(), results);

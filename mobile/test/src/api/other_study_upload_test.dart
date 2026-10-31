@@ -272,6 +272,50 @@ void main() {
     });
   }
 
+  for (final blood in [true, false]) {
+    test(
+      'processing limit is a definitive HTTP 422 rejection for ${blood ? 'blood' : 'other'} upload',
+      () async {
+        final api = client(
+          (_) async => http.Response(
+            jsonEncode({
+              'code': 'PDF_PROCESSING_LIMIT_EXCEEDED',
+              'message': 'El PDF supera los límites de procesamiento.',
+              'fieldErrors': <String, String>{},
+            }),
+            422,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          ),
+        );
+        final request = blood
+            ? api.uploadBloodAnalysis(
+                bytes: pdf,
+                fileName: 'synthetic.pdf',
+                idempotencyKey: 'key',
+              )
+            : api.uploadOtherStudy(
+                bytes: pdf,
+                fileName: 'synthetic.pdf',
+                idempotencyKey: 'key',
+                studyDate: DateTime(2026, 10, 10),
+                category: OtherStudyCategory.ultrasound,
+              );
+        await expectLater(
+          request,
+          throwsA(
+            isA<AnalysisUploadException>()
+                .having(
+                  (error) => error.code,
+                  'code',
+                  'PDF_PROCESSING_LIMIT_EXCEEDED',
+                )
+                .having((error) => error.retryable, 'retryable', false),
+          ),
+        );
+      },
+    );
+  }
+
   test('other study upload expires session on HTTP 401', () async {
     final api = client((_) async => http.Response('', 401));
     await expectLater(

@@ -476,6 +476,30 @@ void main() {
     expect(find.text('Reintentar'), findsNothing);
   });
 
+  testWidgets('processing budget rejection allows selecting another document', (
+    tester,
+  ) async {
+    const message = 'El PDF supera los límites de procesamiento.';
+    final api = _UploadApi()
+      ..failures = [
+        const AnalysisUploadException(
+          message,
+          code: 'PDF_PROCESSING_LIMIT_EXCEEDED',
+          retryable: false,
+        ),
+      ];
+    await _showUpload(tester, api, [_pdf('extenso.pdf'), _pdf('corto.pdf')]);
+    await _choose(tester);
+    await _submit(tester);
+    expect(find.text(message), findsOneWidget);
+    expect(find.text('extenso.pdf'), findsNothing);
+    expect(find.text('Reintentar'), findsNothing);
+    await _choose(tester);
+    await _submit(tester);
+    expect(api.uploads.map((upload) => upload.key), ['key-1', 'key-2']);
+    expect(api.uploads.last.fileName, 'corto.pdf');
+  });
+
   testWidgets('files over 10 MB are rejected without uploading', (
     tester,
   ) async {
