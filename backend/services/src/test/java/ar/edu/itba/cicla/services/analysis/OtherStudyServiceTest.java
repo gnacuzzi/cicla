@@ -154,13 +154,20 @@ class OtherStudyServiceTest {
     }
 
     @Test
-    void scopesListAndDocumentQueriesToPatient() {
-        var studies = java.util.List.of(saved(document.sha256()));
+    void scopesStudyListDetailAndDocumentQueriesToPatient() {
+        var study = saved(document.sha256());
+        var studies = java.util.List.of(study);
         when(dao.findByPatientId(1L)).thenReturn(studies);
+        when(dao.findById(1L, 5L)).thenReturn(Optional.of(study));
         assertSame(studies, service.findByPatientId(1L));
+        assertSame(study, service.findById(1L, 5L).orElseThrow());
+        assertTrue(service.findById(2L, 5L).isEmpty());
         assertTrue(service.findDocumentByStudyId(1L, 5L).isEmpty());
+        verify(dao).findById(1L, 5L);
+        verify(dao).findById(2L, 5L);
         verify(dao).findDocumentByStudyId(1L, 5L);
         assertThrows(IllegalArgumentException.class, () -> service.findByPatientId(0L));
+        assertThrows(IllegalArgumentException.class, () -> service.findById(1L, 0L));
         assertThrows(IllegalArgumentException.class, () -> service.findDocumentByStudyId(1L, 0L));
     }
 

@@ -47,6 +47,13 @@ public class OtherStudyController {
         return service.findByPatientId(CurrentPatient.id()).stream().map(OtherStudyResponse::from).toList();
     }
 
+    @GetMapping("/{studyId}")
+    public ResponseEntity<?> findById(@PathVariable long studyId) {
+        return service.findById(CurrentPatient.id(), studyId)
+                .<ResponseEntity<?>>map(study -> ResponseEntity.ok(OtherStudyResponse.from(study)))
+                .orElseGet(OtherStudyController::studyNotFound);
+    }
+
     @GetMapping("/{studyId}/document")
     public ResponseEntity<?> document(@PathVariable long studyId) {
         return service.findDocumentByStudyId(CurrentPatient.id(), studyId)
@@ -56,8 +63,7 @@ public class OtherStudyController {
                         .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                                 .filename(document.metadata().fileName(), StandardCharsets.UTF_8).build().toString())
                         .body(document.content()))
-                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
-                        .body(ApiError.of("STUDY_NOT_FOUND", "No se encontró el estudio.")));
+                .orElseGet(OtherStudyController::studyNotFound);
     }
 
     @DeleteMapping("/{studyId}")
@@ -73,8 +79,7 @@ public class OtherStudyController {
                                     @Valid @RequestBody UpdateOtherStudyRequest request) {
         return service.update(CurrentPatient.id(), studyId, request.name(), request.studyDate(), request.category())
                 .<ResponseEntity<?>>map(study -> ResponseEntity.ok(OtherStudyResponse.from(study)))
-                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
-                        .body(ApiError.of("STUDY_NOT_FOUND", "No se encontró el estudio.")));
+                .orElseGet(OtherStudyController::studyNotFound);
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -97,6 +102,11 @@ public class OtherStudyController {
         } catch (IllegalArgumentException exception) {
             throw new IllegalArgumentException("Idempotency-Key must be a UUID", exception);
         }
+    }
+
+    private static ResponseEntity<?> studyNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of("STUDY_NOT_FOUND", "No se encontró el estudio."));
     }
 
     // Algunos clientes envían la ruta completa del archivo; solo se conserva el nombre.

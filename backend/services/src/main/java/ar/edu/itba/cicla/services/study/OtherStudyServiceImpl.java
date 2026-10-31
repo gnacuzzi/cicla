@@ -87,6 +87,12 @@ public class OtherStudyServiceImpl implements OtherStudyService {
     }
 
     @Override
+    public Optional<OtherStudy> findById(long patientId, long studyId) {
+        if (patientId <= 0 || studyId <= 0) throw new IllegalArgumentException("Ids must be positive");
+        return dao.findById(patientId, studyId);
+    }
+
+    @Override
     public Optional<AnalysisDocument> findDocumentByStudyId(long patientId, long studyId) {
         if (patientId <= 0 || studyId <= 0) throw new IllegalArgumentException("Ids must be positive");
         return dao.findDocumentByStudyId(patientId, studyId);

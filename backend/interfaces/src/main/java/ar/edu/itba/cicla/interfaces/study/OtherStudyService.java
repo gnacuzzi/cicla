@@ -16,6 +16,8 @@ public interface OtherStudyService {
     /** Elimina el estudio y su PDF original únicamente si pertenecen a la paciente. */
     boolean deleteById(long patientId, long studyId);
     List<OtherStudy> findByPatientId(long patientId);
+    /** Recupera el estudio únicamente si pertenece a la paciente. */
+    Optional<OtherStudy> findById(long patientId, long studyId);
     Optional<AnalysisDocument> findDocumentByStudyId(long patientId, long studyId);
     /** Corrige nombre, fecha y categoría sin modificar el PDF original. */
     Optional<OtherStudy> update(long patientId, long studyId, String name, LocalDate studyDate, StudyCategory category);

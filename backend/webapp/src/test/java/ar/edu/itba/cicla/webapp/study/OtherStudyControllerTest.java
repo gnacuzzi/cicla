@@ -147,6 +147,40 @@ class OtherStudyControllerTest {
     }
 
     @Test
+    void createdLocationRetrievesTheOwnedStudyAndHidesMissingOrForeignOnes() throws Exception {
+        var now = Instant.now();
+        var study = new OtherStudy(7L, 1L, "ecografia.pdf",
+                new AnalysisDocumentMetadata(9L, "ecografia.pdf", "application/pdf", PDF.length, "hash", now),
+                now, STUDY_DATE, CATEGORY);
+        when(service.upload(eq(1L), eq(KEY), any(), eq(STUDY_DATE), eq(CATEGORY))).thenReturn(study);
+        when(service.findById(1L, 7L)).thenReturn(Optional.of(study));
+
+        String location = mvc.perform(multipart("/api/other-studies").file(file())
+                        .param("studyDate", STUDY_DATE.toString()).param("category", CATEGORY.name())
+                        .header("Idempotency-Key", KEY.toString()))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location");
+
+        assertNotNull(location);
+        mvc.perform(get(location).param("patientId", "99"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(7))
+                .andExpect(jsonPath("$.name").value("ecografia.pdf"))
+                .andExpect(jsonPath("$.studyDate").value("2026-10-10"))
+                .andExpect(jsonPath("$.category").value("ULTRASOUND"))
+                .andExpect(jsonPath("$.document.fileName").value("ecografia.pdf"))
+                .andExpect(jsonPath("$.patientId").doesNotExist())
+                .andExpect(jsonPath("$.document.sha256").doesNotExist());
+        mvc.perform(get("/api/other-studies/8"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("STUDY_NOT_FOUND"));
+
+        verify(service).findById(1L, 7L);
+        verify(service).findById(1L, 8L);
+        verify(service, never()).findById(eq(99L), anyLong());
+    }
+
+    @Test
     void returnsOriginalPdfAndHidesMissingOrForeignDocument() throws Exception {
         var metadata = new AnalysisDocumentMetadata(9L, "ecografia.pdf", "application/pdf", PDF.length, "hash", Instant.now());
         when(service.findDocumentByStudyId(1L, 7L)).thenReturn(Optional.of(new AnalysisDocument(metadata, PDF)));

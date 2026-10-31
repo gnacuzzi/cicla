@@ -50,6 +50,18 @@ class OtherStudySecurityTest {
     }
 
     @Test
+    void individualStudyRequiresAnAuthenticatedPatient() throws Exception {
+        mvc.perform(get("/api/other-studies/7"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("SESSION_EXPIRED"))
+                .andExpect(header().string("WWW-Authenticate", "Bearer"));
+        mvc.perform(get("/api/other-studies/7").header("Authorization", "Bearer expired"))
+                .andExpect(status().isUnauthorized());
+        verify(login).authenticate("expired");
+        verifyNoInteractions(service);
+    }
+
+    @Test
     void rejectsAnonymousUploadBeforeInvokingService() throws Exception {
         mvc.perform(multipart("/api/other-studies")
                 .file(new MockMultipartFile("document", "estudio.pdf", "application/pdf", new byte[]{1}))
