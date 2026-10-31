@@ -103,6 +103,24 @@ These values can be overridden with:
 - `SPRING_DATASOURCE_USERNAME`
 - `SPRING_DATASOURCE_PASSWORD`
 
+Expired database sessions are removed by a bounded scheduled job. It is enabled
+by default, starts five minutes after application startup, runs one day after
+the previous execution finishes, and deletes at most 10 batches of 500 rows per
+run. Each batch locks only its selected expired rows, so concurrent application
+instances can share the cleanup safely. Valid sessions are never selected.
+
+The schedule and workload can be adjusted with:
+
+- `SESSION_PURGE_ENABLED` (`true` by default)
+- `SESSION_PURGE_INITIAL_DELAY` (`PT5M` by default)
+- `SESSION_PURGE_FIXED_DELAY` (`P1D` by default)
+- `SESSION_PURGE_BATCH_SIZE` (`500` by default)
+- `SESSION_PURGE_MAX_BATCHES` (`10` by default)
+
+Delays use ISO-8601 duration syntax. Set `SESSION_PURGE_ENABLED=false` to disable
+the job for a specific process. Successful runs only log the number of deleted
+rows; tokens and patient identities are never logged.
+
 Do not commit real environment files or credentials. Use local environment variables or
 deployment secrets for non-local values.
 

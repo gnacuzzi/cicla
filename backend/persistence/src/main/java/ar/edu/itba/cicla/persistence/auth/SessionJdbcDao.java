@@ -61,4 +61,19 @@ public class SessionJdbcDao implements SessionDao {
                 rs.getTimestamp("expires_at").toInstant()), hash, Timestamp.from(now)).stream().findFirst();
     }
 
+    public int deleteExpiredBefore(Instant cutoff, int limit) {
+        if (limit <= 0) throw new IllegalArgumentException("limit must be positive");
+        return jdbc.update("""
+                DELETE FROM patient_sessions
+                WHERE token_hash IN (
+                    SELECT token_hash
+                    FROM patient_sessions
+                    WHERE expires_at <= ?
+                    ORDER BY expires_at, token_hash
+                    LIMIT ?
+                    FOR UPDATE SKIP LOCKED
+                )
+                """, Timestamp.from(cutoff), limit);
+    }
+
 }

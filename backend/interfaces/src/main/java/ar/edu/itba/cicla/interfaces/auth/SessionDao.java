@@ -12,4 +12,7 @@ public interface SessionDao {
                                      Instant now, Instant expiresAt);
     void revoke(String hash);
     Optional<PatientIdentity> findSession(String hash, Instant now);
+
+    /** Deletes at most {@code limit} sessions expired at or before the cutoff. */
+    int deleteExpiredBefore(Instant cutoff, int limit);
 }

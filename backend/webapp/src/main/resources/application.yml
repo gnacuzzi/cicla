@@ -18,3 +18,12 @@ spring:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://127.0.0.1:55432/cicla}
     username: ${SPRING_DATASOURCE_USERNAME:cicla}
     password: ${SPRING_DATASOURCE_PASSWORD:cicla}
+
+cicla:
+  session:
+    purge:
+      enabled: ${SESSION_PURGE_ENABLED:true}
+      initial-delay: ${SESSION_PURGE_INITIAL_DELAY:PT5M}
+      fixed-delay: ${SESSION_PURGE_FIXED_DELAY:P1D}
+      batch-size: ${SESSION_PURGE_BATCH_SIZE:500}
+      max-batches: ${SESSION_PURGE_MAX_BATCHES:10}
