@@ -78,8 +78,10 @@ preserve the draft and allow retry; unavailable options can be reloaded. Request
 use the shared authenticated API client, including its session-expiry handling.
 
 The separate `contraception_screen.dart` and `contraceptive_editor.dart` widgets
-use the app's typography, palette and rounded cards. Client models and API calls
-follow the existing `CiclaApiClient` structure.
+use the app's typography, palette and rounded cards. `CiclaApiClient` remains the
+single public API facade. Its internal Dart parts group account/history,
+tracking, periods and studies while sharing one transport, session, error and
+upload-deadline policy. Models remain available through the same public import.
 
 ```bash
 flutter analyze
