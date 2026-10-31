@@ -580,3 +580,15 @@ loop or asynchronous jobs protocol is introduced. A retry can recover an upload
 already saved before a lost response. Structural 422 remains definitive and asks for
 another PDF. API/widget regressions cover the three operational codes, unchanged
 bytes/key on retry and the existing 422 behavior.
+
+### Complete upload deadline (M-18)
+
+Both multipart upload types use one 60-second client budget for sending the PDF,
+waiting for response headers and reading the complete response body. When that
+deadline expires, the abortable request releases its own transport resources
+without closing the shared HTTP client or interrupting another upload.
+
+A timeout or broken response stream remains an uncertain, retryable result: the
+screen reuses the same UUID, PDF bytes, filename and original metadata. The
+backend may already have persisted the first attempt, so the retry relies on the
+existing idempotency contract instead of generating a new upload identity.

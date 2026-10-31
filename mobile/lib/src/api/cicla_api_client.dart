@@ -9,11 +9,17 @@ import '../config/app_config.dart';
 import 'clinical_date.dart';
 
 class CiclaApiClient {
-  CiclaApiClient({required this.config, http.Client? httpClient})
-    : _httpClient = httpClient ?? http.Client();
+  CiclaApiClient({
+    required this.config,
+    http.Client? httpClient,
+    Duration documentUploadTimeout = const Duration(seconds: 60),
+  }) : assert(documentUploadTimeout > Duration.zero),
+       _httpClient = httpClient ?? http.Client(),
+       _documentUploadTimeout = documentUploadTimeout;
 
   final AppConfig config;
   final http.Client _httpClient;
+  final Duration _documentUploadTimeout;
 
   String? _accessToken;
   final ValueNotifier<int> _sessionRevision = ValueNotifier(0);
@@ -893,25 +899,32 @@ class CiclaApiClient {
   }) async {
     _requireSecureTransport();
     final token = _accessToken;
-    final request = http.MultipartRequest('POST', uri)
-      ..fields.addAll(fields)
-      ..headers.addAll({
-        if (token != null) 'Authorization': 'Bearer $token',
-        'Idempotency-Key': idempotencyKey,
-      })
-      ..files.add(
-        http.MultipartFile.fromBytes(
-          'document',
-          bytes,
-          filename: fileName,
-          contentType: MediaType('application', 'pdf'),
-        ),
-      );
+    final abort = Completer<void>();
+    final request =
+        http.AbortableMultipartRequest('POST', uri, abortTrigger: abort.future)
+          ..fields.addAll(fields)
+          ..headers.addAll({
+            if (token != null) 'Authorization': 'Bearer $token',
+            'Idempotency-Key': idempotencyKey,
+          })
+          ..files.add(
+            http.MultipartFile.fromBytes(
+              'document',
+              bytes,
+              filename: fileName,
+              contentType: MediaType('application', 'pdf'),
+            ),
+          );
     final http.Response response;
     try {
-      // A 10 MB upload over mobile data needs more time than a JSON request.
-      response = await http.Response.fromStream(
-        await _httpClient.send(request).timeout(const Duration(seconds: 60)),
+      // One budget covers sending, response headers and the complete body. The
+      // abort trigger releases the request without closing the shared client.
+      response = await _sendAndRead(request).timeout(
+        _documentUploadTimeout,
+        onTimeout: () {
+          if (!abort.isCompleted) abort.complete();
+          throw const AnalysisUploadException.connection();
+        },
       );
     } on TimeoutException {
       throw const AnalysisUploadException.connection();
@@ -952,6 +965,9 @@ class CiclaApiClient {
       retryable: true,
     );
   }
+
+  Future<http.Response> _sendAndRead(http.BaseRequest request) async =>
+      http.Response.fromStream(await _httpClient.send(request));
 
   static Map<String, dynamic>? _errorBody(http.Response response) {
     try {
