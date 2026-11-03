@@ -1123,7 +1123,7 @@ Uint8List _pdf(String marker) {
   return Uint8List.fromList(ascii.encode(pdf.toString()));
 }
 
-final _flowMonth = DateTime(DateTime.now().year, DateTime.now().month);
+final _flowMonth = DateUtils.addMonthsToMonthDate(DateTime.now(), -1);
 String _flowDate(int day) =>
     dateKey(DateTime(_flowMonth.year, _flowMonth.month, day));
 
@@ -1241,7 +1241,11 @@ void registerCombinedMedicalHistoryFlowTest() {
 
       Future<void> pick(String field, int day) async {
         await tap(find.byKey(Key('history-filter-$field')));
-        await tap(find.byKey(Key('picker-day-${_flowDate(day)}')));
+        final date = find.byKey(Key('picker-day-${_flowDate(day)}'));
+        if (date.evaluate().isEmpty) {
+          await tap(find.byTooltip('Mes anterior'));
+        }
+        await tap(date);
         await tap(find.byKey(const Key('confirm-date')));
       }
 
@@ -1440,6 +1444,10 @@ void registerCombinedMedicalHistoryFlowTest() {
       await tap(find.byKey(const Key('symptom-option-Cansancio')));
       await tap(find.byKey(const Key('symptom-option-Náuseas')));
       await tap(find.byKey(const Key('save-symptoms')));
+      // Let the save confirmation close before navigating to the chart.
+      final confirmation = tester.widget<SnackBar>(find.byType(SnackBar));
+      await tester.pump(confirmation.duration);
+      await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(backend.symptomUpdates, {2: 'Náuseas'});
