@@ -33,8 +33,8 @@ Casos que reúnen entre todos:
 - con y sin encriptación por contraseña de propietario.
 
 Los resultados que el extractor debe obtener de cada archivo están en
-`ar.edu.itba.cicla.services.analysis.fixtures.LabReportFixtures`, junto con las denominaciones que
-debe **descartar**, según las decisiones de la sección 9.1 del contrato: el examen de orina (sus
+[`LabReportFixtures`](../../../java/ar/edu/itba/cicla/services/analysis/fixtures/LabReportFixtures.java),
+junto con las denominaciones que debe **descartar**, como las del examen de orina (sus
 filas comparten nombre con biomarcadores de sangre), la línea "Interpretación:" de la serología, las
 etiquetas genéricas y las filas que no son resultados.
 
