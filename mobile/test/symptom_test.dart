@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cicla_mobile/src/api/cicla_api_client.dart';
+import 'package:cicla_mobile/src/calendar/calendar_dates.dart';
 import 'package:cicla_mobile/src/config/app_config.dart';
 import 'package:cicla_mobile/src/symptoms/symptom_screen.dart';
 import 'package:cicla_mobile/src/symptoms/symptom_options.dart';
@@ -68,13 +69,17 @@ class _SymptomApi extends CiclaApiClient {
 SymptomRegistration _record(int id, String date, String symptom) =>
     SymptomRegistration(id: id, patientId: 1, date: date, symptom: symptom);
 
-Future<void> showSymptoms(WidgetTester tester, CiclaApiClient api) async {
+Future<void> showSymptoms(
+  WidgetTester tester,
+  CiclaApiClient api, [
+  DateTime? date,
+]) async {
   await tester.binding.setSurfaceSize(const Size(390, 844));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     MaterialApp(
       theme: buildCiclaTheme(),
-      home: SymptomScreen(apiClient: api, date: DateTime(2026, 9, 28)),
+      home: SymptomScreen(apiClient: api, date: date ?? DateTime(2026, 9, 28)),
     ),
   );
   await tester.pumpAndSettle();
@@ -315,6 +320,9 @@ void main() {
     expect(find.text('Octubre 2026'), findsOneWidget);
     await tapVisible(tester, find.byKey(const Key('symptom-day-2026-10-05')));
     expect(find.text('Lunes 5 de octubre'), findsOneWidget);
+    // Selecting a day must not apply the current page offset a second time.
+    expect(find.byKey(const Key('symptom-day-2026-10-05')), findsOneWidget);
+    expect(find.byKey(const Key('symptom-day-2026-10-12')), findsNothing);
   });
 
   testWidgets('a failed load can be retried', (tester) async {
@@ -353,5 +361,27 @@ void main() {
       lessThan(tester.getCenter(dots('2026-09-30', 'symptom-dot')).dx),
     );
     expect(dots('2026-10-01', 'period-dot'), findsNothing);
+  });
+
+  testWidgets('the week strip blocks future days and future weeks', (
+    tester,
+  ) async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    await showSymptoms(tester, _SymptomApi([]), today);
+    if (today.weekday < DateTime.sunday) {
+      final tomorrow = today.add(const Duration(days: 1));
+      final tomorrowButton = tester.widget<InkWell>(
+        find.byKey(Key('symptom-day-${dateKey(tomorrow)}')),
+      );
+      expect(tomorrowButton.onTap, isNull);
+    }
+
+    await tester.fling(
+      find.byKey(const Key('symptom-week-strip')),
+      const Offset(-300, 0),
+      1000,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(Key('symptom-day-${dateKey(today)}')), findsOneWidget);
   });
 }

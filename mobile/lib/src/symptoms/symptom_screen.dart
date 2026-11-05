@@ -320,7 +320,28 @@ class _WeekPickerState extends State<_WeekPicker> {
   // Plenty of weeks on both sides of the starting one.
   static const _origin = 5000;
   final _controller = PageController(initialPage: _origin);
+  late final DateTime _initialWeek = widget.initialWeek;
   late DateTime _visibleWeek = widget.initialWeek;
+
+  int get _lastPage {
+    final currentWeek = DateTime(
+      widget.today.year,
+      widget.today.month,
+      widget.today.day - (widget.today.weekday - 1),
+    );
+    final weeks =
+        DateTime.utc(currentWeek.year, currentWeek.month, currentWeek.day)
+            .difference(
+              DateTime.utc(
+                _initialWeek.year,
+                _initialWeek.month,
+                _initialWeek.day,
+              ),
+            )
+            .inDays ~/
+        7;
+    return _origin + (weeks < 0 ? 0 : weeks);
+  }
 
   @override
   void dispose() {
@@ -329,9 +350,9 @@ class _WeekPickerState extends State<_WeekPicker> {
   }
 
   DateTime _weekAt(int page) => DateTime(
-    widget.initialWeek.year,
-    widget.initialWeek.month,
-    widget.initialWeek.day + 7 * (page - _origin),
+    _initialWeek.year,
+    _initialWeek.month,
+    _initialWeek.day + 7 * (page - _origin),
   );
 
   @override
@@ -359,6 +380,7 @@ class _WeekPickerState extends State<_WeekPicker> {
             child: PageView.builder(
               key: const Key('symptom-week-strip'),
               controller: _controller,
+              itemCount: _lastPage + 1,
               physics: widget.enabled
                   ? const PageScrollPhysics()
                   : const NeverScrollableScrollPhysics(),
@@ -387,12 +409,14 @@ class _WeekPickerState extends State<_WeekPicker> {
                 );
                 final isToday = date == widget.today;
                 final isSelected = date == widget.selected;
+                final isFuture = date.isAfter(widget.today);
                 final marked = widget.withSymptoms.contains(date);
                 final period = widget.periodDays.contains(date);
                 return Semantics(
                   label:
                       '${dateLabel(date)}${isToday ? ', hoy' : ''}${period ? ', día de período' : ''}${marked ? ', con síntomas' : ''}',
                   button: true,
+                  enabled: widget.enabled && !isFuture,
                   selected: isSelected,
                   excludeSemantics: true,
                   child: Padding(
@@ -412,7 +436,7 @@ class _WeekPickerState extends State<_WeekPicker> {
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
                         key: Key('symptom-day-${dateKey(date)}'),
-                        onTap: widget.enabled
+                        onTap: widget.enabled && !isFuture
                             ? () => widget.onSelect(date)
                             : null,
                         child: Column(
@@ -425,6 +449,8 @@ class _WeekPickerState extends State<_WeekPicker> {
                                 fontWeight: FontWeight.w700,
                                 color: isToday
                                     ? CiclaColors.surface
+                                    : isFuture
+                                    ? _futureDay
                                     : CiclaColors.muted,
                               ),
                             ),
@@ -436,6 +462,8 @@ class _WeekPickerState extends State<_WeekPicker> {
                                 fontWeight: FontWeight.w700,
                                 color: isToday
                                     ? CiclaColors.surface
+                                    : isFuture
+                                    ? _futureDay
                                     : CiclaColors.text,
                               ),
                             ),
@@ -476,6 +504,9 @@ class _WeekPickerState extends State<_WeekPicker> {
     );
   }
 }
+
+/// The date pickers' color for days that cannot be chosen.
+const _futureDay = Color(0xFFC9BDC3);
 
 class _Dot extends StatelessWidget {
   const _Dot({super.key, required this.color});
