@@ -1,6 +1,18 @@
 # Cicla
 
-Cicla es una app móvil para registrar períodos, síntomas y métodos anticonceptivos, y consultar el historial de estudios y biomarcadores. Flutter consume una API REST en Java 21 y Spring Boot 3.5.16. El backend guarda los datos en PostgreSQL 17 mediante JDBC, aplica las migraciones con Flyway y extrae resultados de análisis de sangre en PDF con PDFBox.
+Cicla es una app móvil de seguimiento menstrual desarrollada en equipo como proyecto final de Ingeniería Informática del ITBA. Reúne el registro del ciclo y el historial de estudios en una misma aplicación.
+
+**Estado: en desarrollo.** El repositorio contiene la app móvil y su backend.
+
+## Funcionalidades implementadas
+
+- Registro de períodos, síntomas y métodos anticonceptivos, con calendario e historial del ciclo.
+- Carga de análisis de sangre en PDF, extracción de resultados y revisión de los datos antes de confirmarlos.
+- Consulta de estudios y visualización de la evolución de biomarcadores.
+
+## Tecnologías
+
+La app está hecha con Flutter y Dart para Android e iOS. Consume una API REST en Java 21 y Spring Boot 3.5.16. El backend usa PostgreSQL 17 con JDBC, gestiona las migraciones con Flyway y procesa los PDF con PDFBox. Docker Compose permite levantar la API y la base para desarrollo local.
 
 ## Requisitos e instalación
 
@@ -10,11 +22,11 @@ Cicla es una app móvil para registrar períodos, síntomas y métodos anticonce
 - **Android**. Android Studio con el SDK, las herramientas de línea de comandos y el emulador. Creá un AVD en Device Manager, aceptá las licencias con `flutter doctor --android-licenses` y revisá `flutter doctor -v`. [Preparación de Android](https://docs.flutter.dev/platform-integration/android/setup).
 - **Backend fuera de Docker y tests Maven**. Instalá un JDK 21. El wrapper descarga Maven 3.9.11.
 
-Cloná el repositorio con una cuenta que tenga acceso por SSH a Bitbucket:
+Cloná el repositorio desde GitHub:
 
 ```bash
-git clone git@bitbucket.org:itba/pf-2026b-cicla.git
-cd pf-2026b-cicla
+git clone https://github.com/gnacuzzi/cicla.git
+cd cicla
 ```
 
 ## Arranque local
